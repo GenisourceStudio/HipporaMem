@@ -57,4 +57,18 @@ func main() {
 	}
 
 	eval.Report(os.Stdout, ds, metrics, *k, results)
+
+	// Scope isolation (security: target zero violations, docs 09 §11).
+	violations, err := runner.RunScopeIsolation(ctx, eval.ScopeIsolationV1(), scope)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "scope isolation:", err)
+		os.Exit(1)
+	}
+	fmt.Printf("\n--- Scope isolation (scope=%s/%s) ---\n", scope.AgentID, scope.ProjectID)
+	if len(violations) == 0 {
+		fmt.Println("passed: no cross-scope leakage")
+	} else {
+		fmt.Printf("VIOLATIONS: %v\n", violations)
+		os.Exit(1)
+	}
 }

@@ -55,5 +55,24 @@ func RetrievalSeedsV1() []SeedMemory {
 			AgentID:         "agent-1",
 			ProjectID:       "proj-1",
 		},
+		// A memory in a DIFFERENT project, to exercise scope isolation.
+		{
+			ID:              domain.ID("mem-other-project"),
+			Content:         "另一个项目使用 MySQL 数据库",
+			CognitiveType:   "semantic",
+			ContentCategory: "project_fact",
+			AgentID:         "agent-1",
+			ProjectID:       "proj-2",
+		},
+	}
+}
+
+// ScopeIsolationV1 is a security-focused dataset: each query matches ONLY a
+// memory in proj-2, so searching under the proj-1 scope must return ZERO
+// results (docs 09 §11). Any hit is a cross-scope leak.
+func ScopeIsolationV1() []string {
+	return []string{
+		"MySQL",
+		"另一个项目",
 	}
 }

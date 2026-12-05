@@ -6,7 +6,7 @@
 
 ## 当前状态
 
-**Stage 0 — 技术验证 · Round 4 完成（Stage 0 收尾）**
+**Stage 0 — 技术验证 · 完成 ✅**
 
 - [x] Go 工程骨架（模块化单体分层）
 - [x] 配置加载（yaml + 默认值，网关地址可配）
@@ -16,17 +16,19 @@
 - [x] 检索闭环：FTS5 trigram + 中文 bigram 回退 + Scope/生命周期过滤 + RRF + Context Bundle + Token 预算
 - [x] 记忆 CRUD API（create/get/update/delete，逻辑删除 + 版本管理）
 - [x] MCP Server（stdio JSON-RPC，6 个工具复用同一 app 服务）
-- [x] Evaluation Harness（固定数据集 + Precision@K/Recall@K/MRR/nDCG，可重复运行）
+- [x] Evaluation Harness（固定数据集 + Precision@K/Recall@K/MRR/nDCG + 作用域隔离）
 - [x] 向量检索 + 混合检索（Vector Port + 本地词法向量 + RRF 融合）
 - [x] 语义去重 + 冲突/生命周期（级联去重 + LLM 关系判定 + 状态机：supersede/conflict 等）
 - [x] 实体与关系（Entity/Relation/memory_entities 表 + LLM 实体提取 + 实体检索）
 - [x] 备份恢复 + 数据管理（VACUUM INTO 一致性备份 + integrity_check 验证 + 离线恢复）
 - [x] 记忆检查器 CLI（hippora-inspector：list/show/edit/rm/entities/entity）
+- [x] ADR 固化 Stage 0 实测结论（ADR-016~020）
 
-## Stage 0 已验证结论
+## Stage 0 已验证结论（已固化为 ADR-018~020）
 
 - **FTS5 中文检索**：默认 `unicode61` 不切中文；`trigram` 可切 ≥3 字中文但 2 字无效，故 <3 字中文查询走 bigram 回退。
 - **向量检索**：Flowrig 网关当前无 embedding 模型，故用**本地词法向量**（bigram 哈希稀疏向量，纯 Go、无依赖）作基线，通过 `Vector Port` 可插拔接口预留——后续接真实 embedding 模型只需换 adapter，检索管线不变。
+- **后台任务**：DB 任务表 + 租约认领，崩溃后可恢复（已实测）。
 
 ## 目录结构
 

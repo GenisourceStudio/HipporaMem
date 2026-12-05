@@ -509,6 +509,8 @@ The Agent Adapter is responsible for adapting different Agents' event formats.
 
 ## 17. ADR-016: First version adopts a local job table and Worker
 
+**Status:** Accepted (verified in Stage 0)
+
 **Status:** Proposed
 
 ### Background
@@ -538,7 +540,7 @@ Use a SQLite Job Table + Local Worker.
 
 ## 18. ADR-017: First version adopts Hybrid Retrieval
 
-**Status:** Proposed
+**Status:** Accepted (verified in Stage 0)
 
 ### Background
 
@@ -566,6 +568,77 @@ Validate RRF for candidate fusion first.
 
 ---
 
+## 18b. ADR-018: Chinese full-text search uses FTS5 trigram + bigram fallback
+
+**Status:** Accepted (verified in Stage 0)
+
+### Background
+
+SQLite FTS5 is the first-version candidate full-text index for Desktop. Chinese retrieval effectiveness needed verification.
+
+### Verified findings
+
+- FTS5's default `unicode61` tokenizer does **not** segment Chinese (an entire Chinese run is treated as one token), so Chinese keyword search largely fails.
+- The `trigram` tokenizer segments Chinese runs of ≥3 characters, but 2-character words cannot match.
+- Mixed Chinese+English queries must be tokenized per word (not concatenated into a space-less phrase), otherwise ASCII word boundaries are destroyed.
+
+### Decision
+
+- Use FTS5 `trigram` tokenizer for the full-text index.
+- Chinese runs of ≥3 characters and ASCII words go through FTS5 MATCH.
+- Chinese queries shorter than 3 characters use a `LIKE '%word%'` bigram fallback.
+- Mixed queries are split on whitespace and OR-combined.
+
+### Impact
+
+- 2-character Chinese word search uses LIKE (unindexed; acceptable at small scale).
+- A dedicated Chinese tokenizer can later replace the tokenizer without changing the retrieval pipeline.
+
+---
+
+## 18c. ADR-019: Vector retrieval uses a local lexical-vector baseline
+
+**Status:** Accepted (verified in Stage 0)
+
+### Background
+
+Vector retrieval depends on an embedding model. Stage 0 testing found the Flowrig gateway currently provides **no embedding model** (`/v1/models` lists none; common embedding model names are unavailable).
+
+### Decision
+
+- Decouple the vector implementation behind a `Vector Port` (`Embedder` + `VectorIndex` pluggable interfaces).
+- Use a **local lexical vector** (bigram-hashed sparse vector + cosine similarity, pure Go, zero dependencies) as the baseline to get hybrid retrieval + RRF working.
+- Once an embedding model is available, swap the `Embedder` adapter; the retrieval pipeline is unchanged.
+
+### Impact
+
+- Lexical vectors recall only memories sharing lexical features; cross-paraphrase semantic matching (e.g. "数据存储方案" → "数据库") is not supported.
+- A similarity threshold (currently 0.15) is required to filter weak candidates, otherwise Precision drops significantly.
+
+---
+
+## 18d. ADR-020: Background tasks use a DB job table + lease claiming
+
+**Status:** Accepted (verified in Stage 0)
+
+### Background
+
+Time-consuming operations (LLM extraction, entity extraction) must be isolated from online retrieval (ADR-011).
+
+### Decision
+
+- Desktop uses a SQLite `jobs` table + a single polling Worker (no Redis/Kafka).
+- Claiming uses a single `UPDATE ... RETURNING` atomically: claim a `pending` job or a `processing` job whose lease has expired.
+- Expired leases can be reclaimed by another Worker (crash recovery).
+- Failures go to `retrying` with exponential backoff; exceeding `max_attempts` terminates.
+
+### Verified
+
+- Event ingestion returns `pending` immediately; the Worker asynchronously extracts → persists → `processed`.
+- A second Worker can reclaim a job after lease expiry (unit test `TestWorkerLeaseRecovery`).
+
+---
+
 ## 19. Current Decision Status Summary
 
 | ADR | Decision topic | Status |
@@ -585,8 +658,11 @@ Validate RRF for candidate fusion first.
 | ADR-013 | Raw conversations not replicated by default | Accepted |
 | ADR-014 | Evaluation-driven Development | Accepted |
 | ADR-015 | Agent-agnostic | Accepted |
-| ADR-016 | Local job table + Worker | Proposed |
-| ADR-017 | Hybrid Retrieval | Proposed |
+| ADR-016 | Local job table + Worker | Accepted |
+| ADR-017 | Hybrid Retrieval | Accepted |
+| ADR-018 | FTS5 trigram + bigram fallback | Accepted |
+| ADR-019 | Local lexical-vector baseline | Accepted |
+| ADR-020 | DB job table + lease claiming | Accepted |
 
 ## 20. ADR Update Rules
 

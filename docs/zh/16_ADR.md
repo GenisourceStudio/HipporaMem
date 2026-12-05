@@ -509,7 +509,7 @@ Agent Adapter 负责不同 Agent 的事件格式适配。
 
 ## 17. ADR-016：首版采用本地任务表和 Worker
 
-**状态：** Proposed
+**状态：** Accepted（Stage 0 实测验证）
 
 ### 背景
 
@@ -538,7 +538,7 @@ Desktop 需要执行异步任务，但当前没有引入独立消息中间件的
 
 ## 18. ADR-017：首版采用 Hybrid Retrieval
 
-**状态：** Proposed
+**状态：** Accepted（Stage 0 实测验证）
 
 ### 背景
 
@@ -566,6 +566,77 @@ Desktop 需要执行异步任务，但当前没有引入独立消息中间件的
 
 ---
 
+## 18b. ADR-018：中文全文检索采用 FTS5 trigram + bigram 回退
+
+**状态：** Accepted（Stage 0 实测）
+
+### 背景
+
+SQLite FTS5 是 Desktop 首版候选全文索引。需验证中文检索效果。
+
+### 实测结论
+
+- FTS5 默认 `unicode61` 分词器**不切分中文**（整段中文视为一个 token），中文关键词检索基本失效。
+- `trigram` 分词器可切分 ≥3 字中文，但 2 字词无法匹配。
+- 混合中英文查询需按词分词（不能把整段拼接成无空格短语），否则 ASCII 词边界被破坏。
+
+### 决策
+
+- 全文索引用 FTS5 `trigram` tokenizer。
+- ≥3 字中文及 ASCII 词走 FTS5 匹配。
+- <3 字中文查询用 `LIKE '%词%'` bigram 回退。
+- 混合查询按空白分词后 OR 组合。
+
+### 影响
+
+- 中文 2 字词检索走 LIKE（无索引，小数据量可接受），大规模时需评估。
+- 后续若接入专业中文分词（如 jieba/结巴），可替换 tokenizer 而不改检索管线。
+
+---
+
+## 18c. ADR-019：向量检索首版采用本地词法向量基线
+
+**状态：** Accepted（Stage 0 实测）
+
+### 背景
+
+向量检索依赖 Embedding 模型。Stage 0 实测发现 Flowrig 网关当前**不提供 embedding 模型**（`/v1/models` 无 embedding 类型，常见 embedding 模型名均不可用）。
+
+### 决策
+
+- 通过 `Vector Port`（`Embedder` + `VectorIndex` 可插拔接口）解耦向量实现。
+- 首版用**本地词法向量**（bigram 哈希稀疏向量 + 余弦相似度，纯 Go、零依赖）作基线，先跑通混合检索 + RRF。
+- 等有 embedding 模型后，替换 `Embedder` adapter 即可接入语义向量，检索管线不变。
+
+### 影响
+
+- 词法向量只能召回「共享词法特征」的记忆，无法做跨表述的语义匹配（如「数据存储方案」→「数据库」）。
+- 需保留相似度阈值（当前 0.15）过滤弱相关候选，否则 Precision 显著下降。
+
+---
+
+## 18d. ADR-020：后台任务采用 DB 任务表 + 租约认领
+
+**状态：** Accepted（Stage 0 实测）
+
+### 背景
+
+记忆形成（LLM 抽取）、实体提取等耗时操作须与在线检索隔离（ADR-011）。
+
+### 决策
+
+- Desktop 用 SQLite `jobs` 表 + 单 Worker 轮询（不引入 Redis/Kafka）。
+- 认领用单条 `UPDATE ... RETURNING` 原子完成：认领 `pending` 或「租约已过期」的 `processing` 任务。
+- 租约到期后其它 Worker 可接管（崩溃恢复）。
+- 失败进 `retrying` 状态 + 指数退避，超 `max_attempts` 终止。
+
+### 实测验证
+
+- 事件摄入立即返回 `pending`，Worker 异步抽取 → 落库 → `processed`。
+- 租约过期后第二个 Worker 可重新认领（单元测试 `TestWorkerLeaseRecovery`）。
+
+---
+
 ## 19. 当前决策状态总表
 
 | ADR | 决策主题 | 状态 |
@@ -585,8 +656,11 @@ Desktop 需要执行异步任务，但当前没有引入独立消息中间件的
 | ADR-013 | 原始对话默认不复制 | Accepted |
 | ADR-014 | Evaluation-driven Development | Accepted |
 | ADR-015 | Agent-agnostic | Accepted |
-| ADR-016 | 本地任务表 + Worker | Proposed |
-| ADR-017 | Hybrid Retrieval | Proposed |
+| ADR-016 | 本地任务表 + Worker | Accepted |
+| ADR-017 | Hybrid Retrieval | Accepted |
+| ADR-018 | FTS5 trigram + bigram 回退 | Accepted |
+| ADR-019 | 本地词法向量基线 | Accepted |
+| ADR-020 | DB 任务表 + 租约认领 | Accepted |
 
 ## 20. ADR 更新规则
 

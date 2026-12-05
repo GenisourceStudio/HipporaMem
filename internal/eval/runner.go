@@ -90,6 +90,23 @@ func (r *Runner) Run(ctx context.Context, seeds []SeedMemory, ds Dataset, scope 
 	return &metrics, results, nil
 }
 
+// RunScopeIsolation verifies that each query returns ZERO results under the
+// given scope (docs 09 §11, docs 08 §12). It returns a list of violated
+// queries (empty means all passed).
+func (r *Runner) RunScopeIsolation(ctx context.Context, queries []string, scope app.Scope) ([]string, error) {
+	var violations []string
+	for _, q := range queries {
+		out, err := r.retrieval.Search(ctx, app.SearchInput{Query: q, Scope: scope, TopK: 20})
+		if err != nil {
+			return nil, fmt.Errorf("scope isolation query %q: %w", q, err)
+		}
+		if len(out.Bundle.Items) > 0 {
+			violations = append(violations, q)
+		}
+	}
+	return violations, nil
+}
+
 // Report writes a human-readable evaluation report to w.
 func Report(w io.Writer, ds Dataset, metrics *Metrics, k int, results map[string][]RankedResult) {
 	fmt.Fprintf(w, "Dataset: %s (v%s)\n", ds.Name, ds.Version)

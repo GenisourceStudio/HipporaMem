@@ -1,0 +1,63 @@
+// Command hippora-mcp runs Hippora as an MCP (Model Context Protocol) server
+// over stdio, exposing the same memory tools as the HTTP API via the shared
+// application services (docs 13 §10).
+package main
+
+import (
+	"context"
+	"flag"
+	"log/slog"
+	"os"
+
+	"hippora/internal/adapters/lexvec"
+	"hippora/internal/adapters/llm"
+	"hippora/internal/adapters/sqlite"
+	"hippora/internal/app"
+	"hippora/internal/config"
+	"hippora/internal/mcp"
+)
+
+func main() {
+	configPath := flag.String("config", "", "path to config file")
+	flag.Parse()
+
+	logger := slog.New(slog.NewTextHandler(os.Stderr, nil))
+	slog.SetDefault(logger)
+
+	cfg, _, err := config.Load(*configPath)
+	if err != nil {
+		logger.Error("load config", "err", err)
+		os.Exit(1)
+	}
+
+	ctx := context.Background()
+	store, err := sqlite.Open(ctx, cfg.Storage.DBPath)
+	if err != nil {
+		logger.Error("open store", "err", err)
+		os.Exit(1)
+	}
+	defer store.Close()
+
+	modelClient := llm.New(llm.Options{
+		BaseURL:    cfg.Gateway.BaseURL,
+		Token:      cfg.Gateway.Token,
+		Model:      cfg.Gateway.Model,
+		Timeout:    cfg.LLM.Timeout,
+		MaxRetries: cfg.LLM.MaxRetries,
+	})
+	model := app.NewModel(modelClient)
+
+	embedder := lexvec.NewEmbedder()
+	vectorIndex := lexvec.NewIndex()
+	indexer := app.NewVectorIndexer(embedder, vectorIndex)
+
+	ingest := app.NewIngestService(store, model, app.UUID, logger, indexer)
+	retrieval := app.NewRetrievalService(store, embedder, vectorIndex)
+	memories := app.NewMemoryService(store, app.UUID, indexer)
+
+	server := mcp.New(ingest, retrieval, memories, os.Stdin, os.Stdout)
+	if err := server.Serve(ctx); err != nil {
+		logger.Error("mcp serve", "err", err)
+		os.Exit(1)
+	}
+}

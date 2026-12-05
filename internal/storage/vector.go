@@ -1,0 +1,50 @@
+// Package storage (vector.go) defines the Vector Port: the narrow interfaces
+// the Cognitive Core depends on for vector retrieval, independent of any
+// concrete embedding provider or index implementation (docs 06 §4.11,
+// docs 07 §6.3, docs 10 §8).
+package storage
+
+import (
+	"context"
+
+	"hippora/internal/domain"
+)
+
+// Vector is a fixed-dimension dense vector, or the abstraction over a sparse
+// lexical vector. The concrete representation is owned by the Embedder; the
+// Core only compares similarities through the VectorIndex.
+type Vector interface {
+	// Similarity returns the cosine similarity in [-1, 1] between this vector
+	// and another produced by the same Embedder.
+	Similarity(other Vector) float64
+}
+
+// Embedder converts text into a Vector. Vectors from different Embedder
+// instances (or model versions) must not be mixed (docs 07 §6.3).
+type Embedder interface {
+	// Embed produces a Vector for a piece of text.
+	Embed(ctx context.Context, text string) (Vector, error)
+	// ID identifies the embedding model/version so callers can detect
+	// incompatible vectors.
+	ID() string
+}
+
+// VectorIndex stores memory vectors and answers nearest-neighbor queries.
+type VectorIndex interface {
+	// Put indexes a memory's vector, keyed by memory ID.
+	Put(ctx context.Context, memoryID domain.ID, vec Vector) error
+	// Delete removes a memory's vector from the index.
+	Delete(ctx context.Context, memoryID domain.ID) error
+	// Search returns up to limit memory IDs ranked by similarity to the query
+	// vector, highest first. Only results with similarity >= minSimilarity are
+	// returned (to avoid flooding the candidate set with near-zero matches).
+	Search(ctx context.Context, query Vector, limit int, minSimilarity float64) ([]VectorHit, error)
+	// Close releases any resources.
+	Close() error
+}
+
+// VectorHit is a single nearest-neighbor result with its similarity score.
+type VectorHit struct {
+	MemoryID   domain.ID
+	Similarity float64
+}

@@ -1,0 +1,218 @@
+package app
+
+import (
+	"context"
+	"log/slog"
+
+	"hippora/internal/domain"
+	"hippora/internal/storage"
+)
+
+// Resolver performs the dedup cascade (docs 05 §8): exact hash → normalized
+// content → semantic (LLM) comparison, and returns the resolution kind plus
+// the existing memory it relates to (if any).
+type Resolver struct {
+	store   storage.Store
+	model   Model
+	logger  *slog.Logger
+	indexer *VectorIndexer
+}
+
+// NewResolver builds a Resolver.
+func NewResolver(store storage.Store, model Model, logger *slog.Logger) *Resolver {
+	if logger == nil {
+		logger = slog.Default()
+	}
+	return &Resolver{store: store, model: model, logger: logger}
+}
+
+// SetIndexer attaches an optional vector indexer so created memories are also
+// indexed (nil disables vector indexing).
+func (r *Resolver) SetIndexer(indexer *VectorIndexer) {
+	r.indexer = indexer
+}
+
+// Resolution is the outcome of resolving a candidate against existing memories.
+type Resolution struct {
+	Kind     domain.ResolutionKind
+	Existing *domain.Memory // non-nil when the candidate relates to an existing memory
+}
+
+// Resolve determines what a candidate should do relative to existing memories.
+// The cascade is: exact normalized match → recall candidates (keyword) →
+// semantic (LLM) comparison (docs 05 §8).
+func (r *Resolver) Resolve(ctx context.Context, cand *domain.Candidate, scope Scope) (Resolution, error) {
+	filter := domain.SearchFilter{
+		AgentID:   scope.AgentID,
+		ProjectID: scope.ProjectID,
+	}
+
+	// Cascade step 1: exact normalized-content match (deterministic).
+	normalized := normalize(cand.Content)
+	recalled, err := r.store.Memories().ListActive(ctx, filter, 20)
+	if err != nil {
+		return Resolution{}, err
+	}
+
+	for _, res := range recalled {
+		existing := res.Memory
+		if normalize(existing.Content) == normalized {
+			return Resolution{Kind: domain.ResolutionDuplicate, Existing: existing}, nil
+		}
+	}
+
+	// Cascade step 2: semantic comparison against the most recently updated
+	// active memory (broad recall; the model decides the relationship).
+	if len(recalled) > 0 && r.model != nil {
+		existing := recalled[0].Memory
+		kind, _, err := r.model.Compare(ctx, cand.Content, existing.Content)
+		if err != nil {
+			r.logger.Warn("semantic compare failed; fall back to new", "err", err)
+			return Resolution{Kind: domain.ResolutionNew}, nil
+		}
+		return Resolution{Kind: kind, Existing: existing}, nil
+	}
+
+	return Resolution{Kind: domain.ResolutionNew}, nil
+}
+
+// ApplyResolution applies the resolved action, returning the resulting memory
+// (nil for duplicate/reinforcement where no new memory is created).
+func (r *Resolver) ApplyResolution(ctx context.Context, evt *domain.Event, cand *domain.Candidate, res Resolution) error {
+	switch res.Kind {
+	case domain.ResolutionDuplicate, domain.ResolutionReinforcement:
+		// No new memory; reinforcement could bump confidence, but for the
+		// baseline we treat duplicate as a no-op (docs 08 §5).
+		return nil
+
+	case domain.ResolutionSupersede:
+		// Mark the existing memory superseded, then create the new memory.
+		if res.Existing != nil {
+			if err := r.store.Memories().UpdateStatus(ctx, res.Existing.ID, domain.StatusSuperseded); err != nil {
+				return err
+			}
+		}
+		return r.createMemory(ctx, evt, cand)
+
+	case domain.ResolutionConflict:
+		// Keep both: create the new memory with pending_review status so a
+		// human can resolve the conflict (docs 08 §9).
+		return r.createMemoryWithStatus(ctx, evt, cand, domain.StatusPendingReview)
+
+	case domain.ResolutionRefine, domain.ResolutionNew, domain.ResolutionUnrelated:
+		// Create a new memory.
+		return r.createMemory(ctx, evt, cand)
+
+	default:
+		return r.createMemory(ctx, evt, cand)
+	}
+}
+
+func (r *Resolver) createMemory(ctx context.Context, evt *domain.Event, cand *domain.Candidate) error {
+	return r.createMemoryWithStatus(ctx, evt, cand, domain.StatusActive)
+}
+
+// createMemoryWithStatus persists a new memory (plus version + source) in one
+// transaction, mirroring persistCandidate but honoring an explicit status.
+func (r *Resolver) createMemoryWithStatus(ctx context.Context, evt *domain.Event, cand *domain.Candidate, status domain.LifecycleStatus) error {
+	sourceID := UUID()
+	source := &domain.Source{
+		ID:              sourceID,
+		OwnerID:         evt.OwnerID,
+		SourceType:      domain.SourceType("conversation"),
+		SourceRef:       evt.SourceRef,
+		SourceEventID:   evt.ID,
+		EvidencePointer: cand.Evidence.SourceRef,
+		TrustLevel:      1.0,
+		CreatedAt:       now(),
+	}
+
+	memID := UUID()
+	mem := &domain.Memory{
+		ID:                memID,
+		OwnerID:           evt.OwnerID,
+		AgentID:           evt.AgentID,
+		ProjectID:         evt.ProjectID,
+		CognitiveType:     cand.CognitiveType,
+		ContentCategory:   cand.ContentCategory,
+		Content:           cand.Content,
+		NormalizedContent: normalize(cand.Content),
+		Confidence:        cand.Confidence,
+		Importance:        cand.Importance,
+		Status:            status,
+		CreatedAt:         now(),
+		UpdatedAt:         now(),
+		CurrentVersion:    1,
+	}
+
+	version := &domain.MemoryVersion{
+		ID:              UUID(),
+		MemoryID:        memID,
+		VersionNo:       1,
+		Content:         cand.Content,
+		CognitiveType:   cand.CognitiveType,
+		ContentCategory: cand.ContentCategory,
+		Confidence:      cand.Confidence,
+		Importance:      cand.Importance,
+		Status:          status,
+		ChangeType:      "create",
+		SourceID:        sourceID,
+		CreatedAt:       now(),
+		CreatedBy:       evt.AgentID,
+	}
+
+	if err := r.store.Transactions().InTx(ctx, func(tx storage.Tx) error {
+		if err := r.store.Sources().Create(ctx, source); err != nil {
+			return err
+		}
+		if err := r.store.Memories().Create(ctx, mem); err != nil {
+			return err
+		}
+		return r.store.Versions().Create(ctx, version)
+	}); err != nil {
+		return err
+	}
+
+	if r.indexer != nil {
+		_ = r.indexer.IndexMemory(ctx, mem)
+	}
+
+	// Extract and link entities (best effort; failure must not invalidate the
+	// committed memory, docs 06 §4.6-4.8).
+	r.linkEntities(ctx, mem)
+	return nil
+}
+
+// linkEntities extracts entities from a memory's content and links them
+// (upsert entity + memory_entity link). Runs after the memory is committed;
+// entity-linking failure is non-fatal (docs 06 §7.2).
+func (r *Resolver) linkEntities(ctx context.Context, mem *domain.Memory) {
+	if r.model == nil {
+		return
+	}
+	entities, _, err := r.model.ExtractEntities(ctx, mem.Content)
+	if err != nil {
+		r.logger.Warn("entity extraction failed", "memory_id", mem.ID.String(), "err", err)
+		return
+	}
+
+	for _, e := range entities {
+		if e.NormalizedName == "" {
+			continue
+		}
+		// Upsert: reuse existing entity by normalized name, else create.
+		existing, err := r.store.Entities().GetByNormalizedName(ctx, mem.OwnerID, e.NormalizedName)
+		if err != nil {
+			e.ID = UUID()
+			e.OwnerID = mem.OwnerID
+			e.CreatedAt = now()
+			e.UpdatedAt = now()
+			if createErr := r.store.Entities().Create(ctx, &e); createErr != nil {
+				r.logger.Warn("create entity failed", "name", e.CanonicalName, "err", createErr)
+				continue
+			}
+			existing = &e
+		}
+		_ = r.store.Relations().LinkMemoryEntity(ctx, mem.ID, existing.ID, "mentions")
+	}
+}

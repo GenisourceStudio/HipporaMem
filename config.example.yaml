@@ -1,0 +1,18 @@
+# Hippora 配置文件示例
+# 复制本文件为 ~/.hippora/config.yaml 或通过 --config / HIPPORA_CONFIG 指定。
+
+server:
+  addr: "127.0.0.1:8787"          # Hippora 本地 API 监听地址
+
+gateway:
+  base_url: "http://127.0.0.1:3425"  # Flowrig 网关统一地址
+  token: "flowrig"                 # 网关本地访问令牌
+  protocol: "anthropic"            # anthropic(/v1/messages) 或 openai(/v1/chat/completions)
+  model: "auto/hy4flash-free"      # 抽取默认模型（Flowrig 网关的完整 model ID）
+
+storage:
+  db_path: "./data/hippora.db"     # SQLite 文件位置
+
+llm:
+  timeout: "30s"
+  max_retries: 3

@@ -1,0 +1,263 @@
+package sqlite
+
+import (
+	"context"
+	"database/sql"
+	"fmt"
+	"strings"
+	"unicode"
+
+	"hippora/internal/domain"
+)
+
+// Search implements keyword retrieval over the FTS5 trigram index, with a
+// bigram fallback for short CJK queries (2 characters) that the trigram
+// tokenizer cannot match. Scope and lifecycle filtering are applied directly
+// in SQL so unauthorized/deleted records never enter the candidate set
+// (docs 07 §5).
+func (r *memoryRepo) Search(ctx context.Context, query string, filter domain.SearchFilter, limit int) ([]domain.SearchResult, error) {
+	if limit <= 0 {
+		limit = 20
+	}
+	query = strings.TrimSpace(query)
+
+	// Exact route: a query that is exactly a memory ID resolves directly.
+	if m, err := r.Get(ctx, domain.ID(query)); err == nil && m.Status != domain.StatusDeleted {
+		return []domain.SearchResult{{
+			Memory:         m,
+			RelevanceScore: 1.0,
+			MatchedRoutes:  []string{"exact"},
+		}}, nil
+	}
+
+	ftsQuery := toFTSQuery(query)
+	if ftsQuery == "" {
+		// No FTS-usable terms (e.g. only short CJK substrings): fall back to
+		// bigram substring matching.
+		return r.searchBigram(ctx, query, filter, limit)
+	}
+
+	return r.searchFTS(ctx, ftsQuery, filter, limit)
+}
+
+// searchFTS runs an FTS5 MATCH query joined against the canonical memories
+// table with scope + lifecycle filters.
+func (r *memoryRepo) searchFTS(ctx context.Context, ftsQuery string, filter domain.SearchFilter, limit int) ([]domain.SearchResult, error) {
+	where, filterArgs := buildFilter(filter)
+	// The MATCH placeholder comes first in the SQL, before the filter clauses.
+	args := append([]any{ftsQuery}, filterArgs...)
+	args = append(args, limit)
+
+	query := `
+		SELECT m.id, m.owner_id, m.tenant_id, m.agent_id, m.project_id,
+			m.cognitive_type, m.content_category, m.content, m.normalized_content,
+			m.confidence, m.importance, m.status, m.valid_from, m.valid_until,
+			m.created_at, m.updated_at, m.last_accessed_at, m.access_count,
+			m.current_version, m.metadata_json,
+			rank AS score
+		FROM memories_fts
+		JOIN memories m ON m.id = memories_fts.memory_id
+		WHERE memories_fts MATCH ? ` + where + `
+		ORDER BY score, m.importance DESC
+		LIMIT ?`
+
+	rows, err := r.db.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, fmt.Errorf("fts search: %w", err)
+	}
+	defer rows.Close()
+	return collectResults(rows, "keyword")
+}
+
+// searchBigram handles 2-character CJK queries by generating a LIKE-based
+// match over the content column. This is a Stage 0 fallback documented in
+// docs 06 §6.2.
+func (r *memoryRepo) searchBigram(ctx context.Context, query string, filter domain.SearchFilter, limit int) ([]domain.SearchResult, error) {
+	where, filterArgs := buildFilter(filter)
+
+	// Match the exact substring (bigram) case-insensitively. The two LIKE
+	// placeholders come before the filter clauses in the SQL.
+	cond := `(m.normalized_content LIKE ? OR m.content LIKE ?)`
+	like := "%" + query + "%"
+	args := []any{like, like}
+	args = append(args, filterArgs...)
+	args = append(args, limit)
+
+	sqlQuery := `
+		SELECT m.id, m.owner_id, m.tenant_id, m.agent_id, m.project_id,
+			m.cognitive_type, m.content_category, m.content, m.normalized_content,
+			m.confidence, m.importance, m.status, m.valid_from, m.valid_until,
+			m.created_at, m.updated_at, m.last_accessed_at, m.access_count,
+			m.current_version, m.metadata_json,
+			0.0 AS score
+		FROM memories m
+		WHERE ` + cond + where + `
+		ORDER BY m.importance DESC
+		LIMIT ?`
+
+	rows, err := r.db.QueryContext(ctx, sqlQuery, args...)
+	if err != nil {
+		return nil, fmt.Errorf("bigram search: %w", err)
+	}
+	defer rows.Close()
+	return collectResults(rows, "keyword")
+}
+
+// buildFilter constructs the WHERE clauses for scope + lifecycle filtering.
+// It always excludes deleted memories (docs 08 §12). Returns the " AND ..."
+// suffix (without leading WHERE) and the argument slice.
+func buildFilter(filter domain.SearchFilter) (string, []any) {
+	var clauses []string
+	var args []any
+
+	// Lifecycle: always exclude deleted.
+	clauses = append(clauses, "m.status != ?")
+	args = append(args, string(domain.StatusDeleted))
+
+	if !filter.IncludeArchived {
+		clauses = append(clauses, "m.status != ?")
+		args = append(args, string(domain.StatusArchived))
+	}
+
+	if filter.AgentID != "" {
+		clauses = append(clauses, "m.agent_id = ?")
+		args = append(args, filter.AgentID)
+	}
+	if filter.ProjectID != "" {
+		clauses = append(clauses, "m.project_id = ?")
+		args = append(args, filter.ProjectID)
+	}
+
+	// Temporal validity: exclude memories whose factual validity window has
+	// expired relative to as_of (or now) (docs 07 §6.5).
+	asOf := "datetime('now')"
+	if filter.AsOf != nil {
+		asOf = "?"
+		args = append(args, filter.AsOf.UTC().Format(timeRFC3339Nano))
+	}
+	clauses = append(clauses, "(m.valid_until IS NULL OR m.valid_until >= "+asOf+")")
+	clauses = append(clauses, "(m.valid_from IS NULL OR m.valid_from <= "+asOf+")")
+
+	if len(filter.CognitiveTypes) > 0 {
+		placeholders := make([]string, len(filter.CognitiveTypes))
+		for i, ct := range filter.CognitiveTypes {
+			placeholders[i] = "?"
+			args = append(args, string(ct))
+		}
+		clauses = append(clauses, "m.cognitive_type IN ("+strings.Join(placeholders, ",")+")")
+	}
+	if len(filter.ContentCategories) > 0 {
+		placeholders := make([]string, len(filter.ContentCategories))
+		for i, cc := range filter.ContentCategories {
+			placeholders[i] = "?"
+			args = append(args, string(cc))
+		}
+		clauses = append(clauses, "m.content_category IN ("+strings.Join(placeholders, ",")+")")
+	}
+
+	if len(clauses) == 0 {
+		return "", args
+	}
+	return " AND " + strings.Join(clauses, " AND "), args
+}
+
+// collectResults scans rows into SearchResults.
+func collectResults(rows *sql.Rows, route string) ([]domain.SearchResult, error) {
+	var out []domain.SearchResult
+	for rows.Next() {
+		var m domain.Memory
+		var id, ownerID, tenantID, agentID, projectID string
+		var ct, cc, status string
+		var validFrom, validUntil, lastAccessed sql.NullString
+		var createdAt, updatedAt string
+		var metaJSON []byte
+		var score float64
+
+		if err := rows.Scan(
+			&id, &ownerID, &tenantID, &agentID, &projectID,
+			&ct, &cc, &m.Content, &m.NormalizedContent,
+			&m.Confidence, &m.Importance, &status, &validFrom, &validUntil,
+			&createdAt, &updatedAt, &lastAccessed, &m.AccessCount,
+			&m.CurrentVersion, &metaJSON, &score,
+		); err != nil {
+			return nil, fmt.Errorf("scan search result: %w", err)
+		}
+
+		m.ID = domain.ID(id)
+		m.OwnerID = ownerID
+		m.TenantID = tenantID
+		m.AgentID = agentID
+		m.ProjectID = projectID
+		m.CognitiveType = domain.CognitiveType(ct)
+		m.ContentCategory = domain.ContentCategory(cc)
+		m.Status = domain.LifecycleStatus(status)
+		m.ValidFrom = parseTime(validFrom.String)
+		m.ValidUntil = parseTime(validUntil.String)
+		m.LastAccessedAt = parseTime(lastAccessed.String)
+		if t := parseTime(createdAt); t != nil {
+			m.CreatedAt = *t
+		}
+		if t := parseTime(updatedAt); t != nil {
+			m.UpdatedAt = *t
+		}
+		m.Metadata, _ = unmarshalMetadata(metaJSON)
+
+		// Convert FTS5 rank (lower = better, near-zero negative) into a
+		// relevance score in (0,1] where higher is better. Guard against the
+		// degenerate case score == 1.0 (would yield +Inf).
+		relevance := 1.0 / (1.0 - score)
+		if relevance > 1.0 || relevance < 0.0 {
+			relevance = 1.0
+		}
+
+		out = append(out, domain.SearchResult{
+			Memory:         &m,
+			RelevanceScore: relevance,
+			MatchedRoutes:  []string{route},
+		})
+	}
+	return out, rows.Err()
+}
+
+// toFTSQuery converts a user query into an FTS5 MATCH expression. It splits
+// the query into whitespace-separated terms and ORs them together so mixed
+// ASCII+CJK queries recall broadly. Returns "" when no usable term exists
+// (e.g. only short CJK substrings the trigram tokenizer cannot match).
+func toFTSQuery(query string) string {
+	fields := strings.Fields(strings.TrimSpace(query))
+	if len(fields) == 0 {
+		return ""
+	}
+
+	var terms []string
+	for _, f := range fields {
+		if isASCII(f) {
+			terms = append(terms, quoteFTS(f))
+			continue
+		}
+		// CJK token: usable only if >= 3 runes (trigram minimum).
+		if len([]rune(f)) >= 3 {
+			terms = append(terms, quoteFTS(f))
+		}
+	}
+	if len(terms) == 0 {
+		return ""
+	}
+	return strings.Join(terms, " OR ")
+}
+
+func isASCII(s string) bool {
+	for _, r := range s {
+		if r > unicode.MaxASCII {
+			return false
+		}
+	}
+	return true
+}
+
+// quoteFTS wraps a phrase in double quotes for FTS5 phrase matching, escaping
+// any internal quotes.
+func quoteFTS(s string) string {
+	s = strings.ReplaceAll(s, `"`, `""`)
+	return `"` + s + `"`
+}

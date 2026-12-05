@@ -1,0 +1,585 @@
+# Hippora — Overall System Architecture
+
+**Document version:** v1.0  
+**Document status:** Architecture baseline draft  
+**Architecture direction:** Modular Cognitive Engine  
+**Applicable versions:** Desktop / SaaS
+
+---
+
+## 1. Document Objective
+
+This document defines the overall system architecture of Hippora, including:
+
+- System layering.
+- Core modules.
+- Module responsibilities.
+- Dependencies between modules.
+- Data flow.
+- Model abstraction.
+- Storage abstraction.
+- Asynchronous processing.
+- The architectural boundary between Desktop and SaaS.
+- Evolution strategy.
+
+The goal is to establish an architectural foundation that can evolve from a single-machine version to SaaS, while avoiding premature introduction of distributed-system complexity.
+
+## 2. Architectural Design Principles
+
+### 2.1 Modular Monolith First
+
+Adopt a modular monolith architecture in the early stage.
+
+Do not split into microservices in the first phase.
+
+Modules interact through explicit interfaces to avoid forming unmaintainable code coupling.
+
+### 2.2 Cognitive Core Independence
+
+The Cognitive Core does not depend on:
+
+- SQLite.
+- PostgreSQL.
+- A specific LLM Provider.
+- A specific Embedding Provider.
+- A specific Agent Runtime.
+- A specific frontend framework.
+
+### 2.3 Shared Core, Different Deployment
+
+Desktop and SaaS share the core cognitive logic.
+
+But they may use different:
+
+- Storage adapters.
+- Identity authentication systems.
+- Permission systems.
+- Task execution mechanisms.
+- Deployment infrastructure.
+- Operations and management capabilities.
+
+### 2.4 Online and Background Separation
+
+Low-latency retrieval and time-consuming memory-processing tasks must be isolated.
+
+### 2.5 Evaluation Built-in
+
+Evaluation capability should enter the system design from the first phase, rather than being added after the product is complete.
+
+## 3. System Layering
+
+Four main layers are recommended:
+
+```text
++------------------------------------------------------+
+|                 Integration Layer                    |
+|                                                      |
+|       Agent SDK / API / MCP / Agent Adapters          |
++------------------------------------------------------+
+|                  Cognitive Layer                     |
+|                                                      |
+|  Formation | Management | Association | Retrieval    |
+|  Consolidation | Evolution | Context Assembly        |
++------------------------------------------------------+
+|               Infrastructure Layer                   |
+|                                                      |
+|  Storage Port | Model Adapter | Embedding Adapter    |
+|  Indexing | Job Processing | Observability            |
++------------------------------------------------------+
+|                 Deployment Layer                     |
+|                                                      |
+|       Desktop Runtime        SaaS Runtime             |
+|       SQLite Adapter         Server DB Adapter       |
+|       Local Workers          Distributed Workers     |
++------------------------------------------------------+
+```
+
+## 4. Core Modules
+
+### 4.1 Integration Layer
+
+Responsible for the interaction between Hippora and external Agents.
+
+Modules:
+
+- HTTP API
+- MCP Server
+- SDK
+- Agent Adapter
+- Authentication Middleware
+
+Responsibilities:
+
+- Receive external requests.
+- Verify the caller's identity.
+- Transform input formats.
+- Invoke the Cognitive Core.
+- Return standard results.
+
+The Integration Layer should not contain core memory-judgment logic.
+
+### 4.2 Cognitive Core
+
+The core domain layer of Hippora.
+
+Modules:
+
+**Memory Formation**
+
+Responsible for generating memory candidates from experience.
+
+**Memory Management**
+
+Responsible for memory CRUD, version, and state management.
+
+**Memory Association**
+
+Responsible for associations between entities and memories.
+
+**Memory Retrieval**
+
+Responsible for multi-path retrieval and candidate fusion.
+
+**Memory Consolidation**
+
+Responsible for cross-session integration and knowledge abstraction.
+
+**Memory Evolution**
+
+Responsible for reinforcement, decay, conflict, replacement, and forgetting.
+
+**Context Assembly**
+
+Responsible for building context consumable by Agents.
+
+**Cognitive Evaluation**
+
+Responsible for evaluating cognitive capability.
+
+### 4.3 Infrastructure Layer
+
+Provides general technical capabilities.
+
+Modules:
+
+- Storage Abstraction
+- Model Adapter
+- Embedding Adapter
+- Indexing Adapter
+- Job Queue
+- Cache
+- Observability
+- Configuration
+- Migration
+
+Infrastructure should not define the domain semantics of the Cognitive Core in reverse.
+
+### 4.4 Deployment Layer
+
+Provides the concrete runtime environment.
+
+Desktop:
+
+- Local API service.
+- SQLite.
+- Local background tasks.
+- Local or remote model adapters.
+
+SaaS:
+
+- Multi-tenant services.
+- Server-side database.
+- Background task system.
+- Identity authentication and authorization.
+- Operations monitoring.
+- Quota and billing.
+
+## 5. Dependency Relationships
+
+```mermaid
+flowchart TD
+    A[Agent / External Application] --> B[API / MCP / SDK]
+    B --> C[Application Services]
+    C --> D[Cognitive Core]
+
+    D --> E[Memory Formation]
+    D --> F[Memory Management]
+    D --> G[Memory Retrieval]
+    D --> H[Memory Evolution]
+    D --> I[Context Assembly]
+    D --> J[Consolidation]
+
+    E --> K[Model Port]
+    G --> L[Search Port]
+    H --> K
+    J --> K
+    I --> L
+
+    F --> M[Repository Port]
+    G --> M
+    H --> M
+    J --> M
+
+    K --> N[Model Adapter]
+    L --> O[Search Adapter]
+    M --> P[Storage Adapter]
+
+    N --> Q[LLM / Embedding Providers]
+    O --> R[FTS / Vector Index]
+    P --> S[SQLite / SaaS Database]
+```
+
+Architectural constraints:
+
+- The Core depends on Ports.
+- Adapters implement Ports.
+- The Core must not call a concrete database client directly.
+- The Core must not bind directly to a specific model SDK.
+- Adapters should not leak database-specific behavior into the domain layer.
+
+## 6. Application Layer
+
+It is recommended to add Application Services as a business-use-case orchestration layer.
+
+Examples:
+
+- IngestEventUseCase
+- CreateMemoryUseCase
+- UpdateMemoryUseCase
+- DeleteMemoryUseCase
+- RetrieveMemoryUseCase
+- BuildContextUseCase
+- ConsolidateMemoryUseCase
+- RunEvaluationUseCase
+
+The Application Layer is responsible for:
+
+- Invoking multiple domain services.
+- Controlling transaction boundaries.
+- Scheduling background tasks.
+- Handling business use cases.
+- Returning standard results.
+
+Complex semantic rules still belong to the Cognitive Core and should not all be piled into the Application Service.
+
+## 7. Storage Abstraction
+
+The following are recommended to be defined:
+
+- MemoryRepository
+- MemoryVersionRepository
+- SourceRepository
+- EventRepository
+- EntityRepository
+- RelationRepository
+- JobRepository
+- EmbeddingRepository
+- TransactionManager
+
+The first version should implement only the interfaces actually needed.
+
+Do not abstract a large number of database features that are not currently used merely for theoretical generality.
+
+## 8. Model Abstraction
+
+It is recommended to establish a unified Model Adapter.
+
+Main capabilities:
+
+- Chat Completion
+- Structured Output
+- Embedding
+- Token Usage
+- Model Metadata
+- Provider Capability Discovery
+
+It is recommended to add a Model Router:
+
+Select a model based on the task type.
+
+For example:
+
+| Task | Model strategy |
+|---|---|
+| Simple candidate extraction | Low-cost model |
+| Classification | Rules or low-cost model |
+| Complex deduplication | Upgrade the model as needed |
+| Conflict explanation | Stronger model |
+| Consolidation | Select a model based on quality requirements |
+| Embedding | Independently configured |
+
+The model routing strategy should be configurable and decided through evaluation, rather than hard-coding model selection into the domain code.
+
+## 9. Asynchronous Task Architecture
+
+Tasks that need asynchronous execution:
+
+- Memory Extraction
+- Embedding Generation
+- Semantic Deduplication
+- Conflict Analysis
+- Consolidation
+- Index Update
+- Expiration
+- Cleanup
+
+### Desktop
+
+In the early stage, a local database task table and Worker can be used.
+
+There is no need to introduce Redis, Kafka, or a standalone message middleware.
+
+### SaaS
+
+Choose based on throughput and task-isolation requirements:
+
+- Database task table.
+- Dedicated message queue.
+- Independent Worker service.
+
+The task interface should remain consistent, but implementations may differ.
+
+## 10. Online and Background Processing Boundary
+
+### Online Path
+
+```text
+Request
+  |
+Authentication
+  |
+Scope Validation
+  |
+Retrieval
+  |
+Ranking
+  |
+Context Assembly
+  |
+Response
+```
+
+Goal: stable, low-latency, predictable.
+
+### Background Path
+
+```text
+Event
+  |
+Queue
+  |
+Formation
+  |
+Validation
+  |
+Candidate Resolution
+  |
+Persistence
+  |
+Embedding / Indexing
+```
+
+Goal: reliable, retryable, observable.
+
+Online retrieval must not depend on all background tasks having completed processing.
+
+When a memory has not yet finished vector indexing, degraded results can be provided through exact queries or full-text indexing according to product policy.
+
+## 11. API and MCP
+
+It is recommended to provide a unified core-capability interface.
+
+First-phase focus:
+
+- ingest_event
+- create_memory
+- get_memory
+- update_memory
+- delete_memory
+- search_memories
+- build_context
+
+API and MCP should share the same Application Services.
+
+Do not maintain a separate set of memory business logic for API and MCP respectively.
+
+## 12. Security Architecture
+
+Security capabilities should cover all layers.
+
+Including:
+
+- Authentication
+- Authorization
+- Scope Isolation
+- Tenant Isolation
+- Data Encryption
+- Audit Logging
+- Secret Management
+- Deletion Enforcement
+- Rate Limiting
+- Input Validation
+
+Scope should not be determined solely by the client request.
+
+The server must compute the effective access scope based on the authenticated identity and permissions.
+
+## 13. Observability
+
+The following should be recorded uniformly:
+
+### Application Metrics
+
+- Request Count
+- Error Rate
+- Request Latency
+
+### Cognitive Metrics
+
+- Extraction Success Rate
+- Candidate Acceptance Rate
+- Duplicate Rate
+- Conflict Rate
+- Retrieval Quality
+- Context Token Usage
+
+### Infrastructure Metrics
+
+- Database Latency
+- Indexing Delay
+- Job Queue Depth
+- Worker Failure Rate
+- Model Latency
+- Model Cost
+
+### Security Metrics
+
+- Authorization Failure
+- Scope Violation Attempts
+- Tenant Isolation Errors
+- Deletion Processing Status
+
+Logs should not record complete private conversations by default.
+
+## 14. Desktop and SaaS Architectural Differences
+
+| Dimension | Desktop | SaaS |
+|---|---|---|
+| Deployment | Local single machine | Server-side |
+| User isolation | Local user / Scope | Multi-tenant |
+| Database | SQLite | To be determined |
+| Background tasks | Local Worker | Server-side Worker |
+| Model | User-configured | User-configured or platform policy |
+| API | Local service | Cloud API |
+| Billing | Not required | Required |
+| Management console | Local Inspector | SaaS Console |
+| Data governance | Local data control | Tenant governance and audit |
+
+## 15. Technology Selection Principles
+
+The entire technology stack should not be frozen prematurely at this stage.
+
+It is recommended to select according to the following principles:
+
+1. Prioritize the Mac local development experience.
+2. Prioritize mature, easy-to-maintain components.
+3. Prioritize a modular monolith.
+4. Do not build a distributed system prematurely for future SaaS needs.
+5. Do not let database technology dictate the domain model.
+6. Do not let a specific LLM Provider dictate the cognitive process.
+7. Use Stage 0 experimental data to support key technical decisions.
+
+## 16. Architectural Evolution
+
+### Stage 0 — Technical Validation
+
+Validate:
+
+- SQLite.
+- Storage Port.
+- FTS.
+- Vector Retrieval.
+- Model Adapter.
+- LLM Pipeline.
+- Background Worker.
+- API / MCP.
+- Desktop / SaaS shared boundary.
+
+### Stage 1 — Memory Foundation
+
+Establish:
+
+- Modular core architecture.
+- SQLite Adapter.
+- Basic retrieval.
+- Memory formation.
+- Context Assembly.
+- Basic Inspector.
+- Evaluation framework.
+
+### Stage 2 — Memory Intelligence
+
+Add:
+
+- Conflict handling.
+- Relationship management.
+- Lifecycle policies.
+- Version management.
+- Update proposals.
+
+### Stage 3 — Knowledge Consolidation
+
+Add:
+
+- Cross-session integration.
+- Experience extraction.
+- Knowledge abstraction.
+- Memory network optimization.
+
+### Stage 4 — Cognitive Intelligence
+
+Add:
+
+- Multi-hop retrieval.
+- Dynamic context assembly.
+- Adaptive strategies.
+- Advanced cognitive evaluation.
+
+### Stage 5 — Cognitive Platform
+
+Add:
+
+- SaaS multi-tenancy.
+- Team cognitive spaces.
+- Enterprise permissions.
+- Management console.
+- Quota and billing.
+- Commercial API.
+
+## 17. Architectural Risks
+
+| Risk | Mitigation strategy |
+|---|---|
+| Over-abstraction | Build only the Ports currently necessary |
+| Premature microservices | Adopt a modular monolith first |
+| Too many LLM calls | Rules-first and model tiering |
+| Excessive retrieval latency | Isolate online and background paths |
+| Database coupling | Storage Adapter |
+| Incorrect overwrite of memory | Versioning and conflict handling |
+| Reappearance after deletion | Deletion markers and task validation |
+| Scope privilege escalation | Multi-layer permission checks |
+| Insufficient evaluation | Build a fixed evaluation set |
+
+## 18. Overall Architecture Conclusion
+
+Hippora should adopt:
+
+**Modular monolith + Domain-Driven Design + Ports and Adapters + asynchronous task processing.**
+
+At its core is a Cognitive Core decoupled from databases, model providers, and the Agent Runtime.
+
+Desktop is the first deployment form, and SaaS is an independently commercialized form.
+
+The two share the core domain model and cognitive logic, but are not required to share all infrastructure.
+
+The goal of the first-version architecture is not to pursue complexity, but to ensure that Hippora can establish a reliable Memory Foundation at low cost and retain clear boundaries for the subsequent evolution of Cognitive Engine capabilities.

@@ -1,0 +1,236 @@
+package app
+
+import (
+	"context"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"hippora/internal/adapters/sqlite"
+	"hippora/internal/domain"
+)
+
+// fakeModel returns fixed extraction results without calling a real gateway.
+type fakeModel struct {
+	result      *domain.ExtractionResult
+	err         error
+	compareKind domain.ResolutionKind
+}
+
+func (f *fakeModel) Extract(ctx context.Context, text string) (*domain.ExtractionResult, Usage, error) {
+	if f.err != nil {
+		return nil, Usage{}, f.err
+	}
+	if f.result == nil {
+		f.result = &domain.ExtractionResult{}
+	}
+	return f.result, Usage{Model: "fake", InputTokens: 10, OutputTokens: 5}, nil
+}
+
+func (f *fakeModel) Compare(ctx context.Context, candidate, existing string) (domain.ResolutionKind, Usage, error) {
+	if f.compareKind == "" {
+		return domain.ResolutionUnrelated, Usage{}, nil
+	}
+	return f.compareKind, Usage{}, nil
+}
+
+func (f *fakeModel) ExtractEntities(ctx context.Context, content string) ([]domain.Entity, Usage, error) {
+	return nil, Usage{}, nil
+}
+
+func openTestStore(t *testing.T) *sqlite.Store {
+	t.Helper()
+	ctx := context.Background()
+	s, err := sqlite.Open(ctx, filepath.Join(t.TempDir(), "test.db"))
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	t.Cleanup(func() { _ = s.Close() })
+	return s
+}
+
+func TestIngestEnqueuesJob(t *testing.T) {
+	store := openTestStore(t)
+	ctx := context.Background()
+
+	model := &fakeModel{result: &domain.ExtractionResult{
+		Candidates: []domain.Candidate{
+			{
+				Content:         "The project uses SQLite for its initial local edition.",
+				CognitiveType:   "semantic",
+				ContentCategory: "project_fact",
+				Confidence:      0.96,
+				Importance:      0.88,
+				Evidence:        domain.Evidence{SourceRef: "session/123", Span: "uses SQLite"},
+			},
+		},
+	}}
+
+	svc := NewIngestService(store, model, UUID, nil, nil)
+	res, err := svc.Ingest(ctx, IngestInput{
+		EventType: "conversation.completed",
+		Scope:     Scope{AgentID: "agent-1", ProjectID: "project-1"},
+		Source:    SourceInput{SourceType: "conversation", SourceRef: "session/123"},
+		Content:   ContentInput{Text: "The project uses SQLite for its initial local edition."},
+	})
+	if err != nil {
+		t.Fatalf("ingest: %v", err)
+	}
+	// Ingest is now async: it returns pending and enqueues a job.
+	if res.ProcessingStatus != "pending" {
+		t.Fatalf("processing status = %q, want pending", res.ProcessingStatus)
+	}
+
+	// The event should be persisted and a formation job enqueued.
+	evt, err := store.Events().Get(ctx, domain.ID(res.EventID))
+	if err != nil {
+		t.Fatalf("get event: %v", err)
+	}
+	if evt.AgentID != "agent-1" || evt.ProjectID != "project-1" {
+		t.Errorf("event scope not persisted: %+v", evt)
+	}
+
+	// A formation job should exist and be claimable.
+	job, err := store.Jobs().Claim(ctx, "test-worker", time.Now().Add(time.Minute))
+	if err != nil {
+		t.Fatalf("claim job: %v", err)
+	}
+	if job.JobType != JobTypeFormation {
+		t.Errorf("job type = %q, want formation", job.JobType)
+	}
+}
+
+func TestWorkerProcessesFormation(t *testing.T) {
+	store := openTestStore(t)
+	ctx := context.Background()
+
+	model := &fakeModel{result: &domain.ExtractionResult{
+		Candidates: []domain.Candidate{
+			{
+				Content:         "The project uses SQLite for its initial local edition.",
+				CognitiveType:   "semantic",
+				ContentCategory: "project_fact",
+				Confidence:      0.96,
+				Importance:      0.88,
+				Evidence:        domain.Evidence{SourceRef: "session/123", Span: "uses SQLite"},
+			},
+		},
+	}}
+
+	svc := NewIngestService(store, model, UUID, nil, nil)
+	res, err := svc.Ingest(ctx, IngestInput{
+		EventType: "conversation.completed",
+		Scope:     Scope{AgentID: "agent-1", ProjectID: "project-1"},
+		Source:    SourceInput{SourceType: "conversation", SourceRef: "session/123"},
+		Content:   ContentInput{Text: "The project uses SQLite for its initial local edition."},
+	})
+	if err != nil {
+		t.Fatalf("ingest: %v", err)
+	}
+
+	// Run the worker once (single step) to process the enqueued job.
+	worker := NewWorker(store, svc, nil, WorkerOptions{PollInterval: time.Second, LeaseTTL: time.Minute})
+	if !worker.step(ctx) {
+		t.Fatal("expected worker to process a job")
+	}
+
+	// The event should now be processed.
+	evt, _ := store.Events().Get(ctx, domain.ID(res.EventID))
+	if evt.ProcessingStatus != "processed" {
+		t.Errorf("event status = %q, want processed", evt.ProcessingStatus)
+	}
+
+	// A memory should have been persisted (search by keyword).
+	found, err := store.Memories().Search(ctx, "SQLite", domain.SearchFilter{AgentID: "agent-1", ProjectID: "project-1"}, 10)
+	if err != nil {
+		t.Fatalf("search: %v", err)
+	}
+	if len(found) == 0 {
+		t.Error("expected a memory to be persisted after formation")
+	}
+}
+
+func TestIngestFiltersLowValue(t *testing.T) {
+	store := openTestStore(t)
+	ctx := context.Background()
+
+	// A model that would fail if called — proving the rules filter runs first.
+	model := &fakeModel{err: errShouldNotCall}
+
+	svc := NewIngestService(store, model, UUID, nil, nil)
+	res, err := svc.Ingest(ctx, IngestInput{
+		EventType: "conversation.completed",
+		Content:   ContentInput{Text: "ok"},
+	})
+	if err != nil {
+		t.Fatalf("ingest: %v", err)
+	}
+	if res.ProcessingStatus != "filtered" {
+		t.Fatalf("processing status = %q, want filtered", res.ProcessingStatus)
+	}
+}
+
+func TestIngestIdempotent(t *testing.T) {
+	store := openTestStore(t)
+	ctx := context.Background()
+
+	model := &fakeModel{result: &domain.ExtractionResult{}}
+	svc := NewIngestService(store, model, UUID, nil, nil)
+
+	in := IngestInput{
+		EventType:      "conversation.completed",
+		Scope:          Scope{AgentID: "a"},
+		Source:         SourceInput{SourceType: "conversation", SourceRef: "s/1"},
+		Content:        ContentInput{Text: "A durable fact worth remembering."},
+		IdempotencyKey: "idem-1",
+	}
+
+	first, err := svc.Ingest(ctx, in)
+	if err != nil {
+		t.Fatalf("first ingest: %v", err)
+	}
+	second, err := svc.Ingest(ctx, in)
+	if err != nil {
+		t.Fatalf("second ingest: %v", err)
+	}
+	if first.EventID != second.EventID {
+		t.Errorf("idempotency violated: first=%s second=%s", first.EventID, second.EventID)
+	}
+}
+
+func TestValidateCandidate(t *testing.T) {
+	good := &domain.Candidate{
+		Content:         "x",
+		CognitiveType:   "semantic",
+		ContentCategory: "project_fact",
+		Confidence:      0.5,
+		Importance:      0.5,
+	}
+	if err := validateCandidate(good); err != nil {
+		t.Errorf("valid candidate rejected: %v", err)
+	}
+
+	cases := []struct {
+		name string
+		mut  func(*domain.Candidate)
+	}{
+		{"empty content", func(c *domain.Candidate) { c.Content = "  " }},
+		{"missing cognitive type", func(c *domain.Candidate) { c.CognitiveType = "" }},
+		{"missing category", func(c *domain.Candidate) { c.ContentCategory = "" }},
+		{"confidence out of range", func(c *domain.Candidate) { c.Confidence = 1.5 }},
+		{"importance out of range", func(c *domain.Candidate) { c.Importance = -0.1 }},
+	}
+	for _, tc := range cases {
+		c := *good
+		tc.mut(&c)
+		if err := validateCandidate(&c); err == nil {
+			t.Errorf("%s: expected validation error, got nil", tc.name)
+		}
+	}
+}
+
+var errShouldNotCall = &modelErr{}
+
+type modelErr struct{}
+
+func (e *modelErr) Error() string { return "model should not be called" }

@@ -1,0 +1,14 @@
+# Binaries
+/hippora
+/hippora.exe
+*.test
+
+# Local data (SQLite files and WAL/SHM)
+/data/
+
+# Go build cache (for hook-driven builds inside the sandbox)
+.gocache/
+
+# Editor / OS
+.DS_Store
+*.swp

@@ -61,20 +61,34 @@ func (r *Resolver) Resolve(ctx context.Context, cand *domain.Candidate, scope Sc
 		}
 	}
 
-	// Cascade step 2: semantic comparison against the most recently updated
-	// active memory (broad recall; the model decides the relationship).
-	if len(recalled) > 0 && r.model != nil {
-		existing := recalled[0].Memory
-		kind, _, err := r.model.Compare(ctx, cand.Content, existing.Content)
-		if err != nil {
-			r.logger.Warn("semantic compare failed; fall back to new", "err", err)
-			return Resolution{Kind: domain.ResolutionNew}, nil
+	// Cascade step 2: semantic comparison against the recalled candidates. We
+	// compare up to maxCompareCandidates (not just the top-1) because the most
+	// recently updated memory is not necessarily the one a candidate relates
+	// to. We stop at the first non-"unrelated" relationship.
+	if r.model != nil {
+		n := len(recalled)
+		if n > maxCompareCandidates {
+			n = maxCompareCandidates
 		}
-		return Resolution{Kind: kind, Existing: existing}, nil
+		for i := 0; i < n; i++ {
+			existing := recalled[i].Memory
+			kind, _, err := r.model.Compare(ctx, cand.Content, existing.Content)
+			if err != nil {
+				r.logger.Warn("semantic compare failed; skip candidate", "err", err)
+				continue
+			}
+			if kind != domain.ResolutionUnrelated && kind != domain.ResolutionNew {
+				return Resolution{Kind: kind, Existing: existing}, nil
+			}
+		}
 	}
 
 	return Resolution{Kind: domain.ResolutionNew}, nil
 }
+
+// maxCompareCandidates bounds the number of semantic comparisons per candidate
+// to keep LLM cost bounded (docs 05 §13).
+const maxCompareCandidates = 3
 
 // ApplyResolution applies the resolved action, returning the resulting memory
 // (nil for duplicate/reinforcement where no new memory is created).

@@ -180,3 +180,30 @@ func TestInvalidJSON(t *testing.T) {
 		t.Errorf("invalid json status = %d, want 400", rec.Code)
 	}
 }
+
+func TestUpdateRejectsInvalidStatus(t *testing.T) {
+	s, _ := newTestServer(t)
+
+	rec := doRequest(t, s, http.MethodPost, "/api/v1/memories",
+		`{"scope":{"agent_id":"a","project_id":"p"},"cognitive_type":"semantic","content_category":"project_fact","content":"测试","confidence":0.9,"importance":0.8}`)
+	var created domain.Memory
+	_ = json.Unmarshal(rec.Body.Bytes(), &created)
+
+	// Invalid status must be rejected (not silently ignored).
+	rec = doRequest(t, s, http.MethodPatch, "/api/v1/memories/"+created.ID.String(), `{"status":"bogus"}`)
+	if rec.Code != http.StatusInternalServerError {
+		t.Errorf("invalid status should error, got %d", rec.Code)
+	}
+
+	// Illegal transition active -> rejected must be rejected.
+	rec = doRequest(t, s, http.MethodPatch, "/api/v1/memories/"+created.ID.String(), `{"status":"rejected"}`)
+	if rec.Code != http.StatusInternalServerError {
+		t.Errorf("illegal transition should error, got %d", rec.Code)
+	}
+
+	// Legal transition active -> archived should succeed.
+	rec = doRequest(t, s, http.MethodPatch, "/api/v1/memories/"+created.ID.String(), `{"status":"archived"}`)
+	if rec.Code != http.StatusOK {
+		t.Errorf("legal archived transition got %d, body=%s", rec.Code, rec.Body.String())
+	}
+}

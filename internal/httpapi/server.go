@@ -283,6 +283,7 @@ type updateMemoryRequest struct {
 	ContentCategory *string  `json:"content_category"`
 	Confidence      *float64 `json:"confidence"`
 	Importance      *float64 `json:"importance"`
+	Status          *string  `json:"status"`
 }
 
 func (s *Server) handleUpdateMemory(w http.ResponseWriter, r *http.Request, id domain.ID) {
@@ -304,6 +305,10 @@ func (s *Server) handleUpdateMemory(w http.ResponseWriter, r *http.Request, id d
 	if req.ContentCategory != nil {
 		cc := domain.ContentCategory(*req.ContentCategory)
 		in.ContentCategory = &cc
+	}
+	if req.Status != nil {
+		st := domain.LifecycleStatus(*req.Status)
+		in.Status = &st
 	}
 
 	m, err := s.memories.Update(r.Context(), id, in)

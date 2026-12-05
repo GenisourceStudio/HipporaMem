@@ -55,12 +55,13 @@ func TestBuildFilter(t *testing.T) {
 			t.Errorf("where clause missing %q: %q", want, where)
 		}
 	}
-	// Args should start with the two lifecycle exclusions (deleted, archived).
-	if len(args) < 2 {
+	// Default filter: args start with the three "current" statuses
+	// (active, candidate, pending_review).
+	if len(args) < 3 {
 		t.Fatalf("args too short: %v", args)
 	}
-	if args[0] != string(domain.StatusDeleted) || args[1] != string(domain.StatusArchived) {
-		t.Errorf("first args should be deleted+archived, got %v", args[:2])
+	if args[0] != string(domain.StatusActive) || args[1] != string(domain.StatusCandidate) || args[2] != string(domain.StatusPendingReview) {
+		t.Errorf("first args should be active/candidate/pending_review, got %v", args[:3])
 	}
 }
 

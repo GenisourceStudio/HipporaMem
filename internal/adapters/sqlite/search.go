@@ -110,13 +110,28 @@ func buildFilter(filter domain.SearchFilter) (string, []any) {
 	var clauses []string
 	var args []any
 
-	// Lifecycle: always exclude deleted.
-	clauses = append(clauses, "m.status != ?")
-	args = append(args, string(domain.StatusDeleted))
-
-	if !filter.IncludeArchived {
-		clauses = append(clauses, "m.status != ?")
-		args = append(args, string(domain.StatusArchived))
+	// Lifecycle: default search returns only "current" states (active,
+	// candidate, pending_review). Historical/invalid states (superseded,
+	// expired, rejected, archived) are excluded unless IncludeArchived, which
+	// also brings back archived/superseded/expired. deleted is always excluded
+	// (terminal, docs 08 §4, §12).
+	if filter.IncludeArchived {
+		clauses = append(clauses, "m.status IN (?,?,?,?,?,?)")
+		args = append(args,
+			string(domain.StatusActive),
+			string(domain.StatusCandidate),
+			string(domain.StatusPendingReview),
+			string(domain.StatusArchived),
+			string(domain.StatusSuperseded),
+			string(domain.StatusExpired),
+		)
+	} else {
+		clauses = append(clauses, "m.status IN (?,?,?)")
+		args = append(args,
+			string(domain.StatusActive),
+			string(domain.StatusCandidate),
+			string(domain.StatusPendingReview),
+		)
 	}
 
 	if filter.AgentID != "" {

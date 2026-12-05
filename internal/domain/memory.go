@@ -52,6 +52,18 @@ func (s LifecycleStatus) Valid() bool {
 	return false
 }
 
+// IsCurrent reports whether the memory should participate in default retrieval
+// (docs 08 §3): only active, candidate, and pending_review are "current".
+// superseded/expired/rejected/archived are historical or invalid; deleted is
+// terminal.
+func (s LifecycleStatus) IsCurrent() bool {
+	switch s {
+	case StatusActive, StatusCandidate, StatusPendingReview:
+		return true
+	}
+	return false
+}
+
 // TransitionAllowed reports whether moving from s to target is a legal
 // lifecycle transition (docs 08 §4). It is a strict whitelist: any transition
 // not explicitly listed is rejected.

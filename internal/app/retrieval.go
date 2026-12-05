@@ -128,11 +128,18 @@ func (s *RetrievalService) searchVector(ctx context.Context, query string, filte
 
 // matchesFilter checks a loaded memory against lifecycle + scope constraints.
 func matchesFilter(m *domain.Memory, f domain.SearchFilter) bool {
-	if m.Status == domain.StatusDeleted {
-		return false
-	}
-	if !f.IncludeArchived && m.Status == domain.StatusArchived {
-		return false
+	if !m.Status.IsCurrent() {
+		if f.IncludeArchived {
+			// Historical states are allowed only when explicitly requested.
+			switch m.Status {
+			case domain.StatusArchived, domain.StatusSuperseded, domain.StatusExpired:
+				// allowed
+			default:
+				return false
+			}
+		} else {
+			return false
+		}
 	}
 	if f.AgentID != "" && m.AgentID != f.AgentID {
 		return false

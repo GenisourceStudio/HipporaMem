@@ -130,6 +130,11 @@ type Store interface {
 	Entities() EntityRepository
 	Relations() RelationRepository
 	Transactions() TransactionManager
+
+	// BackupTo writes a consistent snapshot of the store to the given path
+	// (docs 11 §14). For SQLite this is a VACUUM INTO (safe under WAL).
+	BackupTo(ctx context.Context, dest string) error
+
 	// Close releases underlying resources (e.g. the database handle).
 	Close() error
 }

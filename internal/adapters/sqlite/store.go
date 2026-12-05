@@ -50,6 +50,15 @@ func Open(ctx context.Context, path string) (*Store, error) {
 // Close releases the database handle.
 func (s *Store) Close() error { return s.db.Close() }
 
+// BackupTo writes a consistent snapshot of the SQLite database to dest using
+// VACUUM INTO, which is safe under WAL mode (docs 11 §14).
+func (s *Store) BackupTo(ctx context.Context, dest string) error {
+	if _, err := s.db.ExecContext(ctx, `VACUUM INTO ?`, dest); err != nil {
+		return fmt.Errorf("backup to %q: %w", dest, err)
+	}
+	return nil
+}
+
 // Memories returns the memory repository.
 func (s *Store) Memories() storage.MemoryRepository { return &memoryRepo{db: s.db} }
 

@@ -20,7 +20,7 @@ func TestBackupVerifyRestore(t *testing.T) {
 	}
 
 	dir := t.TempDir()
-	svc := NewBackupService(store, dir)
+	svc := NewBackupService(store)
 
 	// Backup.
 	backupPath, err := svc.Backup(ctx, dir)
@@ -70,7 +70,7 @@ func TestVerifyRejectsInvalid(t *testing.T) {
 	ctx := context.Background()
 
 	dir := t.TempDir()
-	svc := NewBackupService(store, dir)
+	svc := NewBackupService(store)
 
 	bad := filepath.Join(dir, "bad.db")
 	if err := os.WriteFile(bad, []byte("not a sqlite database"), 0o600); err != nil {

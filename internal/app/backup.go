@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 	"time"
 
 	_ "modernc.org/sqlite"
@@ -17,13 +18,11 @@ import (
 // (docs 11 §14). Backups are consistent SQLite snapshots via VACUUM INTO.
 type BackupService struct {
 	store storage.Store
-	dbDir string
 }
 
-// NewBackupService builds a BackupService. dbDir is the directory where the
-// live database lives (for locating backups and naming snapshots).
-func NewBackupService(store storage.Store, dbDir string) *BackupService {
-	return &BackupService{store: store, dbDir: dbDir}
+// NewBackupService builds a BackupService.
+func NewBackupService(store storage.Store) *BackupService {
+	return &BackupService{store: store}
 }
 
 // Backup writes a timestamped consistent snapshot into the backup directory.
@@ -64,9 +63,8 @@ func (s *BackupService) Verify(ctx context.Context, path string) (schemaVersion 
 }
 
 // Restore replaces the live database with a backup file. It is intended to be
-// run offline (before the server starts); it copies the backup over dest and
-// verifies the result. It does NOT delete the -wal/-shm files of a running
-// database, so the caller must ensure the server is stopped.
+// run offline (before the server starts); it copies the backup over dest,
+// removes any stale -wal/-shm files, and verifies the result.
 func (s *BackupService) Restore(ctx context.Context, backupPath, destPath string) error {
 	// Verify the backup first.
 	if _, err := s.Verify(ctx, backupPath); err != nil {
@@ -93,10 +91,15 @@ func (s *BackupService) Restore(ctx context.Context, backupPath, destPath string
 	return nil
 }
 
-// ListBackups returns *.db files in the backup directory, newest first.
+// ListBackups returns *.db files in the backup directory, newest first. A
+// missing directory is treated as empty (not an error), so `hippora-admin list`
+// works before the first backup.
 func (s *BackupService) ListBackups(dir string) ([]string, error) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
+		if os.IsNotExist(err) {
+			return nil, nil
+		}
 		return nil, fmt.Errorf("read backup dir: %w", err)
 	}
 	var out []string
@@ -109,19 +112,13 @@ func (s *BackupService) ListBackups(dir string) ([]string, error) {
 		}
 	}
 	// Newest first (by modification time).
-	sortByModTime(out)
-	return out, nil
-}
-
-func sortByModTime(paths []string) {
-	// Simple insertion sort by mtime desc (small lists).
-	for i := 1; i < len(paths); i++ {
-		for j := i; j > 0; j-- {
-			a, _ := os.Stat(paths[j-1])
-			b, _ := os.Stat(paths[j])
-			if b.ModTime().After(a.ModTime()) {
-				paths[j-1], paths[j] = paths[j], paths[j-1]
-			}
+	sort.Slice(out, func(i, j int) bool {
+		ai, errI := os.Stat(out[i])
+		aj, errJ := os.Stat(out[j])
+		if errI != nil || errJ != nil {
+			return false
 		}
-	}
+		return ai.ModTime().After(aj.ModTime())
+	})
+	return out, nil
 }

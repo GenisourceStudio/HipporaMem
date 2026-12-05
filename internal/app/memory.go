@@ -137,6 +137,12 @@ func (s *MemoryService) Update(ctx context.Context, id domain.ID, in UpdateInput
 		m.Importance = *in.Importance
 	}
 	if in.Status != nil {
+		if !in.Status.Valid() {
+			return nil, fmt.Errorf("invalid lifecycle status %q", string(*in.Status))
+		}
+		if !m.Status.TransitionAllowed(*in.Status) {
+			return nil, fmt.Errorf("illegal status transition %q -> %q", m.Status, *in.Status)
+		}
 		m.Status = *in.Status
 	}
 	m.UpdatedAt = time.Now().UTC()

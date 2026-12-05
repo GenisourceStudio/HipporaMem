@@ -42,6 +42,44 @@ const (
 	StatusDeleted       LifecycleStatus = "deleted"
 )
 
+// Valid reports whether s is a recognized lifecycle status.
+func (s LifecycleStatus) Valid() bool {
+	switch s {
+	case StatusCandidate, StatusPendingReview, StatusActive, StatusSuperseded,
+		StatusArchived, StatusExpired, StatusRejected, StatusDeleted:
+		return true
+	}
+	return false
+}
+
+// TransitionAllowed reports whether moving from s to target is a legal
+// lifecycle transition (docs 08 §4). It is a strict whitelist: any transition
+// not explicitly listed is rejected.
+func (s LifecycleStatus) TransitionAllowed(target LifecycleStatus) bool {
+	if !target.Valid() {
+		return false
+	}
+	switch s {
+	case StatusCandidate:
+		return target == StatusActive || target == StatusPendingReview || target == StatusRejected
+	case StatusPendingReview:
+		return target == StatusActive || target == StatusRejected
+	case StatusActive:
+		return target == StatusActive || target == StatusSuperseded || target == StatusArchived || target == StatusExpired || target == StatusDeleted
+	case StatusSuperseded:
+		return target == StatusArchived
+	case StatusArchived:
+		return target == StatusActive || target == StatusDeleted
+	case StatusExpired:
+		return target == StatusArchived
+	case StatusRejected:
+		return target == StatusDeleted
+	case StatusDeleted:
+		return false // terminal
+	}
+	return false
+}
+
 // Memory is the canonical memory record (docs 04 §3.1, docs 06 §4.1).
 // JSON tags match the API contract in docs 13 §6.
 type Memory struct {

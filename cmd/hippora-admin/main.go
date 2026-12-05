@@ -35,7 +35,7 @@ func main() {
 	// For restore, do NOT open the live store first (opening would create/truncate
 	// the target file and hold a handle that conflicts with the file swap).
 	if len(args) > 0 && args[0] == "restore" {
-		svc := app.NewBackupService(nil, "")
+		svc := app.NewBackupService(nil)
 		if len(args) < 2 {
 			fmt.Fprintln(os.Stderr, "usage: hippora-admin restore <backup.db>")
 			os.Exit(2)
@@ -55,7 +55,7 @@ func main() {
 	}
 	defer store.Close()
 
-	svc := app.NewBackupService(store, "")
+	svc := app.NewBackupService(store)
 
 	switch args[0] {
 	case "backup":

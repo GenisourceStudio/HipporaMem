@@ -1,0 +1,182 @@
+package httpapi
+
+import (
+	"context"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"hippora/internal/adapters/lexvec"
+	"hippora/internal/adapters/sqlite"
+	"hippora/internal/app"
+	"hippora/internal/domain"
+)
+
+// fakeModel implements app.Model without calling a gateway.
+type fakeModel struct {
+	extract func(text string) *domain.ExtractionResult
+}
+
+func (f *fakeModel) Extract(ctx context.Context, text string) (*domain.ExtractionResult, app.Usage, error) {
+	if f.extract != nil {
+		return f.extract(text), app.Usage{}, nil
+	}
+	return &domain.ExtractionResult{}, app.Usage{}, nil
+}
+
+func (f *fakeModel) Compare(ctx context.Context, c, e string) (domain.ResolutionKind, app.Usage, error) {
+	return domain.ResolutionNew, app.Usage{}, nil
+}
+
+func (f *fakeModel) ExtractEntities(ctx context.Context, content string) ([]domain.Entity, app.Usage, error) {
+	return nil, app.Usage{}, nil
+}
+
+func newTestServer(t *testing.T) (*Server, *sqlite.Store) {
+	t.Helper()
+	store, err := sqlite.Open(context.Background(), filepath.Join(t.TempDir(), "t.db"))
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+
+	model := &fakeModel{}
+	embedder := lexvec.NewEmbedder()
+	index := lexvec.NewIndex()
+	indexer := app.NewVectorIndexer(embedder, index)
+
+	ingest := app.NewIngestService(store, model, app.UUID, nil, indexer)
+	retrieval := app.NewRetrievalService(store, embedder, index)
+	memories := app.NewMemoryService(store, app.UUID, indexer)
+
+	return New(ingest, retrieval, memories, nil), store
+}
+
+func doRequest(t *testing.T, s *Server, method, path, body string) *httptest.ResponseRecorder {
+	t.Helper()
+	var rdr io.Reader
+	if body != "" {
+		rdr = strings.NewReader(body)
+	}
+	req := httptest.NewRequest(method, path, rdr)
+	req.Header.Set("Content-Type", "application/json")
+	rec := httptest.NewRecorder()
+	s.ServeHTTP(rec, req)
+	return rec
+}
+
+func TestHealth(t *testing.T) {
+	s, _ := newTestServer(t)
+	rec := doRequest(t, s, http.MethodGet, "/health", "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("health status = %d", rec.Code)
+	}
+	var body map[string]string
+	_ = json.Unmarshal(rec.Body.Bytes(), &body)
+	if body["status"] != "ok" {
+		t.Errorf("health body = %v", body)
+	}
+}
+
+func TestMemoryCRUDRoundTrip(t *testing.T) {
+	s, _ := newTestServer(t)
+
+	// Create.
+	rec := doRequest(t, s, http.MethodPost, "/api/v1/memories",
+		`{"scope":{"agent_id":"a","project_id":"p"},"cognitive_type":"semantic","content_category":"project_fact","content":"测试记忆内容","confidence":0.9,"importance":0.8}`)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("create status = %d, body=%s", rec.Code, rec.Body.String())
+	}
+	var created domain.Memory
+	if err := json.Unmarshal(rec.Body.Bytes(), &created); err != nil {
+		t.Fatalf("unmarshal created: %v", err)
+	}
+	if created.ID == "" {
+		t.Fatal("created memory has empty id")
+	}
+
+	// Get.
+	rec = doRequest(t, s, http.MethodGet, "/api/v1/memories/"+created.ID.String(), "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("get status = %d", rec.Code)
+	}
+
+	// Update.
+	rec = doRequest(t, s, http.MethodPatch, "/api/v1/memories/"+created.ID.String(),
+		`{"content":"更新后的内容","importance":0.95}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("update status = %d, body=%s", rec.Code, rec.Body.String())
+	}
+	var updated domain.Memory
+	_ = json.Unmarshal(rec.Body.Bytes(), &updated)
+	if updated.Content != "更新后的内容" {
+		t.Errorf("updated content = %q", updated.Content)
+	}
+	if updated.CurrentVersion != 2 {
+		t.Errorf("current version = %d, want 2", updated.CurrentVersion)
+	}
+
+	// Delete.
+	rec = doRequest(t, s, http.MethodDelete, "/api/v1/memories/"+created.ID.String(), "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("delete status = %d", rec.Code)
+	}
+
+	// Get after delete → 404.
+	rec = doRequest(t, s, http.MethodGet, "/api/v1/memories/"+created.ID.String(), "")
+	if rec.Code != http.StatusNotFound {
+		t.Errorf("get after delete status = %d, want 404", rec.Code)
+	}
+}
+
+func TestSearchAndContext(t *testing.T) {
+	s, _ := newTestServer(t)
+
+	// Seed via create.
+	rec := doRequest(t, s, http.MethodPost, "/api/v1/memories",
+		`{"scope":{"agent_id":"a","project_id":"p"},"cognitive_type":"semantic","content_category":"project_fact","content":"Hippora 使用 SQLite 数据库","confidence":0.9,"importance":0.8}`)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("create: %d", rec.Code)
+	}
+
+	// Search.
+	rec = doRequest(t, s, http.MethodPost, "/api/v1/memories/search",
+		`{"query":"SQLite","scope":{"agent_id":"a","project_id":"p"}}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("search status = %d", rec.Code)
+	}
+	var bundle domain.ContextBundle
+	if err := json.Unmarshal(rec.Body.Bytes(), &bundle); err != nil {
+		t.Fatalf("unmarshal search: %v", err)
+	}
+	if len(bundle.Items) == 0 {
+		t.Error("search returned no items")
+	}
+
+	// Context build.
+	rec = doRequest(t, s, http.MethodPost, "/api/v1/context/build",
+		`{"task":"数据库方案","scope":{"agent_id":"a","project_id":"p"},"token_budget":500}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("context build status = %d", rec.Code)
+	}
+}
+
+func TestMethodNotAllowed(t *testing.T) {
+	s, _ := newTestServer(t)
+	rec := doRequest(t, s, http.MethodGet, "/api/v1/memories/search", "")
+	if rec.Code != http.StatusMethodNotAllowed {
+		t.Errorf("search GET status = %d, want 405", rec.Code)
+	}
+}
+
+func TestInvalidJSON(t *testing.T) {
+	s, _ := newTestServer(t)
+	rec := doRequest(t, s, http.MethodPost, "/api/v1/memories", `{not json`)
+	if rec.Code != http.StatusBadRequest {
+		t.Errorf("invalid json status = %d, want 400", rec.Code)
+	}
+}

@@ -1,0 +1,146 @@
+package config
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+)
+
+func TestDefault(t *testing.T) {
+	cfg := Default()
+	if cfg.Server.Addr != "127.0.0.1:8787" {
+		t.Errorf("server addr = %q", cfg.Server.Addr)
+	}
+	if cfg.Gateway.BaseURL != "http://127.0.0.1:3425" {
+		t.Errorf("gateway base url = %q", cfg.Gateway.BaseURL)
+	}
+	if cfg.Gateway.Model != "auto/hy4flash-free" {
+		t.Errorf("gateway model = %q", cfg.Gateway.Model)
+	}
+	if cfg.LLM.Timeout != 30*time.Second {
+		t.Errorf("llm timeout = %v", cfg.LLM.Timeout)
+	}
+	if cfg.LLM.MaxRetries != 3 {
+		t.Errorf("llm max retries = %d", cfg.LLM.MaxRetries)
+	}
+}
+
+func TestLoadMissingExplicitFileErrors(t *testing.T) {
+	// An explicitly specified path (--config) that does not exist must error,
+	// so the user notices a typo rather than silently running with defaults.
+	_, _, err := Load("/nonexistent/path/config.yaml")
+	if err == nil {
+		t.Fatal("expected error for missing explicit config path")
+	}
+}
+
+func TestLoadNoConfigUsesDefaults(t *testing.T) {
+	// With no explicit path, no env var, and no ~/.hippora/config.yaml, Load
+	// must return defaults without error.
+	old := os.Getenv("HIPPORA_CONFIG")
+	_ = os.Unsetenv("HIPPORA_CONFIG")
+	defer func() { _ = os.Setenv("HIPPORA_CONFIG", old) }()
+
+	// Point HOME at an empty temp dir so ~/.hippora/config.yaml is absent.
+	dir := t.TempDir()
+	t.Setenv("HOME", dir)
+
+	cfg, path, err := Load("")
+	if err != nil {
+		t.Fatalf("load with no config should not error, got %v", err)
+	}
+	if path != "" {
+		t.Errorf("path = %q, want empty", path)
+	}
+	if cfg.Server.Addr != "127.0.0.1:8787" {
+		t.Errorf("expected default addr, got %q", cfg.Server.Addr)
+	}
+}
+
+func TestLoadYAML(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config.yaml")
+	content := `
+server:
+  addr: "127.0.0.1:9999"
+gateway:
+  base_url: "http://example.com:1234"
+  token: "secret"
+  protocol: "openai"
+  model: "my-model"
+storage:
+  db_path: "/tmp/x.db"
+llm:
+  timeout: "10s"
+  max_retries: 5
+`
+	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	cfg, usedPath, err := Load(path)
+	if err != nil {
+		t.Fatalf("load: %v", err)
+	}
+	if usedPath != path {
+		t.Errorf("used path = %q, want %q", usedPath, path)
+	}
+	if cfg.Server.Addr != "127.0.0.1:9999" {
+		t.Errorf("addr = %q", cfg.Server.Addr)
+	}
+	if cfg.Gateway.BaseURL != "http://example.com:1234" {
+		t.Errorf("base url = %q", cfg.Gateway.BaseURL)
+	}
+	if cfg.Gateway.Protocol != "openai" {
+		t.Errorf("protocol = %q", cfg.Gateway.Protocol)
+	}
+	if cfg.LLM.Timeout != 10*time.Second {
+		t.Errorf("timeout = %v", cfg.LLM.Timeout)
+	}
+	if cfg.LLM.MaxRetries != 5 {
+		t.Errorf("max retries = %d", cfg.LLM.MaxRetries)
+	}
+}
+
+func TestLoadEnvVar(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "env-config.yaml")
+	content := `server:
+  addr: "127.0.0.1:7777"
+`
+	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	t.Setenv("HIPPORA_CONFIG", path)
+	cfg, _, err := Load("")
+	if err != nil {
+		t.Fatalf("load via env: %v", err)
+	}
+	if cfg.Server.Addr != "127.0.0.1:7777" {
+		t.Errorf("addr = %q, want from env config", cfg.Server.Addr)
+	}
+}
+
+func TestLoadExplicitOverridesEnv(t *testing.T) {
+	dir := t.TempDir()
+	envPath := filepath.Join(dir, "env.yaml")
+	explicitPath := filepath.Join(dir, "explicit.yaml")
+
+	_ = os.WriteFile(envPath, []byte(`server:
+  addr: "127.0.0.1:1111"
+`), 0o600)
+	_ = os.WriteFile(explicitPath, []byte(`server:
+  addr: "127.0.0.1:2222"
+`), 0o600)
+
+	t.Setenv("HIPPORA_CONFIG", envPath)
+	cfg, _, err := Load(explicitPath)
+	if err != nil {
+		t.Fatalf("load: %v", err)
+	}
+	if cfg.Server.Addr != "127.0.0.1:2222" {
+		t.Errorf("addr = %q, want explicit path to win", cfg.Server.Addr)
+	}
+}

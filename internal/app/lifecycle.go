@@ -113,7 +113,15 @@ func (r *Resolver) ApplyResolution(ctx context.Context, evt *domain.Event, cand 
 		// human can resolve the conflict (docs 08 §9).
 		return r.createMemoryWithStatus(ctx, evt, cand, domain.StatusPendingReview)
 
-	case domain.ResolutionRefine, domain.ResolutionNew, domain.ResolutionUnrelated:
+	case domain.ResolutionRefine:
+		// Refine adds a detail/qualifier to an existing memory: update it (new
+		// version), preserving the memory ID (docs 08 §8).
+		if res.Existing != nil {
+			return r.refineMemory(ctx, res.Existing, cand)
+		}
+		return r.createMemory(ctx, evt, cand)
+
+	case domain.ResolutionNew, domain.ResolutionUnrelated:
 		// Create a new memory.
 		return r.createMemory(ctx, evt, cand)
 
@@ -124,6 +132,44 @@ func (r *Resolver) ApplyResolution(ctx context.Context, evt *domain.Event, cand 
 
 func (r *Resolver) createMemory(ctx context.Context, evt *domain.Event, cand *domain.Candidate) error {
 	return r.createMemoryWithStatus(ctx, evt, cand, domain.StatusActive)
+}
+
+// refineMemory updates an existing memory with refined content, creating a new
+// version (preserving the memory ID) rather than creating a duplicate memory
+// (docs 08 §8).
+func (r *Resolver) refineMemory(ctx context.Context, existing *domain.Memory, cand *domain.Candidate) error {
+	existing.Content = cand.Content
+	existing.NormalizedContent = normalize(cand.Content)
+	if cand.Confidence > 0 {
+		existing.Confidence = cand.Confidence
+	}
+	if cand.Importance > 0 {
+		existing.Importance = cand.Importance
+	}
+	existing.UpdatedAt = now()
+	existing.CurrentVersion++
+
+	version := &domain.MemoryVersion{
+		ID:              UUID(),
+		MemoryID:        existing.ID,
+		VersionNo:       existing.CurrentVersion,
+		Content:         existing.Content,
+		CognitiveType:   existing.CognitiveType,
+		ContentCategory: existing.ContentCategory,
+		Confidence:      existing.Confidence,
+		Importance:      existing.Importance,
+		Status:          existing.Status,
+		ChangeType:      "refine",
+		CreatedAt:       now(),
+		CreatedBy:       "resolver",
+	}
+
+	return r.store.Transactions().InTx(ctx, func(tx storage.Tx) error {
+		if err := r.store.Memories().Update(ctx, existing); err != nil {
+			return err
+		}
+		return r.store.Versions().Create(ctx, version)
+	})
 }
 
 // createMemoryWithStatus persists a new memory (plus version + source) in one

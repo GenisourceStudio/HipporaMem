@@ -207,3 +207,60 @@ func TestUpdateRejectsInvalidStatus(t *testing.T) {
 		t.Errorf("legal archived transition got %d, body=%s", rec.Code, rec.Body.String())
 	}
 }
+
+func TestIngestEventEndpoint(t *testing.T) {
+	s, store := newTestServer(t)
+
+	body := `{"event_type":"conversation.completed","scope":{"agent_id":"a","project_id":"p"},"source":{"source_type":"conversation","source_ref":"s/1"},"content":{"text":"一段值得记住的内容"}}`
+
+	rec := doRequest(t, s, http.MethodPost, "/api/v1/events", body)
+	if rec.Code != http.StatusAccepted {
+		t.Fatalf("ingest status = %d, body=%s", rec.Code, rec.Body.String())
+	}
+	var result struct {
+		EventID          string `json:"event_id"`
+		Status           string `json:"status"`
+		ProcessingStatus string `json:"processing_status"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &result); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	if result.EventID == "" {
+		t.Fatal("empty event_id")
+	}
+	if result.ProcessingStatus != "pending" {
+		t.Errorf("processing status = %q, want pending", result.ProcessingStatus)
+	}
+
+	// The event should be persisted.
+	if _, err := store.Events().Get(context.Background(), domain.ID(result.EventID)); err != nil {
+		t.Errorf("event not persisted: %v", err)
+	}
+}
+
+func TestIngestEventIdempotent(t *testing.T) {
+	s, _ := newTestServer(t)
+
+	body := `{"event_type":"conversation.completed","scope":{"agent_id":"a","project_id":"p"},"source":{"source_type":"conversation","source_ref":"s/1"},"content":{"text":"一段值得记住的内容"}}`
+
+	req1 := httptest.NewRequest(http.MethodPost, "/api/v1/events", strings.NewReader(body))
+	req1.Header.Set("Content-Type", "application/json")
+	req1.Header.Set("Idempotency-Key", "idem-1")
+	rec1 := httptest.NewRecorder()
+	s.ServeHTTP(rec1, req1)
+
+	req2 := httptest.NewRequest(http.MethodPost, "/api/v1/events", strings.NewReader(body))
+	req2.Header.Set("Content-Type", "application/json")
+	req2.Header.Set("Idempotency-Key", "idem-1")
+	rec2 := httptest.NewRecorder()
+	s.ServeHTTP(rec2, req2)
+
+	var r1, r2 struct {
+		EventID string `json:"event_id"`
+	}
+	_ = json.Unmarshal(rec1.Body.Bytes(), &r1)
+	_ = json.Unmarshal(rec2.Body.Bytes(), &r2)
+	if r1.EventID != r2.EventID {
+		t.Errorf("idempotency violated: first=%s second=%s", r1.EventID, r2.EventID)
+	}
+}

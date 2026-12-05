@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"strings"
 
 	"hippora/internal/domain"
 )
@@ -158,6 +159,67 @@ func (r *memoryRepo) ListActive(ctx context.Context, filter domain.SearchFilter,
 	}
 	defer rows.Close()
 	return collectResults(rows, "recall")
+}
+
+// List returns memories by status (all non-deleted when statuses is empty).
+func (r *memoryRepo) List(ctx context.Context, filter domain.SearchFilter, statuses []domain.LifecycleStatus, limit int) ([]domain.SearchResult, error) {
+	if limit <= 0 {
+		limit = 100
+	}
+
+	// Build a status clause: explicit statuses, or "not deleted" default.
+	var statusClause string
+	var statusArgs []any
+	if len(statuses) > 0 {
+		phs := make([]string, len(statuses))
+		for i, st := range statuses {
+			phs[i] = "?"
+			statusArgs = append(statusArgs, string(st))
+		}
+		statusClause = "m.status IN (" + strings.Join(phs, ",") + ")"
+	} else {
+		statusClause = "m.status != ?"
+		statusArgs = append(statusArgs, string(domain.StatusDeleted))
+	}
+
+	// Scope-only filter (no lifecycle exclusion, so explicit statuses like
+	// "deleted" still work for the inspector).
+	var scopeClauses []string
+	var scopeArgs []any
+	if filter.AgentID != "" {
+		scopeClauses = append(scopeClauses, "m.agent_id = ?")
+		scopeArgs = append(scopeArgs, filter.AgentID)
+	}
+	if filter.ProjectID != "" {
+		scopeClauses = append(scopeClauses, "m.project_id = ?")
+		scopeArgs = append(scopeArgs, filter.ProjectID)
+	}
+	scope := ""
+	if len(scopeClauses) > 0 {
+		scope = " AND " + strings.Join(scopeClauses, " AND ")
+	}
+
+	query := `
+		SELECT m.id, m.owner_id, m.tenant_id, m.agent_id, m.project_id,
+			m.cognitive_type, m.content_category, m.content, m.normalized_content,
+			m.confidence, m.importance, m.status, m.valid_from, m.valid_until,
+			m.created_at, m.updated_at, m.last_accessed_at, m.access_count,
+			m.current_version, m.metadata_json,
+			1.0 AS score
+		FROM memories m
+		WHERE ` + statusClause + scope + `
+		ORDER BY m.updated_at DESC
+		LIMIT ?`
+
+	args := append(statusArgs, scopeArgs...)
+	args = append(args, limit)
+
+	rows, err := r.db.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, fmt.Errorf("list memories: %w", err)
+	}
+	defer rows.Close()
+	return collectResults(rows, "list")
 }
 
 // scanMemory scans a single memory row.

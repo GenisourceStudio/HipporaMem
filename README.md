@@ -21,6 +21,7 @@
 - [x] 语义去重 + 冲突/生命周期（级联去重 + LLM 关系判定 + 状态机：supersede/conflict 等）
 - [x] 实体与关系（Entity/Relation/memory_entities 表 + LLM 实体提取 + 实体检索）
 - [x] 备份恢复 + 数据管理（VACUUM INTO 一致性备份 + integrity_check 验证 + 离线恢复）
+- [x] 记忆检查器 CLI（hippora-inspector：list/show/edit/rm/entities/entity）
 
 ## Stage 0 已验证结论
 
@@ -34,6 +35,7 @@ cmd/hippora/          HTTP 服务入口
 cmd/hippora-mcp/      MCP 服务入口（stdio）
 cmd/eval/             评测 Harness 入口
 cmd/hippora-admin/    数据管理（备份/验证/恢复/列表）
+cmd/hippora-inspector/ 记忆检查器 CLI（浏览/查看/编辑/删除）
 internal/
   config/             配置加载
   domain/             统一领域模型
@@ -56,6 +58,8 @@ go run ./cmd/eval -k 10     # 评测 Harness
 go run ./cmd/hippora-admin backup [dir]   # 备份
 go run ./cmd/hippora-admin verify <备份.db>  # 完整性检查
 go run ./cmd/hippora-admin restore <备份.db> # 恢复（须先停服务）
+go run ./cmd/hippora-inspector list       # 浏览记忆
+go run ./cmd/hippora-inspector show <id>  # 查看记忆详情
 ```
 
 配置文件示例见 [`config.example.yaml`](config.example.yaml)。未提供配置文件时使用内置默认值（Flowrig 网关 `http://127.0.0.1:3425`）。

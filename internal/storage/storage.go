@@ -31,6 +31,11 @@ type MemoryRepository interface {
 	// ListActive returns active (non-deleted, non-archived) memories matching
 	// the scope, bounded by limit (used for candidate recall in dedup, docs 05 §8).
 	ListActive(ctx context.Context, filter domain.SearchFilter, limit int) ([]domain.SearchResult, error)
+	// List returns memories matching the scope, ordered by updated_at desc,
+	// bounded by limit. statuses, when non-empty, filters to those lifecycle
+	// states; an empty list returns all non-deleted memories (used by the
+	// inspector, docs PRD §5.8).
+	List(ctx context.Context, filter domain.SearchFilter, statuses []domain.LifecycleStatus, limit int) ([]domain.SearchResult, error)
 }
 
 // MemoryVersionRepository persists immutable memory versions.
@@ -82,6 +87,8 @@ type EntityRepository interface {
 	Get(ctx context.Context, id domain.ID) (*domain.Entity, error)
 	// GetByNormalizedName finds an entity by its normalized name in scope.
 	GetByNormalizedName(ctx context.Context, ownerID, normalizedName string) (*domain.Entity, error)
+	// List returns entities ordered by name, bounded by limit.
+	List(ctx context.Context, limit int) ([]*domain.Entity, error)
 }
 
 // RelationRepository persists typed relations between knowledge objects

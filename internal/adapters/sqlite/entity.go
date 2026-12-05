@@ -53,6 +53,54 @@ func (r *entityRepo) GetByNormalizedName(ctx context.Context, ownerID, normalize
 	return scanEntity(row)
 }
 
+// List returns entities ordered by canonical name, bounded by limit.
+func (r *entityRepo) List(ctx context.Context, limit int) ([]*domain.Entity, error) {
+	if limit <= 0 {
+		limit = 100
+	}
+	rows, err := r.db.QueryContext(ctx, `
+		SELECT id, owner_id, tenant_id, entity_type, canonical_name, normalized_name,
+			aliases_json, description, metadata_json, created_at, updated_at
+		FROM entities ORDER BY canonical_name ASC LIMIT ?`, limit)
+	if err != nil {
+		return nil, fmt.Errorf("list entities: %w", err)
+	}
+	defer rows.Close()
+
+	var out []*domain.Entity
+	for rows.Next() {
+		var e domain.Entity
+		var id, ownerID, tenantID, entityType, normalizedName string
+		var aliasesJSON []byte
+		var metaJSON []byte
+		var createdAt, updatedAt string
+
+		if err := rows.Scan(
+			&id, &ownerID, &tenantID, &entityType, &e.CanonicalName, &normalizedName,
+			&aliasesJSON, &e.Description, &metaJSON, &createdAt, &updatedAt,
+		); err != nil {
+			return nil, fmt.Errorf("scan entity: %w", err)
+		}
+		e.ID = domain.ID(id)
+		e.OwnerID = ownerID
+		e.TenantID = tenantID
+		e.EntityType = entityType
+		e.NormalizedName = normalizedName
+		if len(aliasesJSON) > 0 {
+			_ = json.Unmarshal(aliasesJSON, &e.Aliases)
+		}
+		e.Metadata, _ = unmarshalMetadata(metaJSON)
+		if t := parseTime(createdAt); t != nil {
+			e.CreatedAt = *t
+		}
+		if t := parseTime(updatedAt); t != nil {
+			e.UpdatedAt = *t
+		}
+		out = append(out, &e)
+	}
+	return out, rows.Err()
+}
+
 func scanEntity(row *sql.Row) (*domain.Entity, error) {
 	var e domain.Entity
 	var id, ownerID, tenantID, entityType, normalizedName string

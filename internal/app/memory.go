@@ -185,3 +185,30 @@ func (s *MemoryService) Delete(ctx context.Context, id domain.ID) error {
 	}
 	return nil
 }
+
+// List returns memories by status (all non-deleted when statuses is empty),
+// for the inspector (docs PRD §5.8).
+func (s *MemoryService) List(ctx context.Context, statuses []domain.LifecycleStatus, limit int) ([]domain.Memory, error) {
+	results, err := s.store.Memories().List(ctx, domain.SearchFilter{}, statuses, limit)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]domain.Memory, 0, len(results))
+	for _, r := range results {
+		out = append(out, *r.Memory)
+	}
+	return out, nil
+}
+
+// ListEntities returns all entities (for the inspector).
+func (s *MemoryService) ListEntities(ctx context.Context, limit int) ([]domain.Entity, error) {
+	entities, err := s.store.Entities().List(ctx, limit)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]domain.Entity, 0, len(entities))
+	for _, e := range entities {
+		out = append(out, *e)
+	}
+	return out, nil
+}

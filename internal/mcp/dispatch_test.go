@@ -24,6 +24,16 @@ func (f *fakeModel) ExtractEntities(ctx context.Context, content string) ([]doma
 	return nil, app.Usage{}, nil
 }
 
+func (f *fakeModel) CompleteSummary(ctx context.Context, system, prompt string) (string, error) {
+	return "", nil
+}
+func (f *fakeModel) Answer(ctx context.Context, question string, contexts []string) (string, app.Usage, error) {
+	return "", app.Usage{}, nil
+}
+func (f *fakeModel) Judge(ctx context.Context, question, reference, predicted string) (bool, app.Usage, error) {
+	return false, app.Usage{}, nil
+}
+
 // callTool dispatches a tools/call and returns the parsed text result (or the
 // error).
 func callTool(t *testing.T, srv *Server, out *strings.Builder, name string, args any) string {

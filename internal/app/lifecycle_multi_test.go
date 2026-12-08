@@ -31,6 +31,18 @@ func (m *multiCompareModel) ExtractEntities(ctx context.Context, content string)
 	return nil, Usage{}, nil
 }
 
+func (m *multiCompareModel) CompleteSummary(ctx context.Context, system, prompt string) (string, error) {
+	return "", nil
+}
+
+func (m *multiCompareModel) Answer(ctx context.Context, question string, contexts []string) (string, Usage, error) {
+	return "", Usage{}, nil
+}
+
+func (m *multiCompareModel) Judge(ctx context.Context, question, reference, predicted string) (bool, Usage, error) {
+	return false, Usage{}, nil
+}
+
 func TestResolveComparesBeyondTopOne(t *testing.T) {
 	store := openTestStore(t)
 	ctx := context.Background()

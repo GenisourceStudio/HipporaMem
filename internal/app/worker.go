@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"log/slog"
 	"math/rand"
@@ -17,6 +18,7 @@ import (
 type Worker struct {
 	store        storage.Store
 	ingest       *IngestService
+	summary      *SummaryService
 	id           string
 	leaseTTL     time.Duration
 	pollInterval time.Duration
@@ -51,6 +53,13 @@ func NewWorker(store storage.Store, ingest *IngestService, logger *slog.Logger, 
 		pollInterval: opts.PollInterval,
 		logger:       logger,
 	}
+}
+
+// WithSummaryService enables summary jobs. Without it, summary jobs are
+// drained as unknown (completed without work).
+func (w *Worker) WithSummaryService(s *SummaryService) *Worker {
+	w.summary = s
+	return w
 }
 
 // Run loops until ctx is cancelled, claiming and processing jobs.
@@ -93,6 +102,8 @@ func (w *Worker) step(ctx context.Context) bool {
 	switch job.JobType {
 	case JobTypeFormation:
 		w.processFormation(ctx, job)
+	case JobTypeSummary:
+		w.processSummary(ctx, job)
 	default:
 		w.logger.Warn("unknown job type", "job_id", job.ID.String(), "type", job.JobType)
 		_ = w.store.Jobs().Complete(ctx, job.ID)
@@ -124,6 +135,43 @@ func (w *Worker) processFormation(ctx context.Context, job *domain.Job) {
 
 	if err := w.store.Jobs().Complete(ctx, job.ID); err != nil {
 		w.logger.Warn("complete job failed", "job_id", job.ID.String(), "err", err)
+	}
+}
+
+// processSummary runs the summary-distillation job. Payload carries the
+// serialized SummaryTurns plus scope; the service generates and persists facts.
+func (w *Worker) processSummary(ctx context.Context, job *domain.Job) {
+	if w.summary == nil {
+		w.logger.Warn("summary job but no SummaryService configured", "job_id", job.ID.String())
+		_ = w.store.Jobs().Complete(ctx, job.ID)
+		return
+	}
+
+	raw, ok := job.Payload["input"].(string)
+	if !ok {
+		w.logger.Error("summary job missing input", "job_id", job.ID.String())
+		_ = w.store.Jobs().Complete(ctx, job.ID)
+		return
+	}
+	var in SummaryJobInput
+	if err := json.Unmarshal([]byte(raw), &in); err != nil {
+		w.logger.Error("decode summary job", "job_id", job.ID.String(), "err", err)
+		_ = w.store.Jobs().Complete(ctx, job.ID)
+		return
+	}
+
+	if _, err := w.summary.Generate(ctx, in.AgentID, in.ProjectID, in.Turns); err != nil {
+		w.logger.Error("summary failed", "job_id", job.ID.String(), "err", err)
+		if job.AttemptCount >= job.MaxAttempts {
+			_ = w.store.Jobs().Complete(ctx, job.ID)
+			return
+		}
+		retryAt := time.Now().Add(backoffFor(job.AttemptCount))
+		_ = w.store.Jobs().Fail(ctx, job.ID, err.Error(), retryAt)
+		return
+	}
+	if err := w.store.Jobs().Complete(ctx, job.ID); err != nil {
+		w.logger.Warn("complete summary job failed", "job_id", job.ID.String(), "err", err)
 	}
 }
 

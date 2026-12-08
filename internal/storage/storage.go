@@ -101,6 +101,40 @@ type RelationRepository interface {
 	ListEntityMemories(ctx context.Context, entityID domain.ID, limit int) ([]domain.ID, error)
 }
 
+// PendingSummary is accumulated state for one scope awaiting distillation.
+type PendingSummary struct {
+	AgentID       string
+	ProjectID     string
+	Turns         []SummaryTurn
+	Tokens        int
+	LastMessageAt time.Time
+}
+
+// SummaryTurn is one dialogue turn queued for distillation.
+type SummaryTurn struct {
+	Speaker     string
+	DiaID       string
+	Text        string
+	SessionDate string
+}
+
+// SummaryPendingRepository tracks turns accumulated per scope until the
+// SoMem-style dual threshold (tokens or idle) fires (docs 18 §10).
+type SummaryPendingRepository interface {
+	Upsert(ctx context.Context, p *PendingSummary) error
+	List(ctx context.Context) ([]*PendingSummary, error)
+	Delete(ctx context.Context, agentID, projectID string) error
+}
+
+// SummaryRepository persists distilled facts and their FTS index (docs 18 §10).
+type SummaryRepository interface {
+	Create(ctx context.Context, s *domain.Summary) error
+	// Search returns summaries matching query via FTS, scoped to agent/project.
+	Search(ctx context.Context, query, agentID, projectID string, limit int) ([]*domain.Summary, error)
+	// List returns all summaries, optionally scoped (empty agentID/projectID = all).
+	List(ctx context.Context, agentID, projectID string) ([]*domain.Summary, error)
+}
+
 // TransactionManager runs fn inside a single transaction. All repository
 // writes performed through the same Store within fn are committed atomically
 // (docs 06 §7.1).
@@ -136,6 +170,8 @@ type Store interface {
 	Jobs() JobRepository
 	Entities() EntityRepository
 	Relations() RelationRepository
+	Summaries() SummaryRepository
+	SummaryPending() SummaryPendingRepository
 	Transactions() TransactionManager
 
 	// BackupTo writes a consistent snapshot of the store to the given path

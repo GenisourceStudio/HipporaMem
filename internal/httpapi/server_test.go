@@ -36,6 +36,18 @@ func (f *fakeModel) ExtractEntities(ctx context.Context, content string) ([]doma
 	return nil, app.Usage{}, nil
 }
 
+func (f *fakeModel) CompleteSummary(ctx context.Context, system, prompt string) (string, error) {
+	return "", nil
+}
+
+func (f *fakeModel) Answer(ctx context.Context, question string, contexts []string) (string, app.Usage, error) {
+	return "", app.Usage{}, nil
+}
+
+func (f *fakeModel) Judge(ctx context.Context, question, reference, predicted string) (bool, app.Usage, error) {
+	return false, app.Usage{}, nil
+}
+
 func newTestServer(t *testing.T) (*Server, *sqlite.Store) {
 	t.Helper()
 	store, err := sqlite.Open(context.Background(), filepath.Join(t.TempDir(), "t.db"))

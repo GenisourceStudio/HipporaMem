@@ -2,9 +2,11 @@ package app
 
 import (
 	"context"
+	"log/slog"
 	"testing"
 	"time"
 
+	"hippora/internal/adapters/sqlite"
 	"hippora/internal/domain"
 )
 
@@ -72,5 +74,47 @@ func TestWorkerLeaseRecovery(t *testing.T) {
 	}
 	if job2.ID != job.ID {
 		t.Errorf("reclaimed job id = %q, want %q", job2.ID, job.ID)
+	}
+}
+
+// TestWorkerProcessesSummaryJob verifies that a queued summary job is claimed
+// and distilled by the Worker's SummaryService, and the result is persisted.
+func TestWorkerProcessesSummaryJob(t *testing.T) {
+	ctx := context.Background()
+	store, err := sqlite.Open(ctx, t.TempDir()+"/summary-worker.db")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+
+	summaries := NewSummaryService(&summaryModelStub{}, store, UUID)
+	turns := []SummaryTurn{
+		{Speaker: "Alice", DiaID: "D1:3", Text: "I adopted a greyhound last week", SessionDate: "1 March 2023"},
+	}
+	if err := summaries.Enqueue(ctx, "proj", "conv-s", turns); err != nil {
+		t.Fatal(err)
+	}
+
+	// Worker with only SummaryService (no ingest needed for a summary job).
+	worker := NewWorker(store, nil, slog.Default(), WorkerOptions{}).WithSummaryService(summaries)
+	if !worker.step(ctx) {
+		t.Fatal("worker did not process the summary job")
+	}
+
+	hits, err := store.Summaries().Search(ctx, "greyhound", "proj/Alice", "conv-s", 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(hits) != 1 || len(hits[0].DiaIDs) == 0 || hits[0].DiaIDs[0] != "D1:3" {
+		t.Fatalf("expected distilled summary with dia_id D1:3, got %+v", hits)
+	}
+
+	// Job must be marked complete.
+	var status string
+	if err := store.DB().QueryRowContext(ctx, `SELECT status FROM jobs LIMIT 1`).Scan(&status); err != nil {
+		t.Fatal(err)
+	}
+	if status != string(domain.JobSucceeded) {
+		t.Errorf("job status = %q, want %q", status, domain.JobSucceeded)
 	}
 }

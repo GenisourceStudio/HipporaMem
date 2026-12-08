@@ -154,6 +154,128 @@ func (m *llmModel) ExtractEntities(ctx context.Context, content string) ([]domai
 	return entities, usage, nil
 }
 
+// answerSystemPrompt instructs the model to answer a question using only the
+// provided context, for the LoCoMo QA task (docs 18 §5.3).
+const answerSystemPrompt = `You answer a question about a conversation using ONLY the retrieved context provided below. Do not use outside knowledge beyond what the context supports. Answer concisely and directly. If the context is insufficient, say so.`
+
+func (m *llmModel) Answer(ctx context.Context, question string, contexts []string) (string, Usage, error) {
+	var sb strings.Builder
+	sb.WriteString("Context:\n")
+	for i, c := range contexts {
+		fmt.Fprintf(&sb, "[%d] %s\n", i+1, c)
+	}
+	sb.WriteString("\nQuestion: ")
+	sb.WriteString(question)
+
+	// The gateway's auto/hy4flash-free model ignores the "thinking: disabled"
+	// hint and its reasoning length is unpredictable (measured 177 to >4096
+	// tokens for comparable questions). 4096 was not enough and produced
+	// sporadic "empty reply" 502s, so the budget is deliberately oversized:
+	// the cost is only paid when the model actually reasons that long
+	// (docs 18 §10.8).
+	res, err := m.client.CompleteNoThinking(ctx, answerSystemPrompt,
+		[]llm.Message{{Role: "user", Content: sb.String()}},
+		16384,
+	)
+	if err != nil {
+		return "", Usage{}, err
+	}
+	usage := Usage{InputTokens: res.InputTokens, OutputTokens: res.OutputTokens, Model: res.Model}
+	return strings.TrimSpace(res.Text), usage, nil
+}
+
+// judgeSystemPrompt instructs the model to judge whether a predicted answer is
+// correct given a reference answer (LLM-as-a-Judge, LoCoMo QA task, docs 18
+// §5.4). It outputs a strict JSON object.
+const judgeSystemPrompt = `You judge whether a predicted answer to a question is correct, given a reference (ground-truth) answer.
+
+Output ONLY a JSON object with a single boolean field "correct". No prose, no fences.
+
+"correct" is true when the predicted answer conveys the same fact as the reference answer. Judge meaning, not wording:
+- Minor phrasing, synonym, or formatting differences are fine (e.g. "7 May 2023" vs "May 7, 2023").
+- A relative time expression that resolves to the reference date is correct when the question supplies the anchor date (e.g. reference "2022" vs predicted "last year" for a conversation dated 2022 is correct).
+- If the predicted answer is vaguer than the reference but still points to the same fact, count it correct (e.g. reference "March" vs predicted "in spring" is NOT enough, but reference "2022" vs predicted "two years ago" with a 2024 anchor is correct).
+
+"correct" is false when the predicted answer is wrong, misses the key fact, contradicts the reference, or says it does not know.
+
+Example: {"correct":true}`
+
+// judgeResult is the parsed Judge output.
+type judgeResult struct {
+	Correct bool `json:"correct"`
+}
+
+func (m *llmModel) Judge(ctx context.Context, question, reference, predicted string) (bool, Usage, error) {
+	prompt := fmt.Sprintf("Question:\n%s\n\nReference answer:\n%s\n\nPredicted answer:\n%s", question, reference, predicted)
+	// Same oversized budget as Answer for the same reason (unpredictable
+	// reasoning length). Temperature stays unset: this model loops
+	// indefinitely at temperature=0. Determinism comes from the strict JSON
+	// contract in the system prompt (docs 18 §10.8).
+	res, err := m.client.CompleteNoThinking(ctx, judgeSystemPrompt,
+		[]llm.Message{{Role: "user", Content: prompt}},
+		8192,
+	)
+	if err != nil {
+		return false, Usage{}, err
+	}
+	usage := Usage{InputTokens: res.InputTokens, OutputTokens: res.OutputTokens, Model: res.Model}
+
+	cleaned := stripFences(res.Text)
+	var out judgeResult
+	if err := json.Unmarshal([]byte(cleaned), &out); err != nil {
+		return false, usage, fmt.Errorf("parse judge JSON: %w (raw=%q)", err, truncate(res.Text, 200))
+	}
+	return out.Correct, usage, nil
+}
+
+// completenessSystemPrompt asks whether the retrieved context is enough to
+// answer, and for a focused follow-up query when it is not (docs 19 §4).
+const completenessSystemPrompt = `You decide whether the retrieved context is sufficient to answer the question.
+
+Output ONLY a JSON object with two fields:
+- "sufficient": true or false
+- "follow_up": a short search query that would find the MISSING evidence, or an empty string when sufficient is true.
+
+Rules:
+- sufficient=true only when the context contains the concrete facts needed for a complete answer.
+- If the question asks for a LIST (items, books, places, activities) and the context mentions only one or two, it is NOT sufficient; ask for more instances of that category.
+- The follow-up query must be about the TOPIC, not the person's name: a name appears in most turns and is useless as a search term.
+- Do not ask for the answer itself. Ask for the missing evidence.
+
+Example: {"sufficient":false,"follow_up":"collectibles collection jerseys"}`
+
+type completenessResult struct {
+	Sufficient bool   `json:"sufficient"`
+	FollowUp   string `json:"follow_up"`
+}
+
+// CheckCompleteness implements CompletenessChecker. It is deliberately simple:
+// one short model call, strict JSON output, no reasoning (docs 19 §4).
+func (m *llmModel) CheckCompleteness(ctx context.Context, question string, contexts []string) (bool, string, error) {
+	var sb strings.Builder
+	sb.WriteString("Question:\n")
+	sb.WriteString(question)
+	sb.WriteString("\n\nRetrieved context:\n")
+	for i, c := range contexts {
+		fmt.Fprintf(&sb, "[%d] %s\n", i+1, c)
+	}
+
+	res, err := m.client.CompleteNoThinking(ctx, completenessSystemPrompt,
+		[]llm.Message{{Role: "user", Content: sb.String()}},
+		256,
+	)
+	if err != nil {
+		return false, "", err
+	}
+
+	cleaned := stripFences(res.Text)
+	var out completenessResult
+	if err := json.Unmarshal([]byte(cleaned), &out); err != nil {
+		return false, "", fmt.Errorf("parse completeness JSON: %w (raw=%q)", err, truncate(res.Text, 200))
+	}
+	return out.Sufficient, strings.TrimSpace(out.FollowUp), nil
+}
+
 // stripFences removes markdown code fences and any leading/trailing prose the
 // model may have added around the JSON.
 func stripFences(s string) string {
@@ -183,4 +305,18 @@ func truncate(s string, n int) string {
 		return s
 	}
 	return s[:n] + "..."
+}
+
+// CompleteSummary distils a batch of dialogue turns into dense facts. It uses
+// the same strict no-thinking completion path as Answer/Judge so JSON output is
+// reliable (docs 18 §10).
+func (m *llmModel) CompleteSummary(ctx context.Context, system, prompt string) (string, error) {
+	res, err := m.client.CompleteNoThinking(ctx, system,
+		[]llm.Message{{Role: "user", Content: prompt}},
+		16384,
+	)
+	if err != nil {
+		return "", err
+	}
+	return res.Text, nil
 }

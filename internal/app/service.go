@@ -28,6 +28,27 @@ type Model interface {
 	// ExtractEntities extracts named entities (people, projects, tools, tech)
 	// from a memory's content (docs 05 §4).
 	ExtractEntities(ctx context.Context, content string) ([]domain.Entity, Usage, error)
+
+	// Answer generates an answer to a question from retrieved context chunks
+	// (LoCoMo QA task, docs 18 §5.3).
+	Answer(ctx context.Context, question string, contexts []string) (string, Usage, error)
+
+	// Judge scores a predicted answer against a reference (ground-truth) answer
+	// as an LLM-as-a-Judge (LoCoMo QA task, docs 18 §5.4).
+	Judge(ctx context.Context, question, reference, predicted string) (bool, Usage, error)
+
+	// CompleteSummary distils a batch of dialogue turns into dense facts.
+	// Used by SummaryService (docs 18 §10).
+	CompleteSummary(ctx context.Context, system, prompt string) (string, error)
+}
+
+// CompletenessChecker is an OPTIONAL capability of a Model. It decides whether
+// retrieved context is sufficient to answer a question, and when it is not,
+// proposes a follow-up retrieval query. It is intentionally a separate narrow
+// interface so models that do not support it keep satisfying app.Model and the
+// single-round evaluation path remains unchanged (docs 19 §4).
+type CompletenessChecker interface {
+	CheckCompleteness(ctx context.Context, question string, contexts []string) (sufficient bool, followUpQuery string, err error)
 }
 
 // Usage reports token consumption for one model call.

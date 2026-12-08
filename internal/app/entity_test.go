@@ -24,6 +24,18 @@ func (e *entityModel) ExtractEntities(ctx context.Context, content string) ([]do
 	return e.entities, Usage{}, nil
 }
 
+func (e *entityModel) CompleteSummary(ctx context.Context, system, prompt string) (string, error) {
+	return "", nil
+}
+
+func (e *entityModel) Answer(ctx context.Context, question string, contexts []string) (string, Usage, error) {
+	return "", Usage{}, nil
+}
+
+func (e *entityModel) Judge(ctx context.Context, question, reference, predicted string) (bool, Usage, error) {
+	return false, Usage{}, nil
+}
+
 func TestEntityLinking(t *testing.T) {
 	store := openTestStore(t)
 	ctx := context.Background()

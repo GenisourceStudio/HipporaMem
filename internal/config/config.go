@@ -19,6 +19,29 @@ type Config struct {
 	Gateway GatewayConfig `yaml:"gateway"`
 	Storage StorageConfig `yaml:"storage"`
 	LLM     LLMConfig     `yaml:"llm"`
+	// Embedding selects the vector-embedding provider (docs 07 §6.3).
+	Embedding EmbeddingConfig `yaml:"embedding"`
+	// Summary controls background distillation triggers (SoMem dual-threshold).
+	Summary SummaryConfig `yaml:"summary"`
+}
+
+// SummaryConfig configures when pending turns are distilled into summaries.
+// Mirrors SoMem's dual threshold: accumulate tokens OR go idle (docs 18 §10).
+type SummaryConfig struct {
+	Enabled        bool          `yaml:"enabled"`
+	TokenThreshold int           `yaml:"token_threshold"`
+	IdleAfter      time.Duration `yaml:"idle_after"`
+	CheckInterval  time.Duration `yaml:"check_interval"`
+}
+
+// EmbeddingConfig configures the Vector Port's Embedder.
+//
+//   - "lexvec": the built-in local lexical baseline (no external service).
+//   - "ollama": a real semantic model served by a local Ollama instance.
+type EmbeddingConfig struct {
+	Provider string `yaml:"provider"` // "lexvec" or "ollama"
+	BaseURL  string `yaml:"base_url"` // Ollama address, provider=ollama
+	Model    string `yaml:"model"`    // e.g. nomic-embed-text
 }
 
 // ServerConfig controls the local Hippora HTTP API.
@@ -52,7 +75,7 @@ func Default() Config {
 		Server: ServerConfig{Addr: "127.0.0.1:8787"},
 		Gateway: GatewayConfig{
 			BaseURL:  "http://127.0.0.1:3425",
-			Token:    "flowrig",
+			Token:    "magpie",
 			Protocol: "anthropic",
 			Model:    "auto/hy4flash-free",
 		},
@@ -60,6 +83,17 @@ func Default() Config {
 		LLM: LLMConfig{
 			Timeout:    30 * time.Second,
 			MaxRetries: 3,
+		},
+		Embedding: EmbeddingConfig{
+			Provider: "lexvec",
+			BaseURL:  "http://127.0.0.1:11434",
+			Model:    "nomic-embed-text",
+		},
+		Summary: SummaryConfig{
+			Enabled:        false,
+			TokenThreshold: 15000,
+			IdleAfter:      time.Hour,
+			CheckInterval:  time.Minute,
 		},
 	}
 }

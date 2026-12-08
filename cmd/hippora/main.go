@@ -65,17 +65,29 @@ func main() {
 	ingest := app.NewIngestService(store, model, app.UUID, logger, indexer)
 	retrieval := app.NewRetrievalService(store, embedder, vectorIndex)
 	memories := app.NewMemoryService(store, app.UUID, indexer)
+	summaries := app.NewSummaryService(model, store, app.UUID)
 
-	// Background worker: processes formation jobs asynchronously so the online
-	// ingestion path stays fast (docs 10 §9).
+	// Background worker: processes formation and summary jobs asynchronously so
+	// the online ingestion path stays fast (docs 10 §9).
 	workerCtx, workerCancel := context.WithCancel(context.Background())
 	defer workerCancel()
-	worker := app.NewWorker(store, ingest, logger, app.WorkerOptions{})
+	worker := app.NewWorker(store, ingest, logger, app.WorkerOptions{}).WithSummaryService(summaries)
 	go worker.Run(workerCtx)
+
+	// Background summary trigger: accumulates ingested turns and enqueues a
+	// distillation job when the token or idle threshold is crossed.
+	trigger := app.NewSummaryTrigger(store, summaries, app.SummaryTriggerOptions{
+		TokenThreshold: cfg.Summary.TokenThreshold,
+		IdleAfter:      cfg.Summary.IdleAfter,
+		CheckInterval:  cfg.Summary.CheckInterval,
+	}, logger)
+	if cfg.Summary.Enabled {
+		go trigger.Run(workerCtx)
+	}
 
 	srv := &http.Server{
 		Addr:    cfg.Server.Addr,
-		Handler: httpapi.New(ingest, retrieval, memories, logger),
+		Handler: httpapi.New(ingest, retrieval, memories, logger).WithSummaryTrigger(trigger),
 	}
 
 	go func() {

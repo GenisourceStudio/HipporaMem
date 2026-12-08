@@ -6,7 +6,7 @@ import (
 )
 
 // schemaVersion is the current migration version.
-const schemaVersion = 3
+const schemaVersion = 5
 
 // migrations is the ordered list of schema migrations. Each entry upgrades the
 // schema by one version. Migrations must be append-only and repeatable
@@ -179,6 +179,46 @@ var migrations = []struct {
 				PRIMARY KEY (memory_id, entity_id)
 			)`,
 			`CREATE INDEX IF NOT EXISTS idx_memory_entities_entity ON memory_entities (entity_id)`,
+		},
+	},
+	{
+		version: 4,
+		stmts: []string{
+			// Summary index: high-density facts distilled from raw turns.
+			// Searching summaries avoids the semantic dilution of averaging 20+
+			// filler turns into one vector (docs 18 §10; LoCoMo segment experiment).
+			`CREATE TABLE IF NOT EXISTS summaries (
+				id            TEXT PRIMARY KEY,
+				owner_id      TEXT NOT NULL DEFAULT '',
+				agent_id      TEXT NOT NULL DEFAULT '',
+				project_id    TEXT NOT NULL DEFAULT '',
+				content       TEXT NOT NULL,
+				dia_ids_json  TEXT NOT NULL DEFAULT '[]',
+				metadata_json TEXT,
+				created_at    TEXT NOT NULL,
+				updated_at    TEXT NOT NULL
+			)`,
+			`CREATE INDEX IF NOT EXISTS idx_summaries_scope ON summaries (agent_id, project_id)`,
+			`CREATE VIRTUAL TABLE IF NOT EXISTS summaries_fts USING fts5(
+				summary_id UNINDEXED,
+				content,
+				tokenize='trigram'
+			)`,
+		},
+	},
+	{
+		version: 5,
+		stmts: []string{
+			// Pending summary state: turns accumulated per scope until the
+			// SoMem-style dual threshold (tokens or idle) fires.
+			`CREATE TABLE IF NOT EXISTS summary_pending (
+				agent_id       TEXT NOT NULL,
+				project_id     TEXT NOT NULL,
+				turns_json     TEXT NOT NULL DEFAULT '[]',
+				tokens         INTEGER NOT NULL DEFAULT 0,
+				last_message_at TEXT NOT NULL,
+				PRIMARY KEY (agent_id, project_id)
+			)`,
 		},
 	},
 }

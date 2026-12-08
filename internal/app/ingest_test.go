@@ -38,6 +38,18 @@ func (f *fakeModel) ExtractEntities(ctx context.Context, content string) ([]doma
 	return nil, Usage{}, nil
 }
 
+func (f *fakeModel) CompleteSummary(ctx context.Context, system, prompt string) (string, error) {
+	return "", nil
+}
+
+func (f *fakeModel) Answer(ctx context.Context, question string, contexts []string) (string, Usage, error) {
+	return "", Usage{}, nil
+}
+
+func (f *fakeModel) Judge(ctx context.Context, question, reference, predicted string) (bool, Usage, error) {
+	return false, Usage{}, nil
+}
+
 func openTestStore(t *testing.T) *sqlite.Store {
 	t.Helper()
 	ctx := context.Background()

@@ -21,6 +21,7 @@ type Server struct {
 	retrieval *app.RetrievalService
 	memories  *app.MemoryService
 	logger    *slog.Logger
+	trigger   *app.SummaryTrigger
 }
 
 // New builds a Server with its routes registered.
@@ -35,6 +36,13 @@ func New(ingest *app.IngestService, retrieval *app.RetrievalService, memories *a
 	s.mux.HandleFunc("/api/v1/memories/", s.handleMemoryByID)
 	s.mux.HandleFunc("/api/v1/memories/search", s.handleSearch)
 	s.mux.HandleFunc("/api/v1/context/build", s.handleContextBuild)
+	return s
+}
+
+// WithSummaryTrigger attaches a background summary trigger so ingested turns
+// are accumulated for SoMem-style distillation.
+func (s *Server) WithSummaryTrigger(t *app.SummaryTrigger) *Server {
+	s.trigger = t
 	return s
 }
 
@@ -92,6 +100,12 @@ func (s *Server) handleIngestEvent(w http.ResponseWriter, r *http.Request) {
 		Content:        req.Content,
 		IdempotencyKey: idempotencyKey,
 	})
+	if err == nil && s.trigger != nil {
+		if oerr := s.trigger.Observe(r.Context(), req.Scope.AgentID, req.Scope.ProjectID,
+			storage.SummaryTurn{Speaker: req.Source.SourceRef, DiaID: result.EventID, Text: req.Content.Text}); oerr != nil {
+			s.logger.Warn("summary observe failed", "err", oerr)
+		}
+	}
 	if err != nil {
 		s.logger.Error("ingest failed", "err", err)
 		var nf *storage.ErrNotFound

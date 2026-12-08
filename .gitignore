@@ -9,6 +9,10 @@
 # Go build cache (for hook-driven builds inside the sandbox)
 .gocache/
 
+# Tool caches / generated artifacts
+.archify/
+.pnpm-store/
+
 # Editor / OS
 .DS_Store
 *.swp

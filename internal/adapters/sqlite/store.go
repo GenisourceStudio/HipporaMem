@@ -8,6 +8,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"strings"
 
 	_ "modernc.org/sqlite"
 
@@ -22,9 +23,21 @@ type Store struct {
 // Open opens (creating if needed) the SQLite database at path, runs pending
 // migrations, and returns a ready Store.
 func Open(ctx context.Context, path string) (*Store, error) {
+	// An in-memory database lives inside a single connection: every new
+	// connection to ":memory:" gets its OWN empty database, so a pool with
+	// more than one connection would see "no such table" as soon as two
+	// goroutines query concurrently. Pin the pool to one connection for
+	// in-memory paths; file-backed databases keep normal pooling.
+	if isInMemory(path) {
+		path = "file::memory:?cache=private"
+	}
 	db, err := sql.Open("sqlite", path)
 	if err != nil {
 		return nil, fmt.Errorf("open sqlite %q: %w", path, err)
+	}
+	if isInMemory(path) {
+		db.SetMaxOpenConns(1)
+		db.SetMaxIdleConns(1)
 	}
 
 	// SQLite is a single-writer database; WAL mode gives us better concurrency
@@ -45,6 +58,12 @@ func Open(ctx context.Context, path string) (*Store, error) {
 	}
 
 	return s, nil
+}
+
+// isInMemory reports whether path refers to an in-memory SQLite database.
+func isInMemory(path string) bool {
+	return path == ":memory:" || strings.HasPrefix(path, "file::memory:") ||
+		strings.Contains(path, "mode=memory")
 }
 
 // Close releases the database handle.
@@ -140,3 +159,7 @@ func unmarshalMetadata(raw []byte) (map[string]any, error) {
 	}
 	return m, nil
 }
+
+// DB exposes the underlying handle for diagnostics and tests that need direct
+// SQL access (e.g. verifying job status). Repositories remain the normal API.
+func (s *Store) DB() *sql.DB { return s.db }

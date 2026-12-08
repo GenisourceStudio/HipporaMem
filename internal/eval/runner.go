@@ -33,11 +33,13 @@ type SeedMemory struct {
 	ContentCategory domain.ContentCategory
 	AgentID         string
 	ProjectID       string
+	Metadata        map[string]any
 }
 
-// Run seeds memories, runs each dataset query, and returns per-query ranked
-// results plus aggregated metrics.
-func (r *Runner) Run(ctx context.Context, seeds []SeedMemory, ds Dataset, scope app.Scope, k int) (*Metrics, map[string][]RankedResult, error) {
+// Seed writes the given memories into the store (idempotent per unique id) and
+// indexes them when an indexer is configured. It is exposed for callers that
+// seed without running a retrieval dataset (e.g. the LoCoMo QA runner).
+func (r *Runner) Seed(ctx context.Context, seeds []SeedMemory) error {
 	for _, sm := range seeds {
 		m := &domain.Memory{
 			ID:                sm.ID,
@@ -51,13 +53,23 @@ func (r *Runner) Run(ctx context.Context, seeds []SeedMemory, ds Dataset, scope 
 			Importance:        0.8,
 			Status:            domain.StatusActive,
 			CurrentVersion:    1,
+			Metadata:          sm.Metadata,
 		}
 		if err := r.store.Memories().Create(ctx, m); err != nil {
-			return nil, nil, fmt.Errorf("seed memory %s: %w", sm.ID, err)
+			return fmt.Errorf("seed memory %s: %w", sm.ID, err)
 		}
 		if r.indexer != nil {
 			_ = r.indexer.IndexMemory(ctx, m)
 		}
+	}
+	return nil
+}
+
+// Run seeds memories, runs each dataset query, and returns per-query ranked
+// results plus aggregated metrics.
+func (r *Runner) Run(ctx context.Context, seeds []SeedMemory, ds Dataset, scope app.Scope, k int) (*Metrics, map[string][]RankedResult, error) {
+	if err := r.Seed(ctx, seeds); err != nil {
+		return nil, nil, err
 	}
 
 	results := make(map[string][]RankedResult)

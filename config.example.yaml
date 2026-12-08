@@ -6,7 +6,7 @@ server:
 
 gateway:
   base_url: "http://127.0.0.1:3425"  # Flowrig 网关统一地址
-  token: "flowrig"                 # 网关本地访问令牌
+  token: "magpie"                  # 网关本地访问令牌
   protocol: "anthropic"            # anthropic(/v1/messages) 或 openai(/v1/chat/completions)
   model: "auto/hy4flash-free"      # 抽取默认模型（Flowrig 网关的完整 model ID）
 
@@ -16,3 +16,9 @@ storage:
 llm:
   timeout: "30s"
   max_retries: 3
+
+# 向量嵌入提供方（Vector Port）：lexvec = 内置词法基线；ollama = 本地语义模型
+embedding:
+  provider: "lexvec"                    # lexvec | ollama
+  base_url: "http://127.0.0.1:11434"    # provider=ollama 时生效
+  model: "nomic-embed-text"             # 768 维语义嵌入

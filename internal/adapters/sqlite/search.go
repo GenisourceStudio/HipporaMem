@@ -234,10 +234,31 @@ func collectResults(rows *sql.Rows, route string) ([]domain.SearchResult, error)
 	return out, rows.Err()
 }
 
+// ftsStopWords are English function words that carry no retrieval signal but
+// dominate bm25 ranking when OR-ed into an FTS query (every sentence contains
+// "a", "the", "did", ...). Dropping them keeps conversational datasets (e.g.
+// LoCoMo) from flooding the candidate set with filler turns.
+var ftsStopWords = map[string]bool{
+	"a": true, "an": true, "the": true, "and": true, "or": true, "but": true,
+	"is": true, "are": true, "was": true, "were": true, "be": true, "been": true,
+	"do": true, "does": true, "did": true, "has": true, "have": true, "had": true,
+	"what": true, "when": true, "where": true, "who": true, "whom": true,
+	"why": true, "how": true, "which": true, "that": true, "this": true,
+	"to": true, "of": true, "in": true, "on": true, "at": true, "for": true,
+	"with": true, "by": true, "from": true, "as": true, "it": true, "its": true,
+	"he": true, "she": true, "they": true, "them": true, "his": true, "her": true,
+	"their": true, "we": true, "you": true, "i": true, "me": true, "my": true,
+	"not": true, "no": true, "so": true, "if": true, "then": true, "than": true,
+	"there": true, "here": true, "about": true, "into": true, "over": true,
+	"would": true, "could": true, "should": true, "will": true, "can": true,
+	"may": true, "might": true, "must": true, "any": true, "some": true,
+}
+
 // toFTSQuery converts a user query into an FTS5 MATCH expression. It splits
-// the query into whitespace-separated terms and ORs them together so mixed
-// ASCII+CJK queries recall broadly. Returns "" when no usable term exists
-// (e.g. only short CJK substrings the trigram tokenizer cannot match).
+// the query into whitespace-separated terms, drops function words, and ORs the
+// remainder so mixed ASCII+CJK queries still recall broadly. Returns "" when no
+// usable term exists (e.g. only short CJK substrings the trigram tokenizer
+// cannot match).
 func toFTSQuery(query string) string {
 	fields := strings.Fields(strings.TrimSpace(query))
 	if len(fields) == 0 {
@@ -246,7 +267,15 @@ func toFTSQuery(query string) string {
 
 	var terms []string
 	for _, f := range fields {
+		lower := strings.ToLower(f)
+		if ftsStopWords[lower] {
+			continue
+		}
 		if isASCII(f) {
+			// Single ASCII characters are as noisy as stop words.
+			if len(f) < 2 {
+				continue
+			}
 			terms = append(terms, quoteFTS(f))
 			continue
 		}

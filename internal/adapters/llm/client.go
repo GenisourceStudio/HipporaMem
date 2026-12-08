@@ -70,10 +70,20 @@ type Result struct {
 
 // messageRequest mirrors the Anthropic Messages request body.
 type messageRequest struct {
-	Model     string    `json:"model"`
-	MaxTokens int       `json:"max_tokens"`
-	System    string    `json:"system,omitempty"`
-	Messages  []Message `json:"messages"`
+	Model       string        `json:"model"`
+	MaxTokens   int           `json:"max_tokens"`
+	Temperature *float64      `json:"temperature,omitempty"`
+	Thinking    *thinkingConf `json:"thinking,omitempty"`
+	System      string        `json:"system,omitempty"`
+	Messages    []Message     `json:"messages"`
+}
+
+// thinkingConf controls the reasoning block. Reasoning models can spend the
+// entire max_tokens budget on "thinking" and return an empty text block (the
+// gateway then 502s with "an empty reply"); callers doing extraction or
+// evaluation set type=disabled to get a direct answer.
+type thinkingConf struct {
+	Type string `json:"type"`
 }
 
 type contentBlock struct {
@@ -98,14 +108,35 @@ type messageResponse struct {
 // token usage. It extracts only the "text" content blocks, skipping any
 // "thinking" blocks the model may emit.
 func (c *Client) Complete(ctx context.Context, system string, msgs []Message, maxTokens int) (*Result, error) {
+	return c.CompleteWithTemperature(ctx, system, msgs, maxTokens, nil)
+}
+
+// CompleteNoThinking is Complete with the model's reasoning block disabled.
+// Reasoning models can otherwise burn the whole token budget on "thinking" and
+// return an empty text block, which surfaces as a gateway error. Use this for
+// latency-insensitive-but-critical short answers (QA generation, judging).
+func (c *Client) CompleteNoThinking(ctx context.Context, system string, msgs []Message, maxTokens int) (*Result, error) {
+	return c.complete(ctx, system, msgs, maxTokens, nil, &thinkingConf{Type: "disabled"})
+}
+
+// CompleteWithTemperature is Complete with an explicit temperature. A nil
+// temperature omits the field so the provider default applies; pass 0 for
+// deterministic output (used by LLM-as-a-Judge, docs 18 §5.4).
+func (c *Client) CompleteWithTemperature(ctx context.Context, system string, msgs []Message, maxTokens int, temperature *float64) (*Result, error) {
+	return c.complete(ctx, system, msgs, maxTokens, temperature, nil)
+}
+
+func (c *Client) complete(ctx context.Context, system string, msgs []Message, maxTokens int, temperature *float64, thinking *thinkingConf) (*Result, error) {
 	if maxTokens <= 0 {
 		maxTokens = 1024
 	}
 	req := messageRequest{
-		Model:     c.model,
-		MaxTokens: maxTokens,
-		System:    system,
-		Messages:  msgs,
+		Model:       c.model,
+		MaxTokens:   maxTokens,
+		Temperature: temperature,
+		Thinking:    thinking,
+		System:      system,
+		Messages:    msgs,
 	}
 
 	var lastErr error

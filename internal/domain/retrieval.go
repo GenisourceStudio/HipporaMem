@@ -16,6 +16,11 @@ type SearchFilter struct {
 type SearchResult struct {
 	Memory         *Memory
 	RelevanceScore float64
+	// RawSimilarity keeps the best per-route similarity (e.g. cosine from the
+	// vector route) BEFORE RRF fusion. RRF scores are rank-based and clustered
+	// tightly, so callers that need an absolute relevance signal (re-ranking,
+	// thresholding) should use this instead (docs 18 §10.4).
+	RawSimilarity float64
 	// MatchedRoutes lists which retrieval routes recalled this memory
 	// (exact, keyword, vector).
 	MatchedRoutes []string
@@ -30,6 +35,7 @@ type ContextItem struct {
 	Confidence      float64         `json:"confidence"`
 	Importance      float64         `json:"importance"`
 	RelevanceScore  float64         `json:"relevance_score"`
+	RawSimilarity   float64         `json:"raw_similarity,omitempty"`
 	ValidFrom       *time.Time      `json:"valid_from"`
 	ValidUntil      *time.Time      `json:"valid_until"`
 	Provenance      []Provenance    `json:"provenance"`

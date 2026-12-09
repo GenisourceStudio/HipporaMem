@@ -96,7 +96,7 @@ Memory content must not automatically become ordinary data simply because it has
 - MCP clients are configured and launched by the local user.
 - AgentID is request metadata for provenance, not a trusted identity credential.
 
-The single-machine edition does not provide user registration, account centers, organizational identities, or server-side account authentication.
+The single-machine edition does not provide user registration, account centers, organizational identities, or server-side account authentication. AgentID is supplied by the local caller and is not an authenticated principal identity.
 
 ## 6. Scope Visibility Model
 
@@ -114,6 +114,8 @@ Retrieval rules:
 4. AgentID used only as provenance must not become a default retrieval filter.
 5. Keyword, exact-ID, vector, entity, and multi-route retrieval must enforce the same visibility rules.
 6. Project or agent-private memories must not overwrite Personal / Global memories across scopes.
+
+**Security boundary:** AgentID is local request metadata and cannot resist spoofing. Scope checks prevent accidental or ordinary integration-level out-of-scope access; they are not strong isolation against a malicious process running as the same local user. Defending against malicious local processes would require trusted Agent credentials or separate process identity verification.
 
 ## 8. Local Data Protection
 

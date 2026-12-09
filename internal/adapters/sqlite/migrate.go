@@ -146,7 +146,7 @@ var migrations = []struct {
 				created_at      TEXT NOT NULL,
 				updated_at      TEXT NOT NULL
 			)`,
-			`CREATE INDEX IF NOT EXISTS idx_entities_norm ON entities (normalized_name)`,
+			`CREATE UNIQUE INDEX IF NOT EXISTS idx_entities_norm ON entities (normalized_name)`,
 
 			`CREATE TABLE IF NOT EXISTS relations (
 				id               TEXT PRIMARY KEY,

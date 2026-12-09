@@ -19,9 +19,17 @@ type vectorIndex struct {
 	codec   storage.VectorCodec
 }
 
-// NewVectorIndex creates a persistent vector index for one embedding model.
-func NewVectorIndex(db *sql.DB, modelID string, codec storage.VectorCodec) storage.VectorIndex {
-	return &vectorIndex{db: db, modelID: modelID, codec: codec}
+// NewVectorIndex creates a persistent vector index for the supplied Embedder.
+// The Embedder must also implement storage.VectorCodec.
+func NewVectorIndex(db *sql.DB, embedder storage.Embedder) (storage.VectorIndex, error) {
+	codec, ok := embedder.(storage.VectorCodec)
+	if !ok {
+		return nil, fmt.Errorf("embedding provider %q does not support vector serialization", embedder.ID())
+	}
+	if embedder.ID() == "" {
+		return nil, fmt.Errorf("embedding provider ID must not be empty")
+	}
+	return &vectorIndex{db: db, modelID: embedder.ID(), codec: codec}, nil
 }
 
 // Has reports whether this embedding model has already indexed the memory.

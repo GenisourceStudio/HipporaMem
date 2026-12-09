@@ -73,6 +73,10 @@ storage:
 llm:
   timeout: "10s"
   max_retries: 5
+embedding:
+  provider: "ollama"
+  base_url: "http://127.0.0.1:11434"
+  model: "nomic-embed-text"
 `
 	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
 		t.Fatal(err)
@@ -96,6 +100,9 @@ llm:
 	}
 	if cfg.LLM.MaxRetries != 5 {
 		t.Errorf("max retries = %d", cfg.LLM.MaxRetries)
+	}
+	if cfg.Embedding.Provider != "ollama" {
+		t.Errorf("embedding provider = %q, want ollama", cfg.Embedding.Provider)
 	}
 }
 

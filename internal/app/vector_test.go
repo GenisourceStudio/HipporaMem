@@ -295,3 +295,78 @@ func TestVectorIndexerRebuildPrunesUnsearchablePersistentVectors(t *testing.T) {
 		t.Fatal("active vector was removed by rebuild cleanup")
 	}
 }
+
+
+type countingLexvecEmbedder struct {
+	base  *lexvec.Embedder
+	calls int
+}
+
+func (e *countingLexvecEmbedder) ID() string { return e.base.ID() }
+
+func (e *countingLexvecEmbedder) Embed(ctx context.Context, text string) (storage.Vector, error) {
+	e.calls++
+	return e.base.Embed(ctx, text)
+}
+
+func (e *countingLexvecEmbedder) MarshalVector(vector storage.Vector) ([]byte, error) {
+	return e.base.MarshalVector(vector)
+}
+
+func (e *countingLexvecEmbedder) UnmarshalVector(data []byte) (storage.Vector, error) {
+	return e.base.UnmarshalVector(data)
+}
+
+func TestVectorIndexerRebuildSkipsCurrentPersistentVectors(t *testing.T) {
+	ctx := context.Background()
+	store := openTestStore(t)
+	memory := &domain.Memory{
+		ID: "rebuild-current-vector", ScopeType: domain.ScopePersonal,
+		Content: "first version of this memory", NormalizedContent: "first version of this memory",
+		Status: domain.StatusActive, CurrentVersion: 1,
+	}
+	if err := store.Memories().Create(ctx, memory); err != nil {
+		t.Fatalf("create memory: %v", err)
+	}
+
+	embedder := &countingLexvecEmbedder{base: lexvec.NewEmbedder()}
+	index, err := sqlite.NewVectorIndex(store.DB(), embedder)
+	if err != nil {
+		t.Fatalf("create persistent index: %v", err)
+	}
+	indexer := NewVectorIndexer(embedder, index)
+	if err := indexer.IndexMemory(ctx, memory); err != nil {
+		t.Fatalf("index memory: %v", err)
+	}
+	if embedder.calls != 1 {
+		t.Fatalf("embedding calls after initial index = %d, want 1", embedder.calls)
+	}
+
+	count, err := indexer.Rebuild(ctx, store)
+	if err != nil {
+		t.Fatalf("rebuild current vector: %v", err)
+	}
+	if count != 0 {
+		t.Fatalf("rebuild indexed count = %d, want 0 for a current vector", count)
+	}
+	if embedder.calls != 1 {
+		t.Fatalf("embedding calls after no-op rebuild = %d, want 1", embedder.calls)
+	}
+
+	memory.Content = "second version after a user update"
+	memory.NormalizedContent = memory.Content
+	memory.CurrentVersion = 2
+	if err := store.Memories().Update(ctx, memory); err != nil {
+		t.Fatalf("update canonical memory: %v", err)
+	}
+	count, err = indexer.Rebuild(ctx, store)
+	if err != nil {
+		t.Fatalf("rebuild stale vector: %v", err)
+	}
+	if count != 1 {
+		t.Fatalf("rebuild indexed count = %d, want 1 for stale vector", count)
+	}
+	if embedder.calls != 2 {
+		t.Fatalf("embedding calls after stale rebuild = %d, want 2", embedder.calls)
+	}
+}

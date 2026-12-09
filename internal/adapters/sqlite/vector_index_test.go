@@ -2,6 +2,7 @@ package sqlite
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"path/filepath"
@@ -256,5 +257,125 @@ func TestVectorIndexRejectsIncompatibleQueryVectorWithSameDimension(t *testing.T
 		t.Fatal("search should reject an incompatible query vector even when dimensions match")
 	} else if !strings.Contains(err.Error(), "query vector is incompatible") {
 		t.Fatalf("search error = %v, want incompatible query-vector error", err)
+	}
+}
+
+
+func TestVectorIndexTracksCanonicalMemoryVersion(t *testing.T) {
+	ctx := context.Background()
+	store, err := Open(ctx, filepath.Join(t.TempDir(), "vector-version.db"))
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	defer store.Close()
+
+	memory := &domain.Memory{
+		ID: "versioned-vector-memory", ScopeType: domain.ScopePersonal,
+		Content: "versioned memory", NormalizedContent: "versioned memory",
+		Status: domain.StatusActive, CurrentVersion: 3,
+	}
+	if err := store.Memories().Create(ctx, memory); err != nil {
+		t.Fatalf("create memory: %v", err)
+	}
+	embedder := lexvec.NewEmbedder()
+	index, err := NewVectorIndex(store.DB(), embedder)
+	if err != nil {
+		t.Fatalf("create index: %v", err)
+	}
+
+	vector, err := embedder.Embed(ctx, memory.Content)
+	if err != nil {
+		t.Fatalf("embed: %v", err)
+	}
+	if err := index.Put(ctx, memory.ID, vector); err != nil {
+		t.Fatalf("put legacy vector: %v", err)
+	}
+	versionLookup := index.(storage.VectorIndexVersionLookup)
+	if ok, err := versionLookup.HasVersion(ctx, memory.ID, 3); err != nil {
+		t.Fatalf("check legacy vector version: %v", err)
+	} else if ok {
+		t.Fatal("generic Put must not claim a canonical memory version")
+	}
+
+	versioned := index.(storage.VersionedVectorIndex)
+	if ok, err := versioned.PutIfCurrent(ctx, memory.ID, 3, vector); err != nil {
+		t.Fatalf("put versioned vector: %v", err)
+	} else if !ok {
+		t.Fatal("expected versioned vector write to apply")
+	}
+	if ok, err := versionLookup.HasVersion(ctx, memory.ID, 3); err != nil {
+		t.Fatalf("check current vector version: %v", err)
+	} else if !ok {
+		t.Fatal("expected vector to be marked as memory version 3")
+	}
+	if ok, err := versionLookup.HasVersion(ctx, memory.ID, 2); err != nil {
+		t.Fatalf("check old vector version: %v", err)
+	} else if ok {
+		t.Fatal("vector for version 3 must not satisfy version 2")
+	}
+}
+
+
+func TestMigrationV8AddsMemoryVersionToExistingVectorRows(t *testing.T) {
+	ctx := context.Background()
+	dbPath := filepath.Join(t.TempDir(), "schema-v7.db")
+	db, err := sql.Open("sqlite", dbPath)
+	if err != nil {
+		t.Fatalf("open legacy sqlite database: %v", err)
+	}
+	statements := []string{
+		`CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL)`,
+		`INSERT INTO schema_migrations (version, applied_at) VALUES (7, '2026-12-09T00:00:00Z')`,
+		`CREATE TABLE memories (id TEXT PRIMARY KEY, scope_type TEXT NOT NULL)`,
+		`CREATE TABLE events (id TEXT PRIMARY KEY, scope_type TEXT NOT NULL)`,
+		`CREATE TABLE memory_vectors (
+			memory_id TEXT NOT NULL,
+			embedding_model TEXT NOT NULL,
+			vector_json BLOB NOT NULL,
+			updated_at TEXT NOT NULL,
+			PRIMARY KEY (memory_id, embedding_model)
+		)`,
+	}
+	for _, statement := range statements {
+		if _, err := db.ExecContext(ctx, statement); err != nil {
+			db.Close()
+			t.Fatalf("prepare v7 schema: %v", err)
+		}
+	}
+	if err := db.Close(); err != nil {
+		t.Fatalf("close legacy database: %v", err)
+	}
+
+	store, err := Open(ctx, dbPath)
+	if err != nil {
+		t.Fatalf("open database and apply migration v8: %v", err)
+	}
+	defer store.Close()
+
+	rows, err := store.DB().QueryContext(ctx, "PRAGMA table_info(memory_vectors)")
+	if err != nil {
+		t.Fatalf("inspect migrated memory_vectors schema: %v", err)
+	}
+	defer rows.Close()
+	found := false
+	for rows.Next() {
+		var cid, notNull, primaryKey int
+		var name, columnType string
+		var defaultValue any
+		if err := rows.Scan(&cid, &name, &columnType, &notNull, &defaultValue, &primaryKey); err != nil {
+			t.Fatalf("scan migrated schema: %v", err)
+		}
+		if name == "memory_version" {
+			found = true
+			if columnType != "INTEGER" || notNull != 1 || fmt.Sprint(defaultValue) != "0" {
+				t.Fatalf("memory_version schema = type %s notnull %d default %v; want INTEGER NOT NULL DEFAULT 0", columnType, notNull, defaultValue)
+			}
+		}
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatalf("read migrated schema: %v", err)
+	}
+	if !found {
+		t.Fatal("migration v8 did not add memory_version")
 	}
 }

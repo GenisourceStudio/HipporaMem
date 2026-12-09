@@ -75,6 +75,14 @@ type VectorIndexCleaner interface {
 	PruneUnsearchable(ctx context.Context) (int64, error)
 }
 
+// VectorIndexVersionLookup is an optional capability for indexes that can
+// report whether a memory's vector was generated from its current canonical
+// version. Rebuild uses it to avoid re-embedding unchanged memories at every
+// process startup.
+type VectorIndexVersionLookup interface {
+	HasVersion(ctx context.Context, memoryID domain.ID, version int) (bool, error)
+}
+
 // VectorIndexLookup is an optional capability implemented by indexes that can
 // report whether a memory already has a persisted vector.
 type VectorIndexLookup interface {

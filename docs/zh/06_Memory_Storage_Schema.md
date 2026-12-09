@@ -316,6 +316,7 @@ evidence_role 示例：
 | memory_id | TEXT | 对应的 Memory ID |
 | embedding_model | TEXT | Embedder ID / 模型版本标识 |
 | vector_json | BLOB | 由对应 Embedder Codec 序列化的向量 |
+| memory_version | INTEGER | 生成该向量时的 Memory.current_version；0 表示版本未知，需要重建 |
 | updated_at | TEXT | 最近一次写入时间 |
 
 主键为 (memory_id, embedding_model)。不同 Embedding Model 的向量分别保存，不能混合比较。删除记忆时清理对应的全部模型向量。
@@ -411,7 +412,9 @@ SQLite 首版可以评估 FTS5，但中文分词效果需要单独测试。
 
 - 向量查询和写入使用相同的 Embedding Model ID。
 - 先从向量索引获取候选，再从规范 Memory 表加载记录并重新执行 Scope / 生命周期过滤。
-- 更新记忆内容时覆盖对应模型的向量。
+- 更新记忆内容时覆盖对应模型的向量，并记录对应的 current_version。
+- 启动重建只处理缺失向量或 memory_version 与规范 Memory.current_version 不一致的记录，避免多个本地 Agent 进程重复执行 Embedding。
+- 旧版本向量记录的 memory_version 默认是 0，会在升级后的首次重建中刷新。
 - 删除记忆时清理所有模型版本的向量。
 - 进程启动时可从 SQLite 中检查并补建缺失向量。
 - 不同 Embedding Model ID 的向量不混合比较。

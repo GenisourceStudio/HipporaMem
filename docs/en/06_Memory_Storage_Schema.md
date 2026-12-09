@@ -316,6 +316,7 @@ The current single-machine edition stores vectors in SQLite so independent HTTP 
 | memory_id | TEXT | Corresponding Memory ID |
 | embedding_model | TEXT | Embedder ID / model-version identifier |
 | vector_json | BLOB | Vector serialized by the matching Embedder Codec |
+| memory_version | INTEGER | Canonical Memory.current_version used to generate this vector; 0 means unknown and requires rebuild |
 | updated_at | TEXT | Most recent write time |
 
 The primary key is (memory_id, embedding_model). Vectors from different embedding models are stored separately and must not be compared together. Deleting a memory removes its vectors for all model versions.
@@ -411,7 +412,9 @@ Retrieval requirements:
 
 - Query and write vectors using the same Embedding Model ID.
 - Load candidate memories from the canonical Memory table and re-apply Scope / lifecycle filters after vector lookup.
-- Replace a model's vector when memory content changes.
+- Replace a model's vector when memory content changes, and record the corresponding current_version.
+- On startup, rebuild only missing vectors or rows whose memory_version differs from the canonical Memory.current_version, avoiding duplicate embedding work across local Agent processes.
+- Existing vector rows receive memory_version = 0 and are refreshed during the first rebuild after upgrade.
 - Remove vectors for all model versions when a memory is deleted.
 - Check for missing vectors and rebuild them at process startup.
 - Never compare vectors belonging to different Embedding Model IDs.

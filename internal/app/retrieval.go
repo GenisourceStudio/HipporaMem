@@ -445,7 +445,13 @@ func newRequestID() string { return UUID().String() }
 
 // SearchByEntity returns memories linked to a given entity (docs 07 §6.4).
 func (s *RetrievalService) SearchByEntity(ctx context.Context, entityID domain.ID, scope Scope, limit int) ([]domain.SearchResult, error) {
-	ids, err := s.store.Relations().ListEntityMemories(ctx, entityID, limit)
+	if limit <= 0 {
+		limit = 20
+	}
+
+	// Apply visibility before the caller's limit. Limiting linked IDs first can
+	// let newer memories from other projects/agents crowd out visible results.
+	ids, err := s.store.Relations().ListEntityMemories(ctx, entityID, int(^uint(0)>>1))
 	if err != nil {
 		return nil, err
 	}
@@ -464,6 +470,9 @@ func (s *RetrievalService) SearchByEntity(ctx context.Context, entityID domain.I
 			RelevanceScore: 1.0,
 			MatchedRoutes:  []string{"entity"},
 		})
+		if len(out) >= limit {
+			break
+		}
 	}
 	return out, nil
 }

@@ -105,6 +105,28 @@ func (ix *vectorIndex) Delete(ctx context.Context, memoryID domain.ID) error {
 	return nil
 }
 
+// PruneUnsearchable removes vector rows whose canonical memory is missing
+// or has a lifecycle state that can never be returned by retrieval. It spans
+// all embedding model IDs because deleted/rejected memories are unavailable to
+// every model namespace.
+func (ix *vectorIndex) PruneUnsearchable(ctx context.Context) (int64, error) {
+	res, err := ix.db.ExecContext(ctx, `
+		DELETE FROM memory_vectors
+		WHERE NOT EXISTS (
+			SELECT 1 FROM memories m
+			WHERE m.id = memory_vectors.memory_id
+			  AND m.status NOT IN (?, ?)
+		)`, string(domain.StatusDeleted), string(domain.StatusRejected))
+	if err != nil {
+		return 0, fmt.Errorf("prune unsearchable memory vectors: %w", err)
+	}
+	rows, err := res.RowsAffected()
+	if err != nil {
+		return 0, fmt.Errorf("count pruned memory vectors: %w", err)
+	}
+	return rows, nil
+}
+
 // Search performs an exact similarity scan over the vectors for this model.
 // The current personal-memory edition targets a local database, where this
 // avoids an external vector service and guarantees cross-process consistency.

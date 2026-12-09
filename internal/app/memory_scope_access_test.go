@@ -39,6 +39,9 @@ func TestScopedMemoryOperations(t *testing.T) {
 	if _, err := svc.GetScoped(ctx, project.ID, agentB); err != nil {
 		t.Errorf("agent B should read same-project memory: %v", err)
 	}
+	if _, err := svc.GetScoped(ctx, project.ID, Scope{AgentID: "agent-b", ProjectID: "project-2"}); err == nil {
+		t.Error("agent B unexpectedly read a memory from another project")
+	}
 	if _, err := svc.GetScoped(ctx, private.ID, agentB); err == nil {
 		t.Error("agent B unexpectedly read agent A's private memory")
 	} else {

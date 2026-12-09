@@ -20,7 +20,7 @@ func (r *relationRepo) Create(ctx context.Context, rel *domain.Relation) error {
 			id, from_object_id, from_object_type,
 			to_object_id, to_object_type, relation_type, confidence,
 			source_id, metadata_json, created_at
-		) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`,
+		) VALUES (?,?,?,?,?,?,?,?,?,?)`,
 		rel.ID.String(), rel.FromObjectID.String(), rel.FromObjectType,
 		rel.ToObjectID.String(), rel.ToObjectType, rel.RelationType, rel.Confidence,
 		rel.SourceID.String(), meta, nowISO(),

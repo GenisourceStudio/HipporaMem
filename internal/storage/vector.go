@@ -43,6 +43,20 @@ type VectorIndex interface {
 	Close() error
 }
 
+
+// VectorCodec serializes vectors produced by a specific Embedder so a
+// persistent VectorIndex can share them across local processes.
+type VectorCodec interface {
+	MarshalVector(Vector) ([]byte, error)
+	UnmarshalVector([]byte) (Vector, error)
+}
+
+// VectorIndexLookup is an optional capability implemented by indexes that can
+// report whether a memory already has a persisted vector.
+type VectorIndexLookup interface {
+	Has(ctx context.Context, memoryID domain.ID) (bool, error)
+}
+
 // VectorHit is a single nearest-neighbor result with its similarity score.
 type VectorHit struct {
 	MemoryID   domain.ID

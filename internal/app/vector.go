@@ -82,7 +82,7 @@ func (vi *VectorIndexer) Rebuild(ctx context.Context, store storage.Store) (int,
 				}
 				return indexed, fmt.Errorf("reload changed memory %s: %w", memory.ID, err)
 			}
-			if latest.Status == domain.StatusDeleted {
+			if latest.Status == domain.StatusDeleted || latest.Status == domain.StatusRejected {
 				if err := vi.DeindexMemory(ctx, memory.ID); err != nil {
 					return indexed, fmt.Errorf("remove vector for deleted memory %s: %w", memory.ID, err)
 				}

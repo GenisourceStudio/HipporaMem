@@ -65,4 +65,23 @@ func TestIndexDelete(t *testing.T) {
 			t.Errorf("deleted memory still in index")
 		}
 	}
+func TestVectorCodecRoundTrip(t *testing.T) {
+	embedder := NewEmbedder()
+	original, err := embedder.Embed(context.Background(), "Hippora shares personal memories across local agents.")
+	if err != nil {
+		t.Fatalf("embed: %v", err)
+	}
+	encoded, err := embedder.MarshalVector(original)
+	if err != nil {
+		t.Fatalf("marshal vector: %v", err)
+	}
+	decoded, err := embedder.UnmarshalVector(encoded)
+	if err != nil {
+		t.Fatalf("unmarshal vector: %v", err)
+	}
+	if score := original.Similarity(decoded); score < 0.999999 {
+		t.Fatalf("round-trip similarity = %f, want approximately 1", score)
+	}
+}
+
 }

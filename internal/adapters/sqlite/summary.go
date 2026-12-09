@@ -37,7 +37,7 @@ func (r *summaryRepo) Create(ctx context.Context, sum *domain.Summary) error {
 
 	if _, err := tx.ExecContext(ctx, `
 		INSERT INTO summaries (id, agent_id, project_id, content, dia_ids_json, created_at, updated_at)
-		VALUES (?,?,?,?,?,?,?,?)`,
+		VALUES (?,?,?,?,?,?,?)`,
 		sum.ID.String(), sum.AgentID, sum.ProjectID, sum.Content, dia, created, updated); err != nil {
 		return fmt.Errorf("insert summary: %w", err)
 	}

@@ -112,7 +112,7 @@ Retrieval rules:
 2. Project memories are visible only to requests in the same Project context.
 3. Agent-private memories are visible only when the requesting AgentID matches.
 4. AgentID used only as provenance must not become a default retrieval filter.
-5. Keyword, exact-ID, vector, entity, and multi-route retrieval must enforce the same visibility rules.
+5. Keyword, exact-ID, vector, and entity retrieval, as well as Agent-facing direct Get, Update, and Delete APIs by ID, must enforce the same visibility rules.
 6. Project or agent-private memories must not overwrite Personal / Global memories across scopes.
 
 **Security boundary:** AgentID is local request metadata and cannot resist spoofing. Scope checks prevent accidental or ordinary integration-level out-of-scope access; they are not strong isolation against a malicious process running as the same local user. Defending against malicious local processes would require trusted Agent credentials or separate process identity verification.

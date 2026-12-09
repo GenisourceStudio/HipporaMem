@@ -39,7 +39,7 @@ func TestMemoryCRUD(t *testing.T) {
 		Status:          domain.StatusActive,
 		CurrentVersion:  1,
 	}
-	if err := s.Memories().Create(ctx, m); err != nil {
+	if err := tx.Memories().Create(ctx, m); err != nil {
 		t.Fatalf("create memory: %v", err)
 	}
 
@@ -156,7 +156,7 @@ func TestTransaction(t *testing.T) {
 			return err
 		}
 		v := &domain.MemoryVersion{ID: domain.ID("ver-tx"), MemoryID: m.ID, VersionNo: 1, Content: "x", Status: domain.StatusActive}
-		if err := s.Versions().Create(ctx, v); err != nil {
+		if err := tx.Versions().Create(ctx, v); err != nil {
 			return err
 		}
 		return nil

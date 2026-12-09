@@ -71,6 +71,24 @@ func TestLoadNoConfigUsesDefaults(t *testing.T) {
 	}
 }
 
+
+func TestGatewayTokenEnvironmentWorksWithoutConfigFile(t *testing.T) {
+	t.Setenv("HIPPORA_CONFIG", "")
+	t.Setenv("HIPPORA_GATEWAY_TOKEN", "token-from-env")
+	t.Setenv("HOME", t.TempDir())
+
+	cfg, path, err := Load("")
+	if err != nil {
+		t.Fatalf("load defaults: %v", err)
+	}
+	if path != "" {
+		t.Fatalf("config path = %q, want empty", path)
+	}
+	if cfg.Gateway.Token != "token-from-env" {
+		t.Fatalf("gateway token = %q, want environment value", cfg.Gateway.Token)
+	}
+}
+
 func TestLoadYAML(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "config.yaml")

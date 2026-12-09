@@ -108,46 +108,94 @@ func (s *Server) write(resp rpcResponse) {
 
 func (s *Server) tools() []tool {
 	return []tool{
-		{Name: "hippora_ingest_event", Description: "Submit an agent event for memory formation.", InputSchema: map[string]any{"type": "object"}},
-		{Name: "hippora_create_memory", Description: "Explicitly create a memory.", InputSchema: map[string]any{"type": "object"}},
-		{Name: "hippora_search_memories", Description: "Search memories.", InputSchema: map[string]any{"type": "object"}},
 		{
-			Name:        "hippora_get_memory",
+			Name: "hippora_ingest_event",
+			Description: "Submit an agent event for memory formation. Reuse the same idempotency_key when retrying the same event.",
+			InputSchema: objectInputSchema(map[string]any{
+				"event_type": map[string]any{"type": "string", "description": "Event type, for example conversation.completed."},
+				"scope": scopeInputSchema(),
+				"source": sourceInputSchema(),
+				"content": contentInputSchema(),
+				"idempotency_key": map[string]any{"type": "string", "description": "Optional retry key, unique within this scope and event type."},
+			}, "event_type", "scope", "source", "content"),
+		},
+		{
+			Name: "hippora_create_memory",
+			Description: "Explicitly create a memory in the selected personal, project, or agent-private scope.",
+			InputSchema: objectInputSchema(map[string]any{
+				"scope": scopeInputSchema(),
+				"cognitive_type": map[string]any{"type": "string", "description": "Memory cognition type, such as semantic or episodic."},
+				"content_category": map[string]any{"type": "string", "description": "Category of the memory, such as project_fact or user_preference."},
+				"content": map[string]any{"type": "string", "description": "The memory content."},
+				"confidence": map[string]any{"type": "number", "minimum": 0, "maximum": 1},
+				"importance": map[string]any{"type": "number", "minimum": 0, "maximum": 1},
+			}, "scope", "cognitive_type", "content_category", "content"),
+		},
+		{
+			Name: "hippora_search_memories",
+			Description: "Search memories visible within the supplied agent/project context.",
+			InputSchema: objectInputSchema(map[string]any{
+				"query": map[string]any{"type": "string", "description": "Natural-language or keyword query."},
+				"scope": scopeInputSchema(),
+				"top_k": map[string]any{"type": "integer", "minimum": 1, "maximum": 100},
+			}, "query", "scope"),
+		},
+		{
+			Name: "hippora_get_memory",
 			Description: "Get a memory by id when it is visible in the supplied agent/project scope.",
-			InputSchema: map[string]any{
-				"type": "object",
-				"properties": map[string]any{
-					"memory_id": map[string]any{"type": "string"},
-					"scope":     scopeInputSchema(),
-				},
-				"required": []string{"memory_id", "scope"},
-			},
+			InputSchema: objectInputSchema(map[string]any{
+				"memory_id": map[string]any{"type": "string"},
+				"scope": scopeInputSchema(),
+			}, "memory_id", "scope"),
 		},
 		{
-			Name:        "hippora_delete_memory",
+			Name: "hippora_delete_memory",
 			Description: "Delete a memory (logical delete) when it is visible in the supplied agent/project scope.",
-			InputSchema: map[string]any{
-				"type": "object",
-				"properties": map[string]any{
-					"memory_id": map[string]any{"type": "string"},
-					"scope":     scopeInputSchema(),
-				},
-				"required": []string{"memory_id", "scope"},
-			},
+			InputSchema: objectInputSchema(map[string]any{
+				"memory_id": map[string]any{"type": "string"},
+				"scope": scopeInputSchema(),
+			}, "memory_id", "scope"),
 		},
-		{Name: "hippora_build_context", Description: "Build a context bundle from a task.", InputSchema: map[string]any{"type": "object"}},
+		{
+			Name: "hippora_build_context",
+			Description: "Build a token-budgeted context bundle for a task from memories visible in the supplied scope.",
+			InputSchema: objectInputSchema(map[string]any{
+				"task": map[string]any{"type": "string", "description": "Task or question that needs context."},
+				"scope": scopeInputSchema(),
+				"token_budget": map[string]any{"type": "integer", "minimum": 1},
+			}, "task", "scope"),
+		},
 	}
 }
 
-func scopeInputSchema() map[string]any {
+func objectInputSchema(properties map[string]any, required ...string) map[string]any {
 	return map[string]any{
 		"type": "object",
-		"properties": map[string]any{
-			"type":       map[string]any{"type": "string", "enum": []string{"personal", "project", "agent_private"}},
-			"agent_id":   map[string]any{"type": "string"},
-			"project_id": map[string]any{"type": "string"},
-		},
+		"properties": properties,
+		"required": required,
+		"additionalProperties": false,
 	}
+}
+
+func sourceInputSchema() map[string]any {
+	return objectInputSchema(map[string]any{
+		"source_type": map[string]any{"type": "string"},
+		"source_ref": map[string]any{"type": "string", "description": "Reference to the originating session or source."},
+	}, "source_type", "source_ref")
+}
+
+func contentInputSchema() map[string]any {
+	return objectInputSchema(map[string]any{
+		"text": map[string]any{"type": "string", "description": "Event text to process into memories."},
+	}, "text")
+}
+
+func scopeInputSchema() map[string]any {
+	return objectInputSchema(map[string]any{
+		"type": map[string]any{"type": "string", "enum": []string{"personal", "project", "agent_private"}},
+		"agent_id": map[string]any{"type": "string", "description": "Agent source/request context and agent-private boundary."},
+		"project_id": map[string]any{"type": "string", "description": "Project boundary; required when type is project."},
+	})
 }
 
 // toolCallParams is the JSON-RPC params for tools/call.
@@ -260,19 +308,21 @@ func (s *Server) dispatch(ctx context.Context, name string, args json.RawMessage
 
 	case "hippora_ingest_event":
 		var a struct {
-			EventType string           `json:"event_type"`
-			Scope     app.Scope        `json:"scope"`
-			Source    app.SourceInput  `json:"source"`
-			Content   app.ContentInput `json:"content"`
+			EventType      string           `json:"event_type"`
+			Scope          app.Scope        `json:"scope"`
+			Source         app.SourceInput  `json:"source"`
+			Content        app.ContentInput `json:"content"`
+			IdempotencyKey string           `json:"idempotency_key"`
 		}
 		if err := json.Unmarshal(args, &a); err != nil {
 			return nil, err
 		}
 		return s.ingest.Ingest(ctx, app.IngestInput{
-			EventType: a.EventType,
-			Scope:     a.Scope,
-			Source:    a.Source,
-			Content:   a.Content,
+			EventType:      a.EventType,
+			Scope:          a.Scope,
+			Source:         a.Source,
+			Content:        a.Content,
+			IdempotencyKey: a.IdempotencyKey,
 		})
 
 	default:

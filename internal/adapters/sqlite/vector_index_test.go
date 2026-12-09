@@ -2,11 +2,15 @@ package sqlite
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"hippora/internal/adapters/lexvec"
 	"hippora/internal/domain"
+	"hippora/internal/storage"
 )
 
 func TestVectorIndexIsSharedAcrossStoreInstances(t *testing.T) {
@@ -85,5 +89,66 @@ func TestVectorIndexIsSharedAcrossStoreInstances(t *testing.T) {
 	}
 	if len(hits) != 0 {
 		t.Fatalf("process A still sees deleted vector: %+v", hits)
+	}
+}
+
+
+// dimensionTestVector and dimensionTestCodec provide a small vector
+// implementation for exercising dimension validation in the SQLite adapter.
+type dimensionTestVector []float64
+
+func (v dimensionTestVector) Dimension() int { return len(v) }
+
+func (v dimensionTestVector) Similarity(other storage.Vector) float64 {
+	o, ok := other.(dimensionTestVector)
+	if !ok || len(v) != len(o) {
+		return 0
+	}
+	return 1
+}
+
+type dimensionTestCodec struct{}
+
+func (dimensionTestCodec) MarshalVector(vector storage.Vector) ([]byte, error) {
+	value, ok := vector.(dimensionTestVector)
+	if !ok {
+		return nil, fmt.Errorf("unexpected vector type %T", vector)
+	}
+	return json.Marshal(value)
+}
+
+func (dimensionTestCodec) UnmarshalVector(data []byte) (storage.Vector, error) {
+	var value dimensionTestVector
+	if err := json.Unmarshal(data, &value); err != nil {
+		return nil, err
+	}
+	return value, nil
+}
+
+func TestVectorIndexRejectsStoredDimensionMismatch(t *testing.T) {
+	ctx := context.Background()
+	store, err := Open(ctx, filepath.Join(t.TempDir(), "dimension.db"))
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	defer store.Close()
+
+	index := &vectorIndex{db: store.DB(), modelID: "dimension-test-v1", codec: dimensionTestCodec{}}
+	if err := index.Put(ctx, domain.ID("dimension-memory"), dimensionTestVector{1, 0, 0}); err != nil {
+		t.Fatalf("put stored vector: %v", err)
+	}
+
+	if _, err := index.Search(ctx, dimensionTestVector{1, 0}, 10, 0); err == nil {
+		t.Fatal("search should reject vectors with incompatible dimensions")
+	} else if !strings.Contains(err.Error(), "vector dimension mismatch") {
+		t.Fatalf("search error = %v, want dimension mismatch", err)
+	}
+
+	hits, err := index.Search(ctx, dimensionTestVector{1, 0, 0}, 10, 0)
+	if err != nil {
+		t.Fatalf("search with matching dimension: %v", err)
+	}
+	if len(hits) != 1 || hits[0].MemoryID != domain.ID("dimension-memory") {
+		t.Fatalf("matching-dimension hits = %+v, want dimension-memory", hits)
 	}
 }

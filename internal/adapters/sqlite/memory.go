@@ -19,13 +19,13 @@ func (r *memoryRepo) Create(ctx context.Context, m *domain.Memory) error {
 	}
 	_, err = r.db.ExecContext(ctx, `
 		INSERT INTO memories (
-			id, owner_id, tenant_id, agent_id, project_id,
+			id, scope_type, agent_id, project_id,
 			cognitive_type, content_category, content, normalized_content,
 			confidence, importance, status, valid_from, valid_until,
 			created_at, updated_at, last_accessed_at, access_count,
 			current_version, metadata_json
 		) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-		m.ID.String(), m.OwnerID, m.TenantID, m.AgentID, m.ProjectID,
+		m.ID.String(), string(memoryScopeType(m.ScopeType, m.ProjectID)), m.AgentID, m.ProjectID,
 		string(m.CognitiveType), string(m.ContentCategory), m.Content, m.NormalizedContent,
 		m.Confidence, m.Importance, string(m.Status), fmtTime(m.ValidFrom), fmtTime(m.ValidUntil),
 		nowISO(), nowISO(), fmtTime(m.LastAccessedAt), m.AccessCount,
@@ -62,13 +62,13 @@ func (r *memoryRepo) Update(ctx context.Context, m *domain.Memory) error {
 	}
 	res, err := r.db.ExecContext(ctx, `
 		UPDATE memories SET
-			owner_id=?, tenant_id=?, agent_id=?, project_id=?,
+			scope_type=?, agent_id=?, project_id=?,
 			cognitive_type=?, content_category=?, content=?, normalized_content=?,
 			confidence=?, importance=?, status=?, valid_from=?, valid_until=?,
 			updated_at=?, last_accessed_at=?, access_count=?,
 			current_version=?, metadata_json=?
 		WHERE id = ?`,
-		m.OwnerID, m.TenantID, m.AgentID, m.ProjectID,
+		string(memoryScopeType(m.ScopeType, m.ProjectID)), m.AgentID, m.ProjectID,
 		string(m.CognitiveType), string(m.ContentCategory), m.Content, m.NormalizedContent,
 		m.Confidence, m.Importance, string(m.Status), fmtTime(m.ValidFrom), fmtTime(m.ValidUntil),
 		nowISO(), fmtTime(m.LastAccessedAt), m.AccessCount,
@@ -225,14 +225,14 @@ func (r *memoryRepo) List(ctx context.Context, filter domain.SearchFilter, statu
 // scanMemory scans a single memory row.
 func scanMemory(row *sql.Row) (*domain.Memory, error) {
 	var m domain.Memory
-	var id, ownerID, tenantID, agentID, projectID string
+	var id, scopeType, agentID, projectID string
 	var ct, cc, status string
 	var validFrom, validUntil, lastAccessed sql.NullString
 	var createdAt, updatedAt string
 	var metaJSON []byte
 
 	err := row.Scan(
-		&id, &ownerID, &tenantID, &agentID, &projectID,
+		&id, &scopeType, &agentID, &projectID,
 		&ct, &cc, &m.Content, &m.NormalizedContent,
 		&m.Confidence, &m.Importance, &status, &validFrom, &validUntil,
 		&createdAt, &updatedAt, &lastAccessed, &m.AccessCount,
@@ -246,8 +246,7 @@ func scanMemory(row *sql.Row) (*domain.Memory, error) {
 	}
 
 	m.ID = domain.ID(id)
-	m.OwnerID = ownerID
-	m.TenantID = tenantID
+	m.ScopeType = domain.ScopeType(scopeType)
 	m.AgentID = agentID
 	m.ProjectID = projectID
 	m.CognitiveType = domain.CognitiveType(ct)

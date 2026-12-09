@@ -113,7 +113,8 @@ ISO 8601，建议使用 UTC。
 
 - type 支持 personal、project、agent_private。
 - 写入时省略 type：有 project_id 则按 project 处理，否则按 personal 处理。
-- project 范围必须提供 project_id；agent_private 必须提供 agent_id。
+- project 范围必须提供 project_id，且 personal / agent_private 不得携带 project_id。
+- agent_private 必须提供 agent_id；该 AgentID 表示可见性约束，而非记忆所有权。
 - 检索请求中的 agent_id 和 project_id 表示当前 Agent 与项目上下文，默认返回 Personal 全局记忆、当前 Project 记忆和当前 Agent 的 Agent-private 记忆。
 - AgentID 用于来源追踪和 Agent-private 可见性，不是认证凭据。
 - 所有检索路由必须执行相同的 Scope 可见性规则。

@@ -74,8 +74,8 @@ func TestVectorIndexerRebuildRefreshesExistingPersistentVectors(t *testing.T) {
 		AgentID:           "agent-a",
 		CognitiveType:     "semantic",
 		ContentCategory:   "user_preference",
-		Content:           "obsolete zebra preference phrase",
-		NormalizedContent: "obsolete zebra preference phrase",
+		Content:           "obsolete zebra quasar",
+		NormalizedContent: "obsolete zebra quasar",
 		Status:            domain.StatusActive,
 		CurrentVersion:    1,
 	}
@@ -98,8 +98,8 @@ func TestVectorIndexerRebuildRefreshesExistingPersistentVectors(t *testing.T) {
 		t.Fatalf("store old vector: %v", err)
 	}
 
-	memory.Content = "replacement xylophone preference phrase"
-	memory.NormalizedContent = "replacement xylophone preference phrase"
+	memory.Content = "replacement xylophone nebula"
+	memory.NormalizedContent = "replacement xylophone nebula"
 	if err := store.Memories().Update(ctx, memory); err != nil {
 		t.Fatalf("update canonical memory: %v", err)
 	}

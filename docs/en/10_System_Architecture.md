@@ -45,18 +45,11 @@ The Cognitive Core does not depend on:
 - A specific Agent Runtime.
 - A specific frontend framework.
 
-### 2.3 Shared Core, Different Deployment
+### 2.3 One Local Core, Multiple Agent Clients
 
-Desktop and SaaS share the core cognitive logic.
+Multiple local agents connect to the same Hippora service and share one personal memory space.
 
-But they may use different:
-
-- Storage adapters.
-- Identity authentication systems.
-- Permission systems.
-- Task execution mechanisms.
-- Deployment infrastructure.
-- Operations and management capabilities.
+Agent adapters handle protocol and input-format conversion. Memory visibility is determined by Scope, not automatically isolated by AgentID.
 
 ### 2.4 Online and Background Separation
 
@@ -173,25 +166,16 @@ Modules:
 
 Infrastructure should not define the domain semantics of the Cognitive Core in reverse.
 
-### 4.4 Deployment Layer
+### 4.4 Local Runtime Layer
 
-Provides the concrete runtime environment.
+Provides the runtime environment on the user's personal computer:
 
-Desktop:
-
-- Local API service.
-- SQLite.
-- Local background tasks.
-- Local or remote model adapters.
-
-SaaS:
-
-- Multi-tenant services.
-- Server-side database.
-- Background task system.
-- Identity authentication and authorization.
-- Operations monitoring.
-- Quota and billing.
+- Local HTTP API.
+- MCP stdio Server.
+- SQLite database.
+- Local Workers and background job table.
+- Configurable local or external model adapters.
+- Local logs, health checks, and backup/restore.
 
 ## 5. Dependency Relationships
 
@@ -328,15 +312,9 @@ In the early stage, a local database task table and Worker can be used.
 
 There is no need to introduce Redis, Kafka, or a standalone message middleware.
 
-### SaaS
+### Local Worker
 
-Choose based on throughput and task-isolation requirements:
-
-- Database task table.
-- Dedicated message queue.
-- Independent Worker service.
-
-The task interface should remain consistent, but implementations may differ.
+The current edition uses a SQLite job table and local Worker. Add other local task infrastructure only when real throughput and reliability requirements demonstrate the need.
 
 ## 10. Online and Background Processing Boundary
 
@@ -402,26 +380,16 @@ API and MCP should share the same Application Services.
 
 Do not maintain a separate set of memory business logic for API and MCP respectively.
 
-## 12. Security Architecture
+## 12. Local Security and Privacy Boundaries
 
-Security capabilities should cover all layers.
+The local edition's security boundary is the personal computer and its local service:
 
-Including:
-
-- Authentication
-- Authorization
-- Scope Isolation
-- Tenant Isolation
-- Data Encryption
-- Audit Logging
-- Secret Management
-- Deletion Enforcement
-- Rate Limiting
-- Input Validation
-
-Scope should not be determined solely by the client request.
-
-The server must compute the effective access scope based on the authenticated identity and permissions.
+- The HTTP API binds to the loopback interface by default and is not exposed as a public network service.
+- MCP uses stdio and is launched by a local agent.
+- Every retrieval path must enforce Scope filters.
+- Deleted memories must not reappear through keyword, vector, exact-ID, or entity retrieval.
+- Local API keys and model secrets must not be written to logs.
+- AgentID is provenance metadata, not an authentication credential. Agent-private is a logical visibility scope, not a security sandbox against malicious processes on the same computer.
 
 ## 13. Observability
 
@@ -539,16 +507,9 @@ Add:
 - Adaptive strategies.
 - Advanced cognitive evaluation.
 
-### Stage 5 — Cognitive Platform
+### Stage 5 — Personal Cognitive Experience
 
-Add:
-
-- SaaS multi-tenancy.
-- Team cognitive spaces.
-- Enterprise permissions.
-- Management console.
-- Quota and billing.
-- Commercial API.
+After the core memory capabilities are stable, evaluate local experience improvements for individual users, such as a better Inspector, agent connection management, data backup, and memory maintenance tools. This stage does not introduce accounts, organizations, tenants, or billing.
 
 ## 17. Architectural Risks
 
@@ -561,7 +522,7 @@ Add:
 | Database coupling | Storage Adapter |
 | Incorrect overwrite of memory | Versioning and conflict handling |
 | Reappearance after deletion | Deletion markers and task validation |
-| Scope privilege escalation | Multi-layer permission checks |
+| Scope visibility errors | Consistent enforcement across all retrieval routes |
 | Insufficient evaluation | Build a fixed evaluation set |
 
 ## 18. Overall Architecture Conclusion
@@ -572,8 +533,4 @@ Hippora should adopt:
 
 At its core is a Cognitive Core decoupled from databases, model providers, and the Agent Runtime.
 
-Desktop is the first deployment form, and SaaS is an independently commercialized form.
-
-The two share the core domain model and cognitive logic, but are not required to share all infrastructure.
-
-The goal of the first-version architecture is not to pursue complexity, but to ensure that Hippora can establish a reliable Memory Foundation at low cost and retain clear boundaries for the subsequent evolution of Cognitive Engine capabilities.
+The single-machine open-source edition is the only product form in scope: one local user, one personal memory space, and multiple agent clients. The first architecture should establish a reliable Memory Foundation at low cost while preserving clear boundaries for future personal cognitive capabilities.

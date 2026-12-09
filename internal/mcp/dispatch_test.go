@@ -56,6 +56,46 @@ func callTool(t *testing.T, srv *Server, out *strings.Builder, name string, args
 	return c0["text"].(string)
 }
 
+func TestMCPToolsExposeCompleteInputSchemas(t *testing.T) {
+	store := openTestStore(t)
+	srv := New(
+		app.NewIngestService(store, &fakeModel{}, app.UUID, nil, nil),
+		app.NewRetrievalService(store, nil, nil),
+		app.NewMemoryService(store, app.UUID, nil),
+		strings.NewReader(""),
+		&strings.Builder{},
+	)
+
+	want := map[string][]string{
+		"hippora_ingest_event": {"event_type", "scope", "source", "content", "idempotency_key"},
+		"hippora_create_memory": {"scope", "cognitive_type", "content_category", "content", "confidence", "importance"},
+		"hippora_search_memories": {"query", "scope", "top_k"},
+		"hippora_build_context": {"task", "scope", "token_budget"},
+	}
+	for _, item := range srv.tools() {
+		required, ok := want[item.Name]
+		if !ok {
+			continue
+		}
+		properties, ok := item.InputSchema["properties"].(map[string]any)
+		if !ok {
+			t.Fatalf("%s has no properties schema", item.Name)
+		}
+		for _, name := range required {
+			if _, exists := properties[name]; !exists {
+				t.Errorf("%s schema is missing property %q", item.Name, name)
+			}
+		}
+		if got, ok := item.InputSchema["required"].([]string); !ok || len(got) == 0 {
+			t.Errorf("%s schema has no required fields", item.Name)
+		}
+		delete(want, item.Name)
+	}
+	for name := range want {
+		t.Errorf("tool %s was not registered", name)
+	}
+}
+
 func TestMCPSearchMemories(t *testing.T) {
 	store := openTestStore(t)
 	ctx := context.Background()
@@ -120,6 +160,49 @@ func TestMCPBuildContext(t *testing.T) {
 	}
 	if bundle.Meta.TokenBudget != 100 {
 		t.Errorf("token budget = %d, want 100", bundle.Meta.TokenBudget)
+	}
+}
+
+func TestMCPIngestIdempotencyKey(t *testing.T) {
+	store := openTestStore(t)
+	ctx := context.Background()
+	ingest := app.NewIngestService(store, &fakeModel{}, app.UUID, nil, nil)
+	srv := New(
+		ingest,
+		app.NewRetrievalService(store, nil, nil),
+		app.NewMemoryService(store, app.UUID, nil),
+		strings.NewReader(""),
+		&strings.Builder{},
+	)
+	args := map[string]any{
+		"event_type": "conversation.completed",
+		"scope": map[string]string{"agent_id": "agent-a", "project_id": "project-a"},
+		"source": map[string]string{"source_type": "conversation", "source_ref": "session/idem"},
+		"content": map[string]string{"text": "MCP clients can retry this event safely."},
+		"idempotency_key": "mcp-retry-key",
+	}
+	first, err := srv.dispatch(ctx, "hippora_ingest_event", mustJSON(args))
+	if err != nil {
+		t.Fatalf("first ingest: %v", err)
+	}
+	second, err := srv.dispatch(ctx, "hippora_ingest_event", mustJSON(args))
+	if err != nil {
+		t.Fatalf("retry ingest: %v", err)
+	}
+	firstResult := first.(*app.IngestResult)
+	secondResult := second.(*app.IngestResult)
+	if firstResult.EventID != secondResult.EventID {
+		t.Fatalf("retry event id = %q, want %q", secondResult.EventID, firstResult.EventID)
+	}
+	var events, jobs int
+	if err := store.DB().QueryRowContext(ctx, "SELECT COUNT(*) FROM events WHERE idempotency_key = ?", "mcp-retry-key").Scan(&events); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.DB().QueryRowContext(ctx, "SELECT COUNT(*) FROM jobs WHERE job_type = ?", app.JobTypeFormation).Scan(&jobs); err != nil {
+		t.Fatal(err)
+	}
+	if events != 1 || jobs != 1 {
+		t.Fatalf("retry created events=%d jobs=%d; want 1 each", events, jobs)
 	}
 }
 

@@ -65,7 +65,7 @@ Edit ~/.hippora/config.yaml for your environment:
 - storage.db_path: defaults to ./hippora.db, resolved relative to the configuration file. HTTP and MCP processes using this configuration file open the same database.
 - embedding.provider: defaults to lexvec. Set it to ollama to use local Ollama, and configure base_url and model.
 
-Without a custom configuration file, Hippora stores its database at ~/.hippora/hippora.db. The data directory is created automatically. Relative database paths in a custom config are resolved against the config file's directory, not the process working directory.
+Without a custom configuration file, Hippora stores its database at ~/.hippora/hippora.db. The data directory is created automatically. Relative database paths in a custom config are resolved against the config file's directory, not the process working directory. The default gateway URL is http://127.0.0.1:3425, but no gateway token is assumed; provide one in YAML or through HIPPORA_GATEWAY_TOKEN.
 
 ## Build
 

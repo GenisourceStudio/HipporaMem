@@ -15,6 +15,7 @@ import (
 	"hippora/internal/app"
 	"hippora/internal/config"
 	"hippora/internal/mcp"
+	"hippora/internal/storage"
 )
 
 func main() {
@@ -54,16 +55,32 @@ func main() {
 		logger.Error("configure embedding provider", "err", err)
 		os.Exit(1)
 	}
-	vectorIndex, err := sqlite.NewVectorIndex(store.DB(), embedder)
-	if err != nil {
-		logger.Error("configure persistent vector index", "err", err)
-		os.Exit(1)
+	if initializer, ok := embedder.(interface{ Initialize(context.Context) error }); ok {
+		if err := initializer.Initialize(ctx); err != nil {
+			logger.Warn("embedding identity unavailable; vector retrieval disabled and keyword retrieval remains available", "err", err)
+			embedder = nil
+		}
 	}
-	indexer := app.NewVectorIndexer(embedder, vectorIndex)
-	if count, err := indexer.Rebuild(ctx, store); err != nil {
-		logger.Warn("vector index rebuild failed; keyword retrieval remains available", "err", err)
-	} else {
-		logger.Info("vector index ready", "provider", cfg.Embedding.Provider, "indexed_memories", count)
+
+	var vectorIndex storage.VectorIndex
+	var indexer *app.VectorIndexer
+	if embedder != nil {
+		vectorIndex, err = sqlite.NewVectorIndex(store.DB(), embedder)
+		if err != nil {
+			logger.Error("configure persistent vector index", "err", err)
+			os.Exit(1)
+		}
+		indexer = app.NewVectorIndexer(embedder, vectorIndex)
+		if count, err := indexer.Rebuild(ctx, store); err != nil {
+			logger.Warn("vector index rebuild failed; disabling vector retrieval and keeping keyword retrieval", "err", err)
+			// A failed rebuild may leave only part of a model namespace refreshed.
+			// Do not serve from an incomplete index in this process.
+			embedder = nil
+			vectorIndex = nil
+			indexer = nil
+		} else {
+			logger.Info("vector index ready", "provider", cfg.Embedding.Provider, "model_id", embedder.ID(), "indexed_memories", count)
+		}
 	}
 
 	ingest := app.NewIngestService(store, model, app.UUID, logger, indexer)

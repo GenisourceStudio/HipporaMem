@@ -81,6 +81,10 @@ func main() {
 	switch *embedderKind {
 	case "ollama":
 		oe := ollama.NewEmbedder(ollama.Options{BaseURL: *embedURL, Model: *embedModel})
+		if err := oe.Initialize(ctx); err != nil {
+			fmt.Fprintln(os.Stderr, "initialize Ollama model identity:", err)
+			os.Exit(1)
+		}
 		embedder = oe
 		newIndex = func() storage.VectorIndex { return ollama.NewIndex() }
 		logger0 := slog.New(slog.NewTextHandler(os.Stderr, nil))

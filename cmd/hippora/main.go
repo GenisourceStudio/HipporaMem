@@ -83,7 +83,12 @@ func main() {
 		}
 		indexer = app.NewVectorIndexer(embedder, vectorIndex)
 		if count, err := indexer.Rebuild(ctx, store); err != nil {
-			logger.Warn("vector index rebuild failed; keyword retrieval remains available", "err", err)
+			logger.Warn("vector index rebuild failed; disabling vector retrieval and keeping keyword retrieval", "err", err)
+			// A failed rebuild may leave only part of a model namespace refreshed.
+			// Do not serve from an incomplete index in this process.
+			embedder = nil
+			vectorIndex = nil
+			indexer = nil
 		} else {
 			logger.Info("vector index ready", "provider", cfg.Embedding.Provider, "model_id", embedder.ID(), "indexed_memories", count)
 		}

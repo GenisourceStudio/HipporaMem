@@ -252,17 +252,15 @@ ISO 8601，建议使用 UTC。
 
 ### 7.4 获取记忆
 
-`GET /api/v1/memories/{memory_id}`
+`GET /api/v1/memories/{memory_id}?agent_id=...&project_id=...`
 
-获取单条记忆。
-
-必须执行访问权限校验。
-
-### 7.5 更新记忆
+获取单条记忆。Agent-facing API 必须提供当前请求上下文：通过 query 参数传入 agent_id 与 project_id（没有项目时省略）。Personal 记忆始终可见；Project 与 Agent-private 记忆按 Scope 规则校验。不可见时统一返回 404。
 
 `PATCH /api/v1/memories/{memory_id}`
 
-更新记忆内容或元数据。
+更新记忆内容或元数据。请求 JSON 必须包含 `scope`，结构与第 5 节一致；服务端先校验目标记忆在该上下文中可见，再执行更新。
+
+### 7.5 更新记忆
 
 重要事实更新应进入版本管理。
 
@@ -270,7 +268,9 @@ ISO 8601，建议使用 UTC。
 
 ### 7.6 删除记忆
 
-`DELETE /api/v1/memories/{memory_id}`
+`DELETE /api/v1/memories/{memory_id}?agent_id=...&project_id=...`
+
+删除前按请求上下文校验可见范围；不可见时统一返回 404。
 
 要求：
 

@@ -142,7 +142,7 @@ Memory 是首个核心能力，但不是长期产品的全部。
 
 ### 背景
 
-Hippora 需要支持 Desktop 和 SaaS 两种形态，并允许更换数据库和模型提供商。
+Hippora 是运行在个人电脑上的本地记忆基础设施，需要支持多个 Agent 接入，并允许更换模型与检索提供商。
 
 ### 决策
 
@@ -166,17 +166,17 @@ Cognitive Core 不直接依赖：
 
 ---
 
-## 6. ADR-005：Desktop 首版使用 SQLite
+## 6. ADR-005：单机版使用 SQLite
 
 **状态：** Accepted
 
 ### 背景
 
-Desktop 是首个产品形态，需要本地部署、低维护成本和简单数据管理。
+单机版面向个人用户，需要本地部署、低维护成本和简单数据管理。
 
 ### 决策
 
-Desktop 首版采用 SQLite。
+单机开源版采用 SQLite，作为唯一内置支持的数据库。
 
 ### 理由
 
@@ -196,73 +196,54 @@ SQLite 只是存储适配器，不是 Cognitive Core 的依赖。
 - 向量检索。
 - 并发写入。
 - 大数据量性能。
-- 备份和迁移。
+- 本地备份与恢复。
 
 ---
 
-## 7. ADR-006：SaaS 使用独立服务端数据库
-
-**状态：** Accepted（架构原则）；数据库选型 Proposed
-
-### 背景
-
-SaaS 需要支持多租户、并发访问和服务端运营。
-
-### 决策
-
-SaaS 不直接复用 Desktop 的数据库部署方式，而采用独立服务端数据库架构。
-
-PostgreSQL 是当前候选方案。
-
-### 影响
-
-- SaaS 使用独立 Storage Adapter。
-- 数据库选型需要进行多租户和性能验证。
-- Desktop 与 SaaS 共享领域模型和核心认知逻辑。
-
-### 未冻结事项
-
-- 是否采用 PostgreSQL。
-- 是否使用 pgvector。
-- 是否采用共享 Schema。
-- 是否使用 Row-Level Security。
-
----
-
-## 8. ADR-007：Desktop 与 SaaS 共享领域模型和 Cognitive Core
+## 7. ADR-006：单机版使用 SQLite 作为唯一内置数据库
 
 **状态：** Accepted
 
 ### 背景
 
-两种产品形态的认知能力应保持一致。
+Hippora 单机开源版运行在一个个人用户的电脑上，多个 Agent 连接同一个本地服务。
 
 ### 决策
 
-共享：
-
-- Domain Model。
-- Cognitive Core。
-- Formation Logic。
-- Retrieval Logic。
-- Lifecycle Logic。
-- Context Assembly。
-- Evaluation Logic。
-
-独立：
-
-- Storage Adapter。
-- Identity。
-- Tenant Management。
-- Billing。
-- Deployment。
-- Admin Console。
+单机版使用 SQLite 保存一份本地个人记忆空间。SQLite 是当前产品唯一内置支持的数据库。
 
 ### 影响
 
-必须建立清晰的领域层和部署层边界。
+- Cognitive Core 通过 Storage Port 与 SQLite Adapter 解耦。
+- 不为当前产品范围之外的云端部署预建其他数据库 Adapter。
+- 本地备份、恢复和 Schema 初始化属于基础能力。
+- 不提供旧原型数据库的数据迁移。
 
 ---
+
+## 8. ADR-007：单用户记忆空间支持多 Agent 共享
+
+**状态：** Accepted
+
+### 背景
+
+用户会在同一台电脑上使用多个 AI Agent，需要让个人记忆能够跨 Agent 复用，同时保持项目和 Agent 专属信息的边界。
+
+### 决策
+
+一个本地用户对应一份个人记忆空间，多个 Agent 连接同一个 Hippora 实例。记忆可见范围由 ScopeType 区分：
+
+- Personal / Global：对同一实例中的所有 Agent 共享。
+- Project：对处于同一 Project 上下文的 Agent 可见。
+- Agent-private：仅对指定 Agent 可见。
+
+AgentID 用于来源追踪和标识请求主体，不作为默认隔离条件。
+
+### 影响
+
+- Core、Repository 和 Retrieval Adapter 必须统一执行 Scope 可见性规则。
+- 个人全局记忆跨 Agent 共享。
+- 不引入 Owner、Tenant、Workspace 或组织权限层级。
 
 ## 9. ADR-008：存储层采用可适配架构
 
@@ -270,7 +251,7 @@ PostgreSQL 是当前候选方案。
 
 ### 背景
 
-产品需要适配 Desktop 与 SaaS 不同数据库。
+单机版使用 SQLite，但领域核心不应直接依赖具体 SQL 实现。
 
 ### 决策
 
@@ -399,7 +380,7 @@ Background Path：
 ### 影响
 
 - Desktop 使用本地 Worker。
-- SaaS 使用服务端任务系统。
+- 单机版使用 SQLite 任务表和本地 Worker。
 - 任务需要幂等、重试和恢复。
 - 检索必须能处理索引尚未更新的情况。
 
@@ -645,9 +626,9 @@ SQLite FTS5 是 Desktop 首版候选全文索引。需验证中文检索效果�
 | ADR-002 | Hippora 命名 | Proposed |
 | ADR-003 | 模块化单体 | Accepted |
 | ADR-004 | Cognitive Core 解耦 | Accepted |
-| ADR-005 | Desktop 使用 SQLite | Accepted |
-| ADR-006 | SaaS 独立服务端数据库 | 原则 Accepted，具体选型 Proposed |
-| ADR-007 | Desktop / SaaS 共享核心 | Accepted |
+| ADR-005 | 单机版使用 SQLite | Accepted |
+| ADR-006 | SQLite 是单机版唯一内置数据库 | Accepted |
+| ADR-007 | 单用户记忆空间支持多 Agent 共享 | Accepted |
 | ADR-008 | Storage Abstraction | Accepted |
 | ADR-009 | 双轴记忆分类 | Accepted |
 | ADR-010 | Rules-first + LLM Pipeline | Accepted |
@@ -669,7 +650,7 @@ SQLite FTS5 是 Desktop 首版候选全文索引。需验证中文检索效果�
 - 数据库选型发生变化。
 - 核心领域模型发生变化。
 - 引入新的基础设施。
-- 更改 Desktop / SaaS 共享边界。
+- 更改 Personal / Project / Agent-private Scope 语义。
 - 更改记忆分类体系。
 - 更改安全和权限模型。
 - 更改 Agent 接入方式。

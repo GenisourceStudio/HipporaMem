@@ -251,5 +251,36 @@ func (s *Store) migrate(ctx context.Context) error {
 			return fmt.Errorf("commit migration v%d: %w", m.version, err)
 		}
 	}
+	return s.validateLocalSchema(ctx)
+}
+
+func (s *Store) validateLocalSchema(ctx context.Context) error {
+	for _, table := range []string{"memories", "events"} {
+		rows, err := s.db.QueryContext(ctx, "PRAGMA table_info("+table+")")
+		if err != nil {
+			return fmt.Errorf("inspect %s schema: %w", table, err)
+		}
+		hasScopeType := false
+		for rows.Next() {
+			var cid, notNull, primaryKey int
+			var name, columnType string
+			var defaultValue any
+			if err := rows.Scan(&cid, &name, &columnType, &notNull, &defaultValue, &primaryKey); err != nil {
+				rows.Close()
+				return fmt.Errorf("read %s schema: %w", table, err)
+			}
+			if name == "scope_type" {
+				hasScopeType = true
+			}
+		}
+		if err := rows.Err(); err != nil {
+			rows.Close()
+			return fmt.Errorf("read %s schema rows: %w", table, err)
+		}
+		rows.Close()
+		if !hasScopeType {
+			return fmt.Errorf("incompatible SQLite database schema: %s.scope_type is missing; this release requires a fresh database and does not migrate older prototype data", table)
+		}
+	}
 	return nil
 }

@@ -190,4 +190,22 @@ func TestTransaction(t *testing.T) {
 	if _, err := s.Memories().Get(ctx, domain.ID("mem-rollback")); err == nil {
 		t.Fatal("memory written in rolled-back transaction is visible")
 	}
+
+	// Event and job writes must share the same transaction so a failed enqueue
+	// cannot leave an event that has no corresponding work item.
+	now := time.Now().UTC()
+	err = s.Transactions().InTx(ctx, func(tx storage.Tx) error {
+		e := &domain.Event{ID: domain.ID("evt-rollback"), AgentID: "agent", IdempotencyKey: "idem-rollback", OccurredAt: now, ReceivedAt: now, ProcessingStatus: "pending"}
+		if err := tx.Events().Create(ctx, e); err != nil { return err }
+		j := &domain.Job{ID: domain.ID("job-rollback"), JobType: "formation", Status: domain.JobPending, Payload: map[string]any{"event_id": e.ID.String()}, AvailableAt: now}
+		if err := tx.Jobs().Create(ctx, j); err != nil { return err }
+		return rollbackErr
+	})
+	if !errors.Is(err, rollbackErr) { t.Fatalf("expected event/job rollback error, got %v", err) }
+	if _, err := s.Events().Get(ctx, domain.ID("evt-rollback")); err == nil {
+		t.Fatal("event written in rolled-back transaction is visible")
+	}
+	if _, err := s.Jobs().Get(ctx, domain.ID("job-rollback")); err == nil {
+		t.Fatal("job written in rolled-back transaction is visible")
+	}
 }

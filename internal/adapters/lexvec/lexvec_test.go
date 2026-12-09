@@ -65,6 +65,8 @@ func TestIndexDelete(t *testing.T) {
 			t.Errorf("deleted memory still in index")
 		}
 	}
+}
+
 func TestVectorCodecRoundTrip(t *testing.T) {
 	embedder := NewEmbedder()
 	original, err := embedder.Embed(context.Background(), "Hippora shares personal memories across local agents.")

@@ -6,7 +6,7 @@ import (
 )
 
 // schemaVersion is the current migration version.
-const schemaVersion = 6
+const schemaVersion = 7
 
 // migrations is the ordered list of schema migrations. Each entry upgrades the
 // schema by one version. Migrations must be append-only and repeatable
@@ -226,6 +226,34 @@ var migrations = []struct {
 				PRIMARY KEY (memory_id, embedding_model)
 			)`,
 			`CREATE INDEX IF NOT EXISTS idx_memory_vectors_model ON memory_vectors (embedding_model, memory_id)`,
+		},
+	},
+
+	{
+		version: 7,
+		stmts: []string{
+			// Scope the idempotency registry to the current single-user model.
+			// Tenant, owner, and workspace dimensions are intentionally absent.
+			`CREATE TABLE IF NOT EXISTS event_idempotency_keys (
+				scope_type      TEXT NOT NULL,
+				agent_id        TEXT NOT NULL,
+				project_id      TEXT NOT NULL,
+				event_type      TEXT NOT NULL,
+				idempotency_key TEXT NOT NULL,
+				event_id        TEXT NOT NULL,
+				PRIMARY KEY (scope_type, agent_id, project_id, event_type, idempotency_key)
+			)`,
+			// Retain all events; for historical duplicate keys, keep the
+			// earliest received event as the canonical retry target.
+			`INSERT OR IGNORE INTO event_idempotency_keys (
+				scope_type, agent_id, project_id, event_type, idempotency_key, event_id
+			)
+			SELECT scope_type, agent_id, project_id, event_type, idempotency_key, id
+			FROM events
+			WHERE idempotency_key <> ''
+			ORDER BY received_at ASC, id ASC`,
+			`CREATE INDEX IF NOT EXISTS idx_event_idempotency_event
+				ON event_idempotency_keys (event_id)`,
 		},
 	},
 }

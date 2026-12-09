@@ -58,7 +58,7 @@ type EventRepository interface {
 	Get(ctx context.Context, id domain.ID) (*domain.Event, error)
 	// GetByIdempotencyKey returns the event already recorded for a key, or
 	// ErrNotFound when no such event exists.
-	GetByIdempotencyKey(ctx context.Context, key string) (*domain.Event, error)
+	GetByIdempotencyKey(ctx context.Context, key string, scope domain.EventScope) (*domain.Event, error)
 	// UpdateStatus transitions an event's processing status.
 	UpdateStatus(ctx context.Context, id domain.ID, status domain.ProcessingStatus) error
 }

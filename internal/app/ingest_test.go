@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"path/filepath"
+	"sync"
 	"testing"
 	"time"
 
@@ -227,8 +228,9 @@ func TestIngestFiltersLowValue(t *testing.T) {
 
 	svc := NewIngestService(store, model, UUID, nil, nil)
 	res, err := svc.Ingest(ctx, IngestInput{
-		EventType: "conversation.completed",
-		Content:   ContentInput{Text: "ok"},
+		EventType:      "conversation.completed",
+		Content:        ContentInput{Text: "ok"},
+		IdempotencyKey: "filtered-key",
 	})
 	if err != nil {
 		t.Fatalf("ingest: %v", err)
@@ -236,6 +238,13 @@ func TestIngestFiltersLowValue(t *testing.T) {
 	if res.ProcessingStatus != "filtered" {
 		t.Fatalf("processing status = %q, want filtered", res.ProcessingStatus)
 	}
+	retry, err := svc.Ingest(ctx, IngestInput{
+		EventType: "conversation.completed",
+		Content: ContentInput{Text: "ok"},
+		IdempotencyKey: "filtered-key",
+	})
+	if err != nil { t.Fatalf("retry filtered ingest: %v", err) }
+	if retry.EventID != res.EventID { t.Fatalf("filtered retry event ID = %s, want %s", retry.EventID, res.EventID) }
 }
 
 func TestIngestIdempotent(t *testing.T) {
@@ -264,6 +273,69 @@ func TestIngestIdempotent(t *testing.T) {
 	if first.EventID != second.EventID {
 		t.Errorf("idempotency violated: first=%s second=%s", first.EventID, second.EventID)
 	}
+}
+
+func TestIngestIdempotencyIsScopedAndPayloadBound(t *testing.T) {
+	store := openTestStore(t)
+	ctx := context.Background()
+	svc := NewIngestService(store, &fakeModel{result: &domain.ExtractionResult{}}, UUID, nil, nil)
+	base := IngestInput{
+		EventType: "conversation.completed",
+		Scope: Scope{AgentID: "agent-a", ProjectID: "project-a"},
+		Content: ContentInput{Text: "A durable fact worth remembering."},
+		IdempotencyKey: "shared-key",
+	}
+	first, err := svc.Ingest(ctx, base)
+	if err != nil { t.Fatalf("first ingest: %v", err) }
+	otherScope := base
+	otherScope.Scope.ProjectID = "project-b"
+	second, err := svc.Ingest(ctx, otherScope)
+	if err != nil { t.Fatalf("ingest in another scope: %v", err) }
+	if first.EventID == second.EventID { t.Fatal("same key in different projects must create distinct events") }
+	reused := base
+	reused.Content.Text = "A different payload."
+	if _, err := svc.Ingest(ctx, reused); err == nil { t.Fatal("expected different-payload reuse to fail") }
+}
+
+func TestIngestConcurrentDuplicateCreatesOneEventAndJob(t *testing.T) {
+	store := openTestStore(t)
+	ctx := context.Background()
+	svc := NewIngestService(store, &fakeModel{result: &domain.ExtractionResult{}}, UUID, nil, nil)
+	in := IngestInput{
+		EventType: "conversation.completed",
+		Scope: Scope{AgentID: "agent-concurrent", ProjectID: "project-concurrent"},
+		Source: SourceInput{SourceType: "conversation", SourceRef: "session/concurrent"},
+		Content: ContentInput{Text: "Concurrent requests must create one event and one job."},
+		IdempotencyKey: "concurrent-key",
+	}
+	const callers = 12
+	results := make(chan *IngestResult, callers)
+	errs := make(chan error, callers)
+	var wg sync.WaitGroup
+	for i := 0; i < callers; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			result, err := svc.Ingest(ctx, in)
+			if err != nil { errs <- err; return }
+			results <- result
+		}()
+	}
+	wg.Wait()
+	close(results)
+	close(errs)
+	for err := range errs { t.Errorf("concurrent ingest: %v", err) }
+	var eventID string
+	for result := range results {
+		if eventID == "" { eventID = result.EventID }
+		if result.EventID != eventID { t.Errorf("different event IDs: %s vs %s", eventID, result.EventID) }
+	}
+	if eventID == "" { t.Fatal("no successful ingest result") }
+	var events, jobs int
+	if err := store.DB().QueryRowContext(ctx, "SELECT COUNT(*) FROM events WHERE idempotency_key = ?", in.IdempotencyKey).Scan(&events); err != nil { t.Fatal(err) }
+	if err := store.DB().QueryRowContext(ctx, "SELECT COUNT(*) FROM jobs WHERE job_type = ?", JobTypeFormation).Scan(&jobs); err != nil { t.Fatal(err) }
+	if events != 1 { t.Errorf("event count = %d, want 1", events) }
+	if jobs != 1 { t.Errorf("formation job count = %d, want 1", jobs) }
 }
 
 func TestValidateCandidate(t *testing.T) {

@@ -57,7 +57,7 @@ func main() {
 	model := app.NewModel(modelClient)
 	logger.Info("model adapter ready", "gateway", cfg.Gateway.BaseURL, "model", cfg.Gateway.Model)
 
-	// Vector retrieval baseline (local lexical embedder + in-memory index).
+	// Configured Embedder + persistent SQLite vector index shared with MCP processes.
 	embedder, err := embedding.New(cfg.Embedding, cfg.LLM.Timeout)
 	if err != nil {
 		logger.Error("configure embedding provider", "err", err)

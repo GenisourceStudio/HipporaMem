@@ -13,6 +13,9 @@
 .archify/
 .pnpm-store/
 
+# Website project (not under version control yet)
+/website/
+
 # Editor / OS
 .DS_Store
 *.swp

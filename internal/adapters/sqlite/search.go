@@ -305,8 +305,36 @@ func quoteFTS(s string) string {
 
 
 func buildVisibilityFilter(filter domain.SearchFilter) (string, []any) {
-	parts := []string{"m.scope_type = ?"}
-	args := []any{string(domain.ScopePersonal)}
+	parts := make([]string, 0, 3)
+	args := make([]any, 0, 5)
+
+	if len(filter.ScopeTypes) > 0 {
+		for _, scopeType := range filter.ScopeTypes {
+			switch scopeType {
+			case domain.ScopePersonal:
+				parts = append(parts, "m.scope_type = ?")
+				args = append(args, string(domain.ScopePersonal))
+			case domain.ScopeProject:
+				if filter.ProjectID != "" {
+					parts = append(parts, "(m.scope_type = ? AND m.project_id = ?)")
+					args = append(args, string(domain.ScopeProject), filter.ProjectID)
+				}
+			case domain.ScopeAgentPrivate:
+				if filter.AgentID != "" {
+					parts = append(parts, "(m.scope_type = ? AND m.agent_id = ?)")
+					args = append(args, string(domain.ScopeAgentPrivate), filter.AgentID)
+				}
+			}
+		}
+		if len(parts) == 0 {
+			return "(1 = 0)", nil
+		}
+		return "(" + strings.Join(parts, " OR ") + ")", args
+	}
+
+	// Normal retrieval visibility: global, current project, and caller's private scope.
+	parts = append(parts, "m.scope_type = ?")
+	args = append(args, string(domain.ScopePersonal))
 	if filter.ProjectID != "" {
 		parts = append(parts, "(m.scope_type = ? AND m.project_id = ?)")
 		args = append(args, string(domain.ScopeProject), filter.ProjectID)
@@ -323,6 +351,18 @@ func visibleToContext(m *domain.Memory, filter domain.SearchFilter) bool {
 		return false
 	}
 	scopeType := memoryScopeType(m.ScopeType, m.ProjectID)
+	if len(filter.ScopeTypes) > 0 {
+		allowed := false
+		for _, candidate := range filter.ScopeTypes {
+			if candidate == scopeType {
+				allowed = true
+				break
+			}
+		}
+		if !allowed {
+			return false
+		}
+	}
 	switch scopeType {
 	case domain.ScopePersonal:
 		return true

@@ -61,7 +61,6 @@ func TestRelationRepo(t *testing.T) {
 
 	rel := &domain.Relation{
 		ID:             domain.ID("r1"),
-		OwnerID:        "o1",
 		FromObjectID:   domain.ID("m1"),
 		FromObjectType: "memory",
 		ToObjectID:     domain.ID("e1"),

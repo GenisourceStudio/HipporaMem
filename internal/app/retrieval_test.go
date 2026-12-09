@@ -132,3 +132,46 @@ func TestTokenBudgetTruncation(t *testing.T) {
 		t.Errorf("estimated tokens %d exceeds budget %d", out.Bundle.Meta.EstimatedTokens, out.Bundle.Meta.TokenBudget)
 	}
 }
+
+
+func TestCrossAgentVisibilityScopes(t *testing.T) {
+	store := openTestStore(t)
+	ctx := context.Background()
+
+	seeds := []*domain.Memory{
+		{ID: "global-a", ScopeType: domain.ScopePersonal, AgentID: "agent-a", Content: "cross-agent global preference", NormalizedContent: "cross-agent global preference", Status: domain.StatusActive, CognitiveType: "semantic", ContentCategory: "user_preference"},
+		{ID: "project-a", ScopeType: domain.ScopeProject, AgentID: "agent-a", ProjectID: "project-1", Content: "cross-agent project decision", NormalizedContent: "cross-agent project decision", Status: domain.StatusActive, CognitiveType: "semantic", ContentCategory: "project_fact"},
+		{ID: "private-a", ScopeType: domain.ScopeAgentPrivate, AgentID: "agent-a", Content: "cross-agent private note alpha", NormalizedContent: "cross-agent private note alpha", Status: domain.StatusActive, CognitiveType: "semantic", ContentCategory: "note"},
+		{ID: "private-b", ScopeType: domain.ScopeAgentPrivate, AgentID: "agent-b", Content: "cross-agent private note beta", NormalizedContent: "cross-agent private note beta", Status: domain.StatusActive, CognitiveType: "semantic", ContentCategory: "note"},
+		{ID: "project-other", ScopeType: domain.ScopeProject, AgentID: "agent-a", ProjectID: "project-2", Content: "cross-agent unrelated project", NormalizedContent: "cross-agent unrelated project", Status: domain.StatusActive, CognitiveType: "semantic", ContentCategory: "project_fact"},
+	}
+	for _, m := range seeds {
+		if err := store.Memories().Create(ctx, m); err != nil {
+			t.Fatalf("seed %s: %v", m.ID, err)
+		}
+	}
+
+	svc := NewRetrievalService(store, nil, nil)
+	out, err := svc.Search(ctx, SearchInput{
+		Query: "cross-agent",
+		Scope: Scope{AgentID: "agent-b", ProjectID: "project-1"},
+	})
+	if err != nil {
+		t.Fatalf("search: %v", err)
+	}
+	got := map[string]bool{}
+	for _, item := range out.Bundle.Items {
+		got[item.MemoryID] = true
+	}
+	for _, want := range []string{"global-a", "project-a", "private-b"} {
+		if !got[want] {
+			t.Errorf("Agent B should retrieve %s; got %v", want, got)
+		}
+	}
+	for _, hidden := range []string{"private-a", "project-other"} {
+		if got[hidden] {
+			t.Errorf("Agent B must not retrieve %s; got %v", hidden, got)
+		}
+	}
+}
+

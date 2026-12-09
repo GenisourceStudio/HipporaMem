@@ -135,14 +135,14 @@ func (w *Worker) step(ctx context.Context) bool {
 }
 
 func (w *Worker) processFormation(workCtx, commitCtx context.Context, job *domain.Job) {
-	if w.ingest == nil {
-		w.recordFailure(commitCtx, job, errors.New("formation service is not configured"))
-		return
-	}
 	eventIDStr, _ := job.Payload["event_id"].(string)
 	text, _ := job.Payload["text"].(string)
+	if w.ingest == nil {
+		if eventIDStr != "" { w.recordFailure(commitCtx, job, errors.New("formation service is not configured"), domain.ID(eventIDStr)) } else { w.recordFailure(commitCtx, job, errors.New("formation service is not configured")) }
+		return
+	}
 	if eventIDStr == "" || text == "" {
-		w.recordFailure(commitCtx, job, errors.New("formation job payload is missing event_id or text"))
+		if eventIDStr != "" { w.recordFailure(commitCtx, job, errors.New("formation job payload is missing event_id or text"), domain.ID(eventIDStr)) } else { w.recordFailure(commitCtx, job, errors.New("formation job payload is missing event_id or text")) }
 		return
 	}
 	if _, err := w.ingest.ProcessFormation(workCtx, domain.ID(eventIDStr), text); err != nil {

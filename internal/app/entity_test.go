@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"testing"
+	"time"
 
 	"hippora/internal/domain"
 )
@@ -115,5 +116,67 @@ func TestEntityUpsert(t *testing.T) {
 	e1, _ := store.Entities().GetByNormalizedName(ctx, "sqlite")
 	if e1 == nil {
 		t.Fatal("entity not found")
+	}
+}
+
+
+func TestSearchByEntityAppliesScopeBeforeLimit(t *testing.T) {
+	store := openTestStore(t)
+	ctx := context.Background()
+	entity := &domain.Entity{
+		ID: "entity-scope-limit",
+		EntityType: "technology",
+		CanonicalName: "Hippora",
+		NormalizedName: "hippora",
+	}
+	if err := store.Entities().Create(ctx, entity); err != nil {
+		t.Fatalf("create entity: %v", err)
+	}
+
+	visible := &domain.Memory{
+		ID: "visible-entity-memory",
+		ScopeType: domain.ScopeProject,
+		AgentID: "agent-a",
+		ProjectID: "project-a",
+		Content: "visible project memory",
+		NormalizedContent: "visible project memory",
+		CognitiveType: "semantic",
+		ContentCategory: "project_fact",
+		Status: domain.StatusActive,
+		CurrentVersion: 1,
+	}
+	foreign := &domain.Memory{
+		ID: "foreign-entity-memory",
+		ScopeType: domain.ScopeProject,
+		AgentID: "agent-b",
+		ProjectID: "project-b",
+		Content: "foreign project memory",
+		NormalizedContent: "foreign project memory",
+		CognitiveType: "semantic",
+		ContentCategory: "project_fact",
+		Status: domain.StatusActive,
+		CurrentVersion: 1,
+	}
+	if err := store.Memories().Create(ctx, visible); err != nil {
+		t.Fatalf("create visible memory: %v", err)
+	}
+	if err := store.Memories().Create(ctx, foreign); err != nil {
+		t.Fatalf("create foreign memory: %v", err)
+	}
+	if err := store.Relations().LinkMemoryEntity(ctx, visible.ID, entity.ID, "mentions"); err != nil {
+		t.Fatalf("link visible memory: %v", err)
+	}
+	time.Sleep(2 * time.Millisecond)
+	if err := store.Relations().LinkMemoryEntity(ctx, foreign.ID, entity.ID, "mentions"); err != nil {
+		t.Fatalf("link foreign memory: %v", err)
+	}
+
+	svc := NewRetrievalService(store, nil, nil)
+	got, err := svc.SearchByEntity(ctx, entity.ID, Scope{AgentID: "agent-a", ProjectID: "project-a"}, 1)
+	if err != nil {
+		t.Fatalf("search by entity: %v", err)
+	}
+	if len(got) != 1 || got[0].Memory.ID != visible.ID {
+		t.Fatalf("visible entity memory was crowded out by foreign scope: %+v", got)
 	}
 }

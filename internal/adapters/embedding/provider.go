@@ -14,19 +14,17 @@ import (
 )
 
 // New constructs the configured embedder and matching vector index.
-func New(cfg config.EmbeddingConfig, timeout time.Duration) (storage.Embedder, storage.VectorIndex, error) {
+func New(cfg config.EmbeddingConfig, timeout time.Duration) (storage.Embedder, error) {
 	switch strings.ToLower(strings.TrimSpace(cfg.Provider)) {
 	case "", "lexvec":
-		embedder := lexvec.NewEmbedder()
-		return embedder, lexvec.NewIndex(), nil
+		return lexvec.NewEmbedder(), nil
 	case "ollama":
-		embedder := ollama.NewEmbedder(ollama.Options{
+		return ollama.NewEmbedder(ollama.Options{
 			BaseURL: cfg.BaseURL,
 			Model:   cfg.Model,
 			Timeout: timeout,
-		})
-		return embedder, ollama.NewIndex(), nil
+		}), nil
 	default:
-		return nil, nil, fmt.Errorf("unsupported embedding provider %q (supported: lexvec, ollama)", cfg.Provider)
+		return nil, fmt.Errorf("unsupported embedding provider %q (supported: lexvec, ollama)", cfg.Provider)
 	}
 }

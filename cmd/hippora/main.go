@@ -18,6 +18,7 @@ import (
 	"hippora/internal/app"
 	"hippora/internal/config"
 	"hippora/internal/httpapi"
+	"hippora/internal/storage"
 )
 
 func main() {
@@ -57,22 +58,35 @@ func main() {
 	model := app.NewModel(modelClient)
 	logger.Info("model adapter ready", "gateway", cfg.Gateway.BaseURL, "model", cfg.Gateway.Model)
 
-	// Configured Embedder + persistent SQLite vector index shared with MCP processes.
+	// Resolve the exact model identity before selecting the persistent vector
+	// namespace. Ollama tags are mutable; the manifest digest keeps vectors
+	// generated from different model weights in separate namespaces.
 	embedder, err := embedding.New(cfg.Embedding, cfg.LLM.Timeout)
 	if err != nil {
 		logger.Error("configure embedding provider", "err", err)
 		os.Exit(1)
 	}
-	vectorIndex, err := sqlite.NewVectorIndex(store.DB(), embedder)
-	if err != nil {
-		logger.Error("configure persistent vector index", "err", err)
-		os.Exit(1)
+	if initializer, ok := embedder.(interface{ Initialize(context.Context) error }); ok {
+		if err := initializer.Initialize(ctx); err != nil {
+			logger.Warn("embedding identity unavailable; vector retrieval disabled and keyword retrieval remains available", "err", err)
+			embedder = nil
+		}
 	}
-	indexer := app.NewVectorIndexer(embedder, vectorIndex)
-	if count, err := indexer.Rebuild(ctx, store); err != nil {
-		logger.Warn("vector index rebuild failed; keyword retrieval remains available", "err", err)
-	} else {
-		logger.Info("vector index ready", "provider", cfg.Embedding.Provider, "indexed_memories", count)
+
+	var vectorIndex storage.VectorIndex
+	var indexer *app.VectorIndexer
+	if embedder != nil {
+		vectorIndex, err = sqlite.NewVectorIndex(store.DB(), embedder)
+		if err != nil {
+			logger.Error("configure persistent vector index", "err", err)
+			os.Exit(1)
+		}
+		indexer = app.NewVectorIndexer(embedder, vectorIndex)
+		if count, err := indexer.Rebuild(ctx, store); err != nil {
+			logger.Warn("vector index rebuild failed; keyword retrieval remains available", "err", err)
+		} else {
+			logger.Info("vector index ready", "provider", cfg.Embedding.Provider, "model_id", embedder.ID(), "indexed_memories", count)
+		}
 	}
 
 	ingest := app.NewIngestService(store, model, app.UUID, logger, indexer)

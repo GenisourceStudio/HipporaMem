@@ -189,4 +189,15 @@ func TestUpdateToRejectedDeindexesVector(t *testing.T) {
 	if len(hits) != 0 {
 		t.Fatalf("rejected memory vector remains indexed: %+v", hits)
 	}
+
+	if _, err := indexer.Rebuild(ctx, store); err != nil {
+		t.Fatalf("rebuild after rejection: %v", err)
+	}
+	hits, err = index.Search(ctx, query, 10, 0.15)
+	if err != nil {
+		t.Fatalf("search after rebuild: %v", err)
+	}
+	if len(hits) != 0 {
+		t.Fatalf("rebuild re-indexed rejected memory: %+v", hits)
+	}
 }

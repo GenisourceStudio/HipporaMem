@@ -67,6 +67,15 @@ type LLMConfig struct {
 	MaxRetries int           `yaml:"max_retries"`
 }
 
+// defaultDBPath keeps every local Agent on the same database regardless of
+// the process working directory.
+func defaultDBPath() string {
+	if home, err := os.UserHomeDir(); err == nil && home != "" {
+		return filepath.Join(home, ".hippora", "hippora.db")
+	}
+	return filepath.Join("data", "hippora.db")
+}
+
 // Default returns the built-in baseline configuration. These values are used
 // when no config file (or a partial one) is supplied.
 func Default() Config {
@@ -77,7 +86,7 @@ func Default() Config {
 			Token:    "magpie",
 			Model:    "auto/hy4flash-free",
 		},
-		Storage: StorageConfig{DBPath: "./data/hippora.db"},
+		Storage: StorageConfig{DBPath: defaultDBPath()},
 		LLM: LLMConfig{
 			Timeout:    30 * time.Second,
 			MaxRetries: 3,
@@ -132,6 +141,14 @@ func Load(explicitPath string) (Config, string, error) {
 
 	if err := yaml.Unmarshal(data, &cfg); err != nil {
 		return cfg, "", fmt.Errorf("parse config %q: %w", path, err)
+	}
+
+	// Resolve relative database paths against the config file itself rather
+	// than the caller's working directory. HTTP and MCP processes launched
+	// from different Agent directories will therefore open the same file.
+	if dbPath := strings.TrimSpace(cfg.Storage.DBPath); dbPath != "" &&
+		!filepath.IsAbs(dbPath) && !strings.HasPrefix(dbPath, "file:") {
+		cfg.Storage.DBPath = filepath.Clean(filepath.Join(filepath.Dir(path), dbPath))
 	}
 
 	return cfg, path, nil

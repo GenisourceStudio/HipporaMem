@@ -2,7 +2,7 @@
 
 **Document version:** v1.0  
 **Document status:** Interface design draft  
-**Scope of application:** Desktop / SaaS  
+**Scope of application:** Single-machine open-source edition  
 **Interface style:** HTTP REST + JSON, MCP, SDK
 
 ---
@@ -16,7 +16,7 @@ Core goals:
 1. Provide unified memory capability for different Agents.
 2. The API and MCP share the same business logic.
 3. Provide a stable interface for subsequent SDKs.
-4. Support Desktop local deployment and SaaS cloud deployment.
+4. Support local deployment on a personal computer, with multiple agents connecting to the same instance.
 5. Support permissions, Scope, idempotency, and version management.
 6. Avoid directly coupling Agents to Hippora's internal data structures.
 
@@ -90,15 +90,12 @@ Use a globally unique identifier that does not depend on database auto-increment
 
 | Header | Description |
 |---|---|
-| Authorization | Identity authentication |
 | Content-Type | application/json |
 | X-Request-ID | Request tracking ID |
 | Idempotency-Key | Idempotency key |
 | X-Hippora-Version | Optional client version |
 
-SaaS resolves the Tenant through the authentication context.
-
-Do not allow clients to self-declare a trusted Tenant ID merely through request Headers.
+The current edition is a local service and does not resolve Tenant or Workspace identities.
 
 ## 5. Scope Specification
 
@@ -106,21 +103,20 @@ A unified Scope object is recommended:
 
 ```json
 {
+  "type": "project",
   "agent_id": "agent_001",
-  "project_id": "project_001",
-  "workspace_id": "workspace_001"
+  "project_id": "project_001"
 }
 ```
 
-Fields may be optionally filled according to the deployment form and authorization scope.
-
 Rules:
 
-- Desktop may have no Tenant.
-- SaaS's Tenant is determined by the server-side authentication context.
-- Project and Agent must be authorized.
-- The request Scope is not an authorization credential.
-- All retrieval and write operations must perform Scope validation.
+- type supports personal, project, and agent_private.
+- If type is omitted on write, project_id implies project; otherwise the scope is personal.
+- Project scope requires project_id; agent_private requires agent_id.
+- On retrieval, agent_id and project_id identify the current agent and project context. By default, results include Personal global memories, the current Project memories, and the current Agent's Agent-private memories.
+- AgentID is used for provenance and Agent-private visibility; it is not an authentication credential.
+- All retrieval routes must enforce the same Scope visibility rules.
 
 ## 6. Core Domain Objects
 
@@ -471,15 +467,11 @@ Recommendations:
 
 ## 13. Interface Security
 
-- HTTPS (SaaS).
-- Local service listens on the loopback address by default.
-- Secure API Key storage.
-- Scope permission validation.
-- Request size limits.
-- Rate limiting.
-- Sensitive field redaction.
-- Audit logs.
-- Prevent unauthorized access.
+- The local service listens on the loopback address by default.
+- Do not expose the local API to the public internet. Users who configure remote access must separately configure network access controls and transport protection.
+- Model secrets and local credentials must not be written to logs.
+- Scope visibility must be enforced by every retrieval route.
+- AgentID is caller metadata, not a trusted authentication identity; local agent clients are assumed to be within the user's trust boundary.
 
 ## 14. First-version Interface Scope
 

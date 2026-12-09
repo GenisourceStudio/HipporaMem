@@ -31,9 +31,9 @@ func (vi *VectorIndexer) IndexMemory(ctx context.Context, m *domain.Memory) erro
 }
 
 
-// Rebuild reconstructs the process-local vector index from canonical SQLite
-// memories. This is required because the built-in vector indexes are in-memory
-// and are intentionally not authoritative storage.
+// Rebuild reconciles the vector index with canonical memories. Existing vectors
+// are refreshed as well as missing ones because a previous best-effort index
+// write may have failed after the canonical memory was committed.
 func (vi *VectorIndexer) Rebuild(ctx context.Context, store storage.Store) (int, error) {
 	results, err := store.Memories().List(ctx, domain.SearchFilter{}, nil, int(^uint(0)>>1))
 	if err != nil {
@@ -44,15 +44,6 @@ func (vi *VectorIndexer) Rebuild(ctx context.Context, store storage.Store) (int,
 	for _, result := range results {
 		if result.Memory == nil || result.Memory.Status == domain.StatusDeleted {
 			continue
-		}
-		if lookup, ok := vi.index.(storage.VectorIndexLookup); ok {
-			exists, err := lookup.Has(ctx, result.Memory.ID)
-			if err != nil {
-				return indexed, fmt.Errorf("check vector for memory %s: %w", result.Memory.ID, err)
-			}
-			if exists {
-				continue
-			}
 		}
 		if err := vi.IndexMemory(ctx, result.Memory); err != nil {
 			return indexed, fmt.Errorf("index memory %s: %w", result.Memory.ID, err)

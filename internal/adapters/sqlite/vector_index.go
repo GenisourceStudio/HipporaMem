@@ -22,6 +22,9 @@ type vectorIndex struct {
 // NewVectorIndex creates a persistent vector index for the supplied Embedder.
 // The Embedder must also implement storage.VectorCodec.
 func NewVectorIndex(db *sql.DB, embedder storage.Embedder) (storage.VectorIndex, error) {
+	if readiness, ok := embedder.(interface{ IdentityReady() bool }); ok && !readiness.IdentityReady() {
+		return nil, fmt.Errorf("embedding provider %q model identity is unresolved; initialize the provider before creating a vector index", embedder.ID())
+	}
 	codec, ok := embedder.(storage.VectorCodec)
 	if !ok {
 		return nil, fmt.Errorf("embedding provider %q does not support vector serialization", embedder.ID())

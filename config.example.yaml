@@ -21,7 +21,7 @@ llm:
 embedding:
   provider: "lexvec"                    # lexvec | ollama
   base_url: "http://127.0.0.1:11434"    # provider=ollama 时生效
-  model: "nomic-embed-text"             # 768 维语义嵌入
+  model: "nomic-embed-text"             # 768 维语义嵌入；Ollama digest 用于隔离模型版本
 
 # 对话摘要归纳（可选功能，默认关闭）
 # HTTP 与 MCP 接入均写入同一摘要队列；多个本地进程通过 SQLite 原子消费待处理批次。

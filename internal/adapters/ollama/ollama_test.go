@@ -2,8 +2,14 @@ package ollama
 
 import (
 	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"os"
+	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"hippora/internal/domain"
 )
@@ -16,7 +22,11 @@ func newTestEmbedder(t *testing.T) *Embedder {
 	if os.Getenv("HIPPORA_OLLAMA_TEST") == "" {
 		t.Skip("set HIPPORA_OLLAMA_TEST=1 to run tests against a live Ollama server")
 	}
-	return NewEmbedder(Options{})
+	embedder := NewEmbedder(Options{})
+	if err := embedder.Initialize(context.Background()); err != nil {
+		t.Fatalf("initialize Ollama model identity: %v", err)
+	}
+	return embedder
 }
 
 func TestEmbedProducesDenseVector(t *testing.T) {
@@ -128,5 +138,99 @@ func TestVectorCodecRoundTrip(t *testing.T) {
 	}
 	if score := original.Similarity(decoded); score < 0.999999 {
 		t.Fatalf("round-trip similarity = %f, want approximately 1", score)
+	}
+}
+
+
+func TestInitializeUsesOllamaManifestDigestInModelID(t *testing.T) {
+	const digest = "sha256:0123456789abcdef"
+	var mu sync.RWMutex
+	currentDigest := digest
+	embeddingCalls := 0
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/api/tags":
+			mu.RLock()
+			value := currentDigest
+			mu.RUnlock()
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"models": []map[string]string{{"name": "nomic-embed-text:latest", "digest": value}},
+			})
+		case r.Method == http.MethodPost && r.URL.Path == "/v1/embeddings":
+			mu.Lock()
+			embeddingCalls++
+			mu.Unlock()
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"data": []map[string]any{{"embedding": []float64{0.1, 0.2, 0.3}}},
+			})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+
+	embedder := NewEmbedder(Options{BaseURL: server.URL, Model: "nomic-embed-text", Timeout: time.Second})
+	if embedder.IdentityReady() {
+		t.Fatal("identity should not be ready before initialization")
+	}
+	if err := embedder.Initialize(context.Background()); err != nil {
+		t.Fatalf("initialize: %v", err)
+	}
+	wantID := "ollama:nomic-embed-text:latest@" + digest
+	if got := embedder.ID(); got != wantID {
+		t.Fatalf("ID() = %q, want %q", got, wantID)
+	}
+	if !embedder.IdentityReady() {
+		t.Fatal("identity should be ready after initialization")
+	}
+
+	if _, err := embedder.Embed(context.Background(), "first vector"); err != nil {
+		t.Fatalf("embed with initialized model: %v", err)
+	}
+	mu.RLock()
+	calls := embeddingCalls
+	mu.RUnlock()
+	if calls != 1 {
+		t.Fatalf("embedding calls = %d, want 1", calls)
+	}
+
+	mu.Lock()
+	currentDigest = "sha256:fedcba9876543210"
+	mu.Unlock()
+	if _, err := embedder.Embed(context.Background(), "must not use changed model"); err == nil {
+		t.Fatal("embed should fail when the configured tag points to a different digest")
+	} else if !strings.Contains(err.Error(), "digest changed") {
+		t.Fatalf("embed error = %v, want digest-changed error", err)
+	}
+	mu.RLock()
+	calls = embeddingCalls
+	mu.RUnlock()
+	if calls != 2 {
+		t.Fatalf("embedding calls after digest change = %d, want 2 (the changed result must be rejected)", calls)
+	}
+}
+
+func TestInitializeRejectsModelWithoutInstalledTag(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"models": []map[string]string{{"name": "other-model:latest", "digest": "sha256:other"}},
+		})
+	}))
+	defer server.Close()
+
+	embedder := NewEmbedder(Options{BaseURL: server.URL, Model: "nomic-embed-text"})
+	if err := embedder.Initialize(context.Background()); err == nil {
+		t.Fatal("initialize should fail when the configured model is not installed")
+	}
+	if embedder.IdentityReady() {
+		t.Fatal("identity must remain unresolved when initialization fails")
+	}
+}
+
+func TestEmbedRequiresResolvedModelIdentity(t *testing.T) {
+	embedder := NewEmbedder(Options{})
+	if _, err := embedder.Embed(context.Background(), "text"); err == nil || !strings.Contains(err.Error(), "identity is unresolved") {
+		t.Fatalf("Embed error = %v, want unresolved identity error", err)
 	}
 }

@@ -245,3 +245,32 @@ func TestWorkerProcessesSummaryJob(t *testing.T) {
 		t.Errorf("job status = %q, want %q", status, domain.JobSucceeded)
 	}
 }
+
+func TestWorkerExpiredFinalLeaseClearsPayload(t *testing.T) {
+	store := openTestStore(t)
+	ctx := context.Background()
+	svc := NewIngestService(store, &fakeModel{result: &domain.ExtractionResult{}}, UUID, nil, nil)
+	if _, err := svc.Ingest(ctx, IngestInput{
+		EventType: "conversation.completed",
+		Scope: Scope{AgentID: "expired-final", ProjectID: "project"},
+		Content: ContentInput{Text: "This payload must be purged after the final lease expires."},
+	}); err != nil {
+		t.Fatalf("ingest: %v", err)
+	}
+	if _, err := store.DB().ExecContext(ctx, "UPDATE jobs SET status = 'processing', attempt_count = max_attempts, worker_id = 'abandoned-worker', locked_at = ?", time.Now().Add(-time.Minute).UTC().Format(time.RFC3339Nano)); err != nil {
+		t.Fatalf("expire final lease: %v", err)
+	}
+	if _, err := store.Jobs().Claim(ctx, "replacement-worker", time.Now().Add(time.Minute)); err == nil {
+		t.Fatal("claim unexpectedly returned an exhausted final-attempt job")
+	}
+	var status, payload string
+	if err := store.DB().QueryRowContext(ctx, "SELECT status, payload_json FROM jobs LIMIT 1").Scan(&status, &payload); err != nil {
+		t.Fatal(err)
+	}
+	if status != string(domain.JobFailed) {
+		t.Fatalf("expired final-attempt status = %q, want failed", status)
+	}
+	if payload != "{}" {
+		t.Fatalf("expired final-attempt payload = %q, want empty JSON object", payload)
+	}
+}

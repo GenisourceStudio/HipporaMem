@@ -130,6 +130,21 @@ type Memory struct {
 	Metadata          map[string]any  `json:"metadata,omitempty"`
 }
 
+// EffectiveScopeType returns the explicit scope type, or infers it from
+// ProjectID for memory values constructed by older callers.
+func (m *Memory) EffectiveScopeType() ScopeType {
+	if m == nil {
+		return ""
+	}
+	if m.ScopeType.Valid() {
+		return m.ScopeType
+	}
+	if m.ProjectID != "" {
+		return ScopeProject
+	}
+	return ScopePersonal
+}
+
 // ChangeType describes why a new memory version was created.
 type ChangeType string
 

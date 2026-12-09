@@ -56,6 +56,27 @@ func (r *memoryRepo) Get(ctx context.Context, id domain.ID) (*domain.Memory, err
 }
 
 func (r *memoryRepo) Update(ctx context.Context, m *domain.Memory) error {
+	// Keep canonical memory data and its derived FTS row atomic for callers
+	// using the repository directly. Transaction-bound repositories reuse the
+	// caller's transaction.
+	if db, ok := r.db.(*sql.DB); ok {
+		tx, err := db.BeginTx(ctx, nil)
+		if err != nil {
+			return fmt.Errorf("begin memory update transaction: %w", err)
+		}
+		if err := (&memoryRepo{db: tx}).update(ctx, m); err != nil {
+			_ = tx.Rollback()
+			return err
+		}
+		if err := tx.Commit(); err != nil {
+			return fmt.Errorf("commit memory update transaction: %w", err)
+		}
+		return nil
+	}
+	return r.update(ctx, m)
+}
+
+func (r *memoryRepo) update(ctx context.Context, m *domain.Memory) error {
 	meta, err := marshalMetadata(m.Metadata)
 	if err != nil {
 		return fmt.Errorf("marshal memory metadata: %w", err)
@@ -83,6 +104,18 @@ func (r *memoryRepo) Update(ctx context.Context, m *domain.Memory) error {
 	}
 	if n == 0 {
 		return notFound("memory")
+	}
+
+	// FTS5 is derived from canonical content. Replace the indexed row whenever
+	// a memory changes so keyword search cannot return stale text or miss the
+	// new content. This runs in the same transaction as the canonical update.
+	if _, err := r.db.ExecContext(ctx, `DELETE FROM memories_fts WHERE memory_id = ?`, m.ID.String()); err != nil {
+		return fmt.Errorf("deindex memory before update: %w", err)
+	}
+	if _, err := r.db.ExecContext(ctx,
+		`INSERT INTO memories_fts (memory_id, content) VALUES (?, ?)`,
+		m.ID.String(), m.Content); err != nil {
+		return fmt.Errorf("reindex updated memory: %w", err)
 	}
 	return nil
 }

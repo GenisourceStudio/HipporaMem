@@ -135,3 +135,44 @@ func TestSearchAsOfBindsBothValidityPredicates(t *testing.T) {
 	if err != nil { t.Fatalf("search with AsOf: %v", err) }
 	if len(got) != 1 { t.Fatalf("got %d results, want 1", len(got)) }
 }
+
+
+func TestMemoryUpdateKeepsFTSIndexInSync(t *testing.T) {
+	store := openTestStore(t)
+	ctx := context.Background()
+	m := &domain.Memory{
+		ID: domain.ID("fts-update-memory"),
+		Content: "obsolete alpha marker is here",
+		NormalizedContent: "obsolete alpha marker is here",
+		CognitiveType: "semantic",
+		ContentCategory: "project_fact",
+		Status: domain.StatusActive,
+		CurrentVersion: 1,
+	}
+	if err := store.Memories().Create(ctx, m); err != nil {
+		t.Fatalf("create memory: %v", err)
+	}
+
+	m.Content = "replacement beta marker is here"
+	m.NormalizedContent = "replacement beta marker is here"
+	m.CurrentVersion++
+	if err := store.Memories().Update(ctx, m); err != nil {
+		t.Fatalf("update memory: %v", err)
+	}
+
+	oldResults, err := store.Memories().Search(ctx, "obsolete alpha", domain.SearchFilter{}, 10)
+	if err != nil {
+		t.Fatalf("search old content: %v", err)
+	}
+	if len(oldResults) != 0 {
+		t.Fatalf("old content remains searchable after update: %+v", oldResults)
+	}
+
+	newResults, err := store.Memories().Search(ctx, "replacement beta", domain.SearchFilter{}, 10)
+	if err != nil {
+		t.Fatalf("search new content: %v", err)
+	}
+	if len(newResults) != 1 || newResults[0].Memory.ID != m.ID {
+		t.Fatalf("updated content not found in FTS index: %+v", newResults)
+	}
+}

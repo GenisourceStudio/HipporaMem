@@ -53,7 +53,6 @@ type ServerConfig struct {
 type GatewayConfig struct {
 	BaseURL  string `yaml:"base_url"`
 	Token    string `yaml:"token"`
-	Protocol string `yaml:"protocol"` // "anthropic" (/v1/messages) or "openai" (/v1/chat/completions)
 	Model    string `yaml:"model"`
 }
 
@@ -76,7 +75,6 @@ func Default() Config {
 		Gateway: GatewayConfig{
 			BaseURL:  "http://127.0.0.1:3425",
 			Token:    "magpie",
-			Protocol: "anthropic",
 			Model:    "auto/hy4flash-free",
 		},
 		Storage: StorageConfig{DBPath: "./data/hippora.db"},

@@ -2,6 +2,8 @@ package sqlite
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"path/filepath"
 	"testing"
 	"time"
@@ -170,5 +172,22 @@ func TestTransaction(t *testing.T) {
 	}
 	if _, err := s.Versions().Get(ctx, domain.ID("mem-tx"), 1); err != nil {
 		t.Errorf("version not persisted: %v", err)
+	}
+
+	// A failed callback must roll back writes made through transaction-bound
+	// repositories, including their derived FTS updates.
+	rollbackErr := fmt.Errorf("force rollback")
+	err = s.Transactions().InTx(ctx, func(tx storage.Tx) error {
+		m := &domain.Memory{ID: domain.ID("mem-rollback"), OwnerID: "o", Content: "rollback", Status: domain.StatusActive}
+		if err := tx.Memories().Create(ctx, m); err != nil {
+			return err
+		}
+		return rollbackErr
+	})
+	if !errors.Is(err, rollbackErr) {
+		t.Fatalf("expected rollback error %v, got %v", rollbackErr, err)
+	}
+	if _, err := s.Memories().Get(ctx, domain.ID("mem-rollback")); err == nil {
+		t.Fatal("memory written in rolled-back transaction is visible")
 	}
 }

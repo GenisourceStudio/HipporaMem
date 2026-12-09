@@ -83,40 +83,34 @@ func (s *IngestService) Ingest(ctx context.Context, in IngestInput) (*IngestResu
 		ReceivedAt:       now,
 		ProcessingStatus: "pending",
 	}
-	if err := s.store.Events().Create(ctx, evt); err != nil {
-		return nil, fmt.Errorf("persist event: %w", err)
-	}
-
-	// Rules filtering (docs 05 §5): low-value content is filtered immediately,
-	// no job is enqueued.
+	// Rule filtering is decided before persistence so filtered events do not
+	// create a background job.
 	if !worthProcessing(text) {
-		s.logger.Info("event filtered by rules", "event_id", eventID.String())
-		_ = s.store.Events().UpdateStatus(ctx, eventID, "filtered")
+		evt.ProcessingStatus = "filtered"
+		if err := s.store.Events().Create(ctx, evt); err != nil {
+			return nil, fmt.Errorf("persist filtered event: %w", err)
+		}
 		return &IngestResult{
-			EventID:          eventID.String(),
-			Status:           "accepted",
-			ProcessingStatus: "filtered",
+			EventID: eventID.String(), Status: "accepted", ProcessingStatus: "filtered",
 		}, nil
 	}
 
-	// Enqueue a formation job (docs 06 §4.10). The job carries the event id +
-	// content; the worker performs extraction + persistence.
 	job := &domain.Job{
-		ID:             s.newID(),
-		JobType:        JobTypeFormation,
-		IdempotencyKey: in.IdempotencyKey,
-		Status:         domain.JobPending,
-		Payload: map[string]any{
-			"event_id": eventID.String(),
-			"text":     text,
-		},
-		MaxAttempts: 3,
-		AvailableAt: now,
-		CreatedAt:   now,
-		UpdatedAt:   now,
+		ID: s.newID(), JobType: JobTypeFormation, IdempotencyKey: in.IdempotencyKey,
+		Status: domain.JobPending,
+		Payload: map[string]any{"event_id": eventID.String(), "text": text},
+		MaxAttempts: 3, AvailableAt: now, CreatedAt: now, UpdatedAt: now,
 	}
-	if err := s.store.Jobs().Create(ctx, job); err != nil {
-		return nil, fmt.Errorf("enqueue formation job: %w", err)
+	if err := s.store.Transactions().InTx(ctx, func(tx storage.Tx) error {
+		if err := tx.Events().Create(ctx, evt); err != nil {
+			return fmt.Errorf("persist event: %w", err)
+		}
+		if err := tx.Jobs().Create(ctx, job); err != nil {
+			return fmt.Errorf("enqueue formation job: %w", err)
+		}
+		return nil
+	}); err != nil {
+		return nil, fmt.Errorf("persist event and enqueue formation job: %w", err)
 	}
 
 	return &IngestResult{

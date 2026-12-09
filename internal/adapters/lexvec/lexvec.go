@@ -75,6 +75,9 @@ func (e *Embedder) UnmarshalVector(data []byte) (storage.Vector, error) {
 	return value, nil
 }
 
+// Dimension returns the fixed hash-space dimension used by lexvec.
+func (v lexVector) Dimension() int { return dim }
+
 // Similarity returns cosine similarity between two vectors from this embedder.
 func (v lexVector) Similarity(other storage.Vector) float64 {
 	o, ok := other.(lexVector)

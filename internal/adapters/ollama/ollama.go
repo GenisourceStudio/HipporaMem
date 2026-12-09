@@ -167,6 +167,9 @@ func (e *Embedder) UnmarshalVector(data []byte) (storage.Vector, error) {
 	return value, nil
 }
 
+// Dimension returns the number of coordinates in this dense vector.
+func (v denseVector) Dimension() int { return len(v) }
+
 // Similarity returns the cosine similarity to another dense vector from the
 // same Embedder. Vectors from other embedders are treated as orthogonal (0).
 func (v denseVector) Similarity(other storage.Vector) float64 {

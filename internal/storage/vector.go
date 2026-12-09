@@ -19,6 +19,14 @@ type Vector interface {
 	Similarity(other Vector) float64
 }
 
+// DimensionalVector is an optional capability for vectors whose coordinate
+// space has a measurable dimension. Persistent indexes use it to detect
+// vectors that cannot be compared safely after a model or configuration change.
+type DimensionalVector interface {
+	Vector
+	Dimension() int
+}
+
 // Embedder converts text into a Vector. Vectors from different Embedder
 // instances (or model versions) must not be mixed (docs 07 §6.3).
 type Embedder interface {

@@ -65,7 +65,7 @@ func TestMCPGetMemoryRoundTrip(t *testing.T) {
 	var out strings.Builder
 	srv := New(ingest, retrieval, memories, strings.NewReader(""), &out)
 
-	args, _ := json.Marshal(map[string]string{"memory_id": m.ID.String()})
+	args, _ := json.Marshal(map[string]any{"memory_id": m.ID.String(), "scope": app.Scope{AgentID: "a", ProjectID: "p"}})
 	req := rpcRequest{JSONRPC: "2.0", ID: json.RawMessage(`1`), Method: "tools/call",
 		Params: mustJSON(toolCallParams{Name: "hippora_get_memory", Arguments: args})}
 	srv.handle(ctx, req)

@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"hippora/internal/domain"
@@ -23,11 +24,22 @@ func NewVectorIndexer(embedder storage.Embedder, index storage.VectorIndex) *Vec
 
 // IndexMemory embeds a memory's content and stores its vector.
 func (vi *VectorIndexer) IndexMemory(ctx context.Context, m *domain.Memory) error {
+	_, err := vi.indexMemory(ctx, m)
+	return err
+}
+
+// indexMemory embeds and writes a vector, using a version guard when the
+// concrete index supports it. A false result means the supplied memory
+// snapshot became stale while embedding was in progress.
+func (vi *VectorIndexer) indexMemory(ctx context.Context, m *domain.Memory) (bool, error) {
 	vec, err := vi.embedder.Embed(ctx, m.Content)
 	if err != nil {
-		return err
+		return false, err
 	}
-	return vi.index.Put(ctx, m.ID, vec)
+	if versioned, ok := vi.index.(storage.VersionedVectorIndex); ok {
+		return versioned.PutIfCurrent(ctx, m.ID, m.CurrentVersion, vec)
+	}
+	return true, vi.index.Put(ctx, m.ID, vec)
 }
 
 
@@ -45,10 +57,42 @@ func (vi *VectorIndexer) Rebuild(ctx context.Context, store storage.Store) (int,
 		if result.Memory == nil || result.Memory.Status == domain.StatusDeleted {
 			continue
 		}
-		if err := vi.IndexMemory(ctx, result.Memory); err != nil {
-			return indexed, fmt.Errorf("index memory %s: %w", result.Memory.ID, err)
+
+		memory := result.Memory
+		for attempt := 0; attempt < 3; attempt++ {
+			applied, err := vi.indexMemory(ctx, memory)
+			if err != nil {
+				return indexed, fmt.Errorf("index memory %s: %w", memory.ID, err)
+			}
+			if applied {
+				indexed++
+				break
+			}
+
+			// The canonical memory changed while the embedding was being
+			// generated. Reload and retry rather than writing the stale vector.
+			latest, err := store.Memories().Get(ctx, memory.ID)
+			if err != nil {
+				var notFound *storage.ErrNotFound
+				if errors.As(err, &notFound) {
+					if deleteErr := vi.DeindexMemory(ctx, memory.ID); deleteErr != nil {
+						return indexed, fmt.Errorf("remove vector for missing memory %s: %w", memory.ID, deleteErr)
+					}
+					break
+				}
+				return indexed, fmt.Errorf("reload changed memory %s: %w", memory.ID, err)
+			}
+			if latest.Status == domain.StatusDeleted {
+				if err := vi.DeindexMemory(ctx, memory.ID); err != nil {
+					return indexed, fmt.Errorf("remove vector for deleted memory %s: %w", memory.ID, err)
+				}
+				break
+			}
+			memory = latest
+			if attempt == 2 {
+				return indexed, fmt.Errorf("memory %s changed repeatedly during vector rebuild", memory.ID)
+			}
 		}
-		indexed++
 	}
 	return indexed, nil
 }

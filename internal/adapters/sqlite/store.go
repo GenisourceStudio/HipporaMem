@@ -49,6 +49,7 @@ func Open(ctx context.Context, path string) (*Store, error) {
 	if isInMemory(path) {
 		path = "file::memory:?cache=private"
 	}
+	path = withSQLitePragmas(path)
 	db, err := sql.Open("sqlite", path)
 	if err != nil {
 		return nil, fmt.Errorf("open sqlite %q: %w", path, err)
@@ -76,6 +77,14 @@ func Open(ctx context.Context, path string) (*Store, error) {
 	}
 
 	return s, nil
+}
+
+// withSQLitePragmas applies connection-local settings to every pooled SQLite
+// connection. A PRAGMA issued through *sql.DB affects only one connection.
+func withSQLitePragmas(path string) string {
+	separator := "?"
+	if strings.Contains(path, "?") { separator = "&" }
+	return path + separator + "_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)"
 }
 
 // isInMemory reports whether path refers to an in-memory SQLite database.

@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"crypto/sha256"
+	"errors"
 	"encoding/hex"
 	"fmt"
 	"log/slog"
@@ -54,50 +55,44 @@ func NewIngestService(store storage.Store, model Model, newID IDGenerator, logge
 // docs 10 §9, docs 15 Task 0.8). Idempotent: a repeated idempotency key
 // returns the existing event without re-enqueueing.
 func (s *IngestService) Ingest(ctx context.Context, in IngestInput) (*IngestResult, error) {
-	// Idempotency: if we've already seen this key, return the existing event.
-	if in.IdempotencyKey != "" {
-		if existing, err := s.store.Events().GetByIdempotencyKey(ctx, in.IdempotencyKey); err == nil {
-			return &IngestResult{
-				EventID:          existing.ID.String(),
-				Status:           "accepted",
-				ProcessingStatus: string(existing.ProcessingStatus),
-			}, nil
-		}
-	}
-
-	text := strings.TrimSpace(in.Content.Text)
-	eventID := s.newID()
-
-	// Normalize + persist the event envelope (docs 05 §2).
 	scopeType, err := in.Scope.ResolveType()
-	if err != nil {
-		return nil, fmt.Errorf("resolve ingest scope: %w", err)
+	if err != nil { return nil, fmt.Errorf("resolve ingest scope: %w", err) }
+	idemScope := domain.EventScope{ScopeType: scopeType, AgentID: in.Scope.AgentID, ProjectID: in.Scope.ProjectID, EventType: in.EventType}
+	text := strings.TrimSpace(in.Content.Text)
+	payloadHash := hashText(text)
+
+	// Fast path for requests whose scoped key was already accepted. The
+	// registry transaction below remains the concurrency-safe authority.
+	if in.IdempotencyKey != "" {
+		result, found, err := s.existingIngest(ctx, in.IdempotencyKey, idemScope, payloadHash)
+		if err != nil { return nil, err }
+		if found { return result, nil }
 	}
 
+	eventID := s.newID()
 	now := time.Now().UTC()
 	evt := &domain.Event{
-		ID:               eventID,
-		ScopeType:        scopeType,
-		AgentID:          in.Scope.AgentID,
-		ProjectID:        in.Scope.ProjectID,
-		EventType:        in.EventType,
-		SourceRef:        in.Source.SourceRef,
-		IdempotencyKey:   in.IdempotencyKey,
-		PayloadHash:      hashText(text),
-		OccurredAt:       now,
-		ReceivedAt:       now,
+		ID: eventID, ScopeType: scopeType, AgentID: in.Scope.AgentID,
+		ProjectID: in.Scope.ProjectID, EventType: in.EventType,
+		SourceRef: in.Source.SourceRef, IdempotencyKey: in.IdempotencyKey,
+		PayloadHash: payloadHash, OccurredAt: now, ReceivedAt: now,
 		ProcessingStatus: "pending",
 	}
-	// Rule filtering is decided before persistence so filtered events do not
-	// create a background job.
+
+	// Filtered events are persisted with their idempotency registration in one
+	// transaction, but do not enqueue a formation job.
 	if !worthProcessing(text) {
 		evt.ProcessingStatus = "filtered"
-		if err := s.store.Events().Create(ctx, evt); err != nil {
+		err := s.store.Transactions().InTx(ctx, func(tx storage.Tx) error {
+			return tx.Events().Create(ctx, evt)
+		})
+		if err != nil {
+			result, found, lookupErr := s.existingIngest(ctx, in.IdempotencyKey, idemScope, payloadHash)
+			if lookupErr != nil { return nil, lookupErr }
+			if found { return result, nil }
 			return nil, fmt.Errorf("persist filtered event: %w", err)
 		}
-		return &IngestResult{
-			EventID: eventID.String(), Status: "accepted", ProcessingStatus: "filtered",
-		}, nil
+		return &IngestResult{EventID: eventID.String(), Status: "accepted", ProcessingStatus: "filtered"}, nil
 	}
 
 	job := &domain.Job{
@@ -106,23 +101,36 @@ func (s *IngestService) Ingest(ctx context.Context, in IngestInput) (*IngestResu
 		Payload: map[string]any{"event_id": eventID.String(), "text": text},
 		MaxAttempts: 3, AvailableAt: now, CreatedAt: now, UpdatedAt: now,
 	}
-	if err := s.store.Transactions().InTx(ctx, func(tx storage.Tx) error {
-		if err := tx.Events().Create(ctx, evt); err != nil {
-			return fmt.Errorf("persist event: %w", err)
-		}
-		if err := tx.Jobs().Create(ctx, job); err != nil {
-			return fmt.Errorf("enqueue formation job: %w", err)
-		}
+	err = s.store.Transactions().InTx(ctx, func(tx storage.Tx) error {
+		if err := tx.Events().Create(ctx, evt); err != nil { return fmt.Errorf("persist event: %w", err) }
+		if err := tx.Jobs().Create(ctx, job); err != nil { return fmt.Errorf("enqueue formation job: %w", err) }
 		return nil
-	}); err != nil {
+	})
+	if err != nil {
+		if in.IdempotencyKey != "" {
+			result, found, lookupErr := s.existingIngest(ctx, in.IdempotencyKey, idemScope, payloadHash)
+			if lookupErr != nil { return nil, lookupErr }
+			if found { return result, nil }
+		}
 		return nil, fmt.Errorf("persist event and enqueue formation job: %w", err)
 	}
+	return &IngestResult{EventID: eventID.String(), Status: "accepted", ProcessingStatus: "pending"}, nil
+}
 
-	return &IngestResult{
-		EventID:          eventID.String(),
-		Status:           "accepted",
-		ProcessingStatus: "pending",
-	}, nil
+// existingIngest returns the canonical result for a scoped idempotency key.
+// Reusing a key for another payload is rejected.
+func (s *IngestService) existingIngest(ctx context.Context, key string, scope domain.EventScope, payloadHash string) (*IngestResult, bool, error) {
+	if key == "" { return nil, false, nil }
+	existing, err := s.store.Events().GetByIdempotencyKey(ctx, key, scope)
+	if err != nil {
+		var notFound *storage.ErrNotFound
+		if errors.As(err, &notFound) { return nil, false, nil }
+		return nil, false, err
+	}
+	if existing.PayloadHash != payloadHash {
+		return nil, false, fmt.Errorf("idempotency key %q was already used with a different payload", key)
+	}
+	return &IngestResult{EventID: existing.ID.String(), Status: "accepted", ProcessingStatus: string(existing.ProcessingStatus)}, true, nil
 }
 
 // JobTypeFormation is the background job type for memory formation.

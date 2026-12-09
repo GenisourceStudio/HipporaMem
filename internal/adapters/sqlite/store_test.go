@@ -136,34 +136,37 @@ func TestMemoryVersion(t *testing.T) {
 func TestEventIdempotency(t *testing.T) {
 	s := openTestStore(t)
 	ctx := context.Background()
-
 	e := &domain.Event{
-		ID:               domain.ID("evt-1"),
-		AgentID:          "agent-1",
-		EventType:        "conversation_message",
-		IdempotencyKey:   "idem-1",
-		PayloadHash:      "hash-1",
-		OccurredAt:       time.Now().UTC(),
-		ReceivedAt:       time.Now().UTC(),
-		ProcessingStatus: "received",
+		ID: domain.ID("evt-1"), AgentID: "agent-1", EventType: "conversation_message",
+		IdempotencyKey: "idem-1", PayloadHash: "hash-1",
+		OccurredAt: time.Now().UTC(), ReceivedAt: time.Now().UTC(), ProcessingStatus: "received",
 	}
-	if err := s.Events().Create(ctx, e); err != nil {
-		t.Fatalf("create event: %v", err)
-	}
+	if err := s.Events().Create(ctx, e); err != nil { t.Fatalf("create event: %v", err) }
+	scope := domain.EventScope{ScopeType: domain.ScopePersonal, AgentID: "agent-1", EventType: "conversation_message"}
+	got, err := s.Events().GetByIdempotencyKey(ctx, "idem-1", scope)
+	if err != nil { t.Fatalf("get by idempotency: %v", err) }
+	if got.ID != e.ID { t.Errorf("id = %q, want %q", got.ID, e.ID) }
 
-	got, err := s.Events().GetByIdempotencyKey(ctx, "idem-1")
-	if err != nil {
-		t.Fatalf("get by idempotency: %v", err)
-	}
-	if got.ID != e.ID {
-		t.Errorf("id = %q, want %q", got.ID, e.ID)
-	}
+	// A key can be reused under a distinct AgentID namespace.
+	other := *e
+	other.ID = domain.ID("evt-other-agent")
+	other.AgentID = "agent-2"
+	if err := s.Events().Create(ctx, &other); err != nil { t.Fatalf("create other scope: %v", err) }
+	otherScope := scope
+	otherScope.AgentID = "agent-2"
+	gotOther, err := s.Events().GetByIdempotencyKey(ctx, "idem-1", otherScope)
+	if err != nil || gotOther.ID != other.ID { t.Fatalf("other scope lookup = %v, %v; want %s", gotOther, err, other.ID) }
 
-	if _, err := s.Events().GetByIdempotencyKey(ctx, "missing"); err == nil {
+	// The same scoped key cannot leave an orphan event row on conflict.
+	duplicate := *e
+	duplicate.ID = domain.ID("evt-duplicate")
+	if err := s.Events().Create(ctx, &duplicate); err == nil { t.Fatal("expected duplicate key to fail") }
+	if _, err := s.Events().Get(ctx, duplicate.ID); err == nil { t.Fatal("duplicate event row was not rolled back") }
+
+	if _, err := s.Events().GetByIdempotencyKey(ctx, "missing", scope); err == nil {
 		t.Error("expected ErrNotFound for missing idempotency key")
-	} else if _, ok := err.(*storage.ErrNotFound); !ok {
-		t.Errorf("expected ErrNotFound, got %T", err)
-	}
+	} else if _, ok := err.(*storage.ErrNotFound); !ok { t.Errorf("expected ErrNotFound, got %T", err) }
+	if _, err := s.Events().Get(ctx, domain.ID("missing-event")); err == nil { t.Error("expected ErrNotFound for missing event ID") }
 }
 
 func TestTransaction(t *testing.T) {
@@ -236,6 +239,9 @@ func TestTransaction(t *testing.T) {
 	if !errors.Is(err, rollbackErr) { t.Fatalf("expected event/job rollback error, got %v", err) }
 	if _, err := s.Events().Get(ctx, domain.ID("evt-rollback")); err == nil {
 		t.Fatal("event written in rolled-back transaction is visible")
+	}
+	if _, err := s.Events().GetByIdempotencyKey(ctx, "idem-rollback", domain.EventScope{ScopeType: domain.ScopePersonal, AgentID: "agent"}); err == nil {
+		t.Fatal("idempotency registration from rolled-back transaction is visible")
 	}
 	if _, err := s.Jobs().Get(ctx, domain.ID("job-rollback")); err == nil {
 		t.Fatal("job written in rolled-back transaction is visible")

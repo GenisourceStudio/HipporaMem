@@ -190,6 +190,15 @@ type Source struct {
 // ProcessingStatus is the state of an ingested event's processing pipeline.
 type ProcessingStatus string
 
+// EventScope identifies the namespace in which an idempotency key is unique.
+// Empty dimensions are valid and participate in the scope comparison.
+type EventScope struct {
+	ScopeType ScopeType
+	AgentID   string
+	ProjectID string
+	EventType string
+}
+
 // Event is a normalized agent event envelope (docs 04 §3.4, docs 06 §4.5).
 // The raw payload is not retained by default; payload_hash + source_ref still
 // support duplicate detection and provenance.

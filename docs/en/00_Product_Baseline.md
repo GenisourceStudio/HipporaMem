@@ -62,7 +62,7 @@ Tenant, TenantID, organization hierarchy, and tenant isolation are not part of t
 - SQLite is the built-in and only supported database for the single-machine open-source edition.
 - Core is decoupled from SQLite through a Storage Port and SQLite Adapter.
 - Keep necessary storage boundaries, but do not pre-build multiple database adapters for a cloud edition that is not in scope.
-- The local service must support backup, restore, data inspection, and schema migrations.
+- The local service must support backup, restore, data inspection, and deterministic schema initialization. The current release does not migrate earlier prototype databases; incompatible database files must be recreated.
 - Model calls use configurable model interfaces; providers may be local or external services configured by the user.
 
 ## 7. Explicit Non-Goals
@@ -84,4 +84,4 @@ The current edition does not include:
 3. Retain AgentID as provenance/request identity, not as a default isolation filter.
 4. Do not remove Project, Scope, or agent-private capabilities just because the edition is single-user.
 5. Avoid account, tenant, and billing complexity that the current product does not need.
-6. Every schema change must preserve existing local data through migrations.
+6. The current release does not promise compatibility with or migration from earlier prototype databases; the new schema is initialized from scratch.

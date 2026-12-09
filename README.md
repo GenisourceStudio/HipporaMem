@@ -1,106 +1,209 @@
 # Hippora
 
-面向 AI Agent 的认知基础设施（Cognitive Engine）。首版聚焦 **Memory Foundation**：让 AI Agent 能记忆、检索、演进知识，而不是存储原始对话。
+[English](README_EN.md)
 
-> 产品名「Hippora」为暂定。详细设计见 `docs/`（`zh/` 中文、`en/` 英文）。
+面向个人用户的本地 AI Agent 记忆基础设施（Personal Memory Infrastructure）。Hippora 在一台个人电脑上提供一份统一的长期记忆空间，让多个本地 AI Agent 能够共享个人记忆，同时保留项目与 Agent 专属边界。
 
-## 当前状态
+> 产品名 Hippora 仍为暂定名称。产品与架构基线见 [中文文档](docs/zh/00_Product_Baseline.md) / [English docs](docs/en/00_Product_Baseline.md)。
 
-**Stage 0 — 技术验证 · 完成 ✅**
+## 产品模型
 
-- [x] Go 工程骨架（模块化单体分层）
-- [x] 配置加载（yaml + 默认值，网关地址可配）
-- [x] 领域模型核心对象 + Storage Port + SQLite Adapter
-- [x] 记忆写入闭环：事件 → 规则过滤 → LLM 抽取（Flowrig 网关）→ 校验 → 持久化
-- [x] 后台 Worker 异步化（jobs 表 + 租约认领 + 幂等重试 + 崩溃恢复）
-- [x] 检索闭环：FTS5 trigram + 中文 bigram 回退 + Scope/生命周期过滤 + RRF + Context Bundle + Token 预算
-- [x] 记忆 CRUD API（create/get/update/delete，逻辑删除 + 版本管理）
-- [x] MCP Server（stdio JSON-RPC，6 个工具复用同一 app 服务）
-- [x] Evaluation Harness（固定数据集 + Precision@K/Recall@K/MRR/nDCG + 作用域隔离）
-- [x] 向量检索 + 混合检索（Vector Port + 本地词法向量 + RRF 融合）
-- [x] 语义去重 + 冲突/生命周期（级联去重 + LLM 关系判定 + 状态机：supersede/conflict 等）
-- [x] 实体与关系（Entity/Relation/memory_entities 表 + LLM 实体提取 + 实体检索）
-- [x] 备份恢复 + 数据管理（VACUUM INTO 一致性备份 + integrity_check 验证 + 离线恢复）
-- [x] 记忆检查器 CLI（hippora-inspector：list/show/edit/rm/entities/entity）
-- [x] ADR 固化 Stage 0 实测结论（ADR-016~020）
+- **一个本地用户、一份个人记忆空间、一个本地 SQLite 数据库。**
+- 多个 AI Agent 通过 HTTP API 或 MCP 接入同一个 Hippora 实例。
+- Personal / Global 记忆默认跨 Agent 共享。
+- Project 记忆只对相同 Project 上下文可见。
+- Agent-private 记忆只对指定 Agent 可见。
+- AgentID 用于来源追踪和 Agent-private 范围判断，不代表记忆所有权，也不是经过认证的身份凭据。
+- 所有连接到同一数据库的进程共享记忆、来源数据、事件队列和持久化向量索引。
 
-## Stage 0 已验证结论（已固化为 ADR-018~020）
+当前开源版本只面向单机、单用户场景，不包含账号中心、组织、租户、订阅计费或 SaaS 云端控制面。
 
-- **FTS5 中文检索**：默认 `unicode61` 不切中文；`trigram` 可切 ≥3 字中文但 2 字无效，故 <3 字中文查询走 bigram 回退。
-- **向量检索**：Flowrig 网关当前无 embedding 模型，故用**本地词法向量**（bigram 哈希稀疏向量，纯 Go、无依赖）作基线，通过 `Vector Port` 可插拔接口预留——后续接真实 embedding 模型只需换 adapter，检索管线不变。
-- **后台任务**：DB 任务表 + 租约认领，崩溃后可恢复（已实测）。
+## 功能状态
 
-## 目录结构
+**Memory Foundation 技术验证已完成，当前进入单机开源版本打磨阶段。**
 
-```
-cmd/hippora/          HTTP 服务入口
-cmd/hippora-mcp/      MCP 服务入口（stdio）
-cmd/eval/             评测 Harness 入口
-cmd/hippora-admin/    数据管理（备份/验证/恢复/列表）
-cmd/hippora-inspector/ 记忆检查器 CLI（浏览/查看/编辑/删除）
-internal/
-  config/             配置加载
-  domain/             统一领域模型
-  storage/            Storage Port
-  adapters/sqlite/    SQLite 实现（含 FTS5 检索）
-  adapters/llm/       Flowrig 网关客户端
-  app/                Application Services（Ingest/Retrieval/Memory/Worker/Resolver）
-  httpapi/            HTTP API
-  mcp/                MCP Server
-  eval/               评测框架
-docs/zh  docs/en/     产品/架构文档
-```
+- [x] Go 模块化单体工程结构
+- [x] 个人记忆领域模型和 SQLite Storage Adapter
+- [x] 多 Agent Scope：Personal / Project / Agent-private
+- [x] 跨 Agent 个人全局记忆共享
+- [x] 事件接入、异步记忆形成、幂等重试和后台 Worker
+- [x] FTS5 全文检索、中文短词回退、向量检索和混合检索
+- [x] SQLite 持久向量索引，支持不同 HTTP / MCP 进程共享
+- [x] 记忆去重、冲突处理、版本和生命周期管理
+- [x] Entity / Relation 及实体检索
+- [x] HTTP API 与 MCP Server
+- [x] Memory Inspector CLI
+- [x] SQLite 备份、校验与恢复
+- [x] Go 单元测试、Race 检测和 go vet CI
 
-## 运行
+## 前置条件
+
+- Go 工具链：使用与仓库 `go.mod` 中声明版本兼容的 Go 工具链。
+- SQLite：通过 Go SQLite 驱动提供，无需单独安装 SQLite 命令行工具。
+- LLM 网关：事件自动抽取和摘要需要一个 Anthropic Messages 兼容接口；默认示例连接本机 Flowrig 网关。没有可用 LLM 网关时，显式记忆 CRUD 和关键词检索仍可使用，但后台抽取任务无法成功完成。
+- 向量嵌入：默认使用内置 `lexvec`，无需外部服务。也可以配置本机 Ollama 和 `nomic-embed-text` 使用语义向量。
+
+## 快速开始
+
+在仓库根目录执行：
 
 ```bash
-go run ./cmd/hippora        # HTTP 服务（127.0.0.1:8787）
-go run ./cmd/hippora-mcp    # MCP 服务（stdio）
-go run ./cmd/eval -k 10     # 评测 Harness
-go run ./cmd/hippora-admin backup [dir]   # 备份
-go run ./cmd/hippora-admin verify <备份.db>  # 完整性检查
-go run ./cmd/hippora-admin restore <备份.db> # 恢复（须先停服务）
-go run ./cmd/hippora-inspector list       # 浏览记忆
-go run ./cmd/hippora-inspector show <id>  # 查看记忆详情
+git clone https://github.com/GenisourceStudio/HipporaMem.git
+cd HipporaMem
+
+go version
+
+mkdir -p ~/.hippora
+cp config.example.yaml ~/.hippora/config.yaml
 ```
 
-配置文件示例见 [`config.example.yaml`](config.example.yaml)。未提供配置文件时使用内置默认值（Flowrig 网关 `http://127.0.0.1:3425`）。
+打开 `~/.hippora/config.yaml`，按实际环境修改：
 
-> **存储格式变更提示：** 当前版本采用新的个人记忆 Scope 模型，不兼容早期原型版本创建的 SQLite 文件。升级时请删除旧数据库文件（默认 `./data/hippora.db`）后重新启动。本阶段不提供旧数据迁移。
+- `gateway.base_url`：Flowrig 或其他兼容 Anthropic Messages API 的网关地址。
+- `gateway.token`：该网关的访问令牌。
+- `gateway.model`：网关可用的模型 ID。
+- `storage.db_path`：默认 `./hippora.db`，相对于配置文件所在目录解析。使用同一配置文件的 HTTP / MCP 进程会打开同一份数据库。
+- `embedding.provider`：默认 `lexvec`；使用 Ollama 时改为 `ollama`，并配置 `base_url` 和 `model`。
+
+默认数据库位置为 `~/.hippora/hippora.db`。Hippora 会自动创建数据库目录和文件。若使用自定义配置文件中的相对数据库路径，该路径始终以配置文件目录为基准，而不是以进程当前工作目录为基准。
+
+## 构建
 
 ```bash
-# 健康检查
+mkdir -p bin
+
+go build -o bin/hippora ./cmd/hippora
+go build -o bin/hippora-mcp ./cmd/hippora-mcp
+go build -o bin/hippora-admin ./cmd/hippora-admin
+go build -o bin/hippora-inspector ./cmd/hippora-inspector
+```
+
+## 运行 HTTP 服务
+
+```bash
+./bin/hippora --config ~/.hippora/config.yaml
+```
+
+默认只监听 `127.0.0.1:8787`。
+
+多个本地 Agent 可以通过 HTTP API 访问同一服务。不要将监听地址改为 `0.0.0.0` 后直接暴露到局域网或公网；当前版本没有提供远程访问认证体系。
+
+健康检查：
+
+```bash
 curl http://127.0.0.1:8787/health
-
-# 提交事件
-curl -X POST http://127.0.0.1:8787/api/v1/events \
-  -H "Content-Type: application/json" -H "Idempotency-Key: d1" \
-  -d '{"event_type":"conversation.completed","scope":{"agent_id":"a","project_id":"p"},"source":{"source_type":"conversation","source_ref":"s/1"},"content":{"text":"用户确认 Desktop 使用 SQLite。"}}'
-
-# 创建/读取/更新/删除记忆
-curl -X POST http://127.0.0.1:8787/api/v1/memories -H "Content-Type: application/json" -d '{"scope":{"agent_id":"a","project_id":"p"},"content":"...","cognitive_type":"semantic","content_category":"project_fact"}'
-curl "http://127.0.0.1:8787/api/v1/memories/{id}?agent_id=a&project_id=p"
-curl -X PATCH http://127.0.0.1:8787/api/v1/memories/{id} -H "Content-Type: application/json" -d '{"scope":{"agent_id":"a","project_id":"p"},"content":"..."}'
-curl -X DELETE "http://127.0.0.1:8787/api/v1/memories/{id}?agent_id=a&project_id=p"
-
-# 检索 / 构建上下文
-curl -X POST http://127.0.0.1:8787/api/v1/memories/search -H "Content-Type: application/json" -d '{"query":"SQLite","scope":{"agent_id":"a","project_id":"p"}}'
-curl -X POST http://127.0.0.1:8787/api/v1/context/build -H "Content-Type: application/json" -d '{"task":"...","scope":{"agent_id":"a","project_id":"p"},"token_budget":3000}'
 ```
+
+## 接入 MCP Agent
+
+MCP Server 使用 stdio。不同 Agent 的 MCP 配置文件格式可能不同，以下是常见的 `mcpServers` 配置结构；将二进制和配置文件路径替换为本机绝对路径：
+
+```json
+{
+  "mcpServers": {
+    "hippora": {
+      "command": "/absolute/path/to/HipporaMem/bin/hippora-mcp",
+      "args": [
+        "--config",
+        "/absolute/path/to/.hippora/config.yaml"
+      ]
+    }
+  }
+}
+```
+
+每个 Agent 的 MCP 客户端可以启动自己的 Hippora MCP 进程。只要它们使用同一个配置文件，就会访问同一份 SQLite 记忆、事件队列和持久化向量索引。MCP 进程会启动后台 Worker，负责消费事件接入产生的记忆形成任务。
+
+## HTTP API 示例
+
+提交事件（需要可用的 LLM 网关完成后台抽取）：
+
+```bash
+curl -X POST http://127.0.0.1:8787/api/v1/events \
+  -H "Content-Type: application/json" \
+  -H "Idempotency-Key: event-001" \
+  -d '{
+    "event_type": "conversation.completed",
+    "scope": {"agent_id": "agent-a", "project_id": "project-1"},
+    "source": {"source_type": "conversation", "source_ref": "session/001"},
+    "content": {"text": "用户确认 Hippora 的单机版使用 SQLite，并由多个 Agent 共享个人记忆。"}
+  }'
+```
+
+创建、读取、更新和删除记忆：
+
+```bash
+# Create
+curl -X POST http://127.0.0.1:8787/api/v1/memories \
+  -H "Content-Type: application/json" \
+  -d '{"scope":{"agent_id":"agent-a","project_id":"project-1"},"content":"项目使用 Go。","cognitive_type":"semantic","content_category":"project_fact"}'
+
+# Get：Project / Agent-private 记忆需要提供请求上下文
+curl "http://127.0.0.1:8787/api/v1/memories/{id}?agent_id=agent-a&project_id=project-1"
+
+# Update：请求体必须包含 scope
+curl -X PATCH http://127.0.0.1:8787/api/v1/memories/{id} \
+  -H "Content-Type: application/json" \
+  -d '{"scope":{"agent_id":"agent-a","project_id":"project-1"},"content":"项目使用 Go 1.27。"}'
+
+# Delete：通过 query 参数传入请求上下文
+curl -X DELETE "http://127.0.0.1:8787/api/v1/memories/{id}?agent_id=agent-a&project_id=project-1"
+```
+
+检索：
+
+```bash
+curl -X POST http://127.0.0.1:8787/api/v1/memories/search \
+  -H "Content-Type: application/json" \
+  -d '{"query":"项目使用什么语言？","scope":{"agent_id":"agent-b","project_id":"project-1"}}'
+```
+
+Agent B 在相同 Project 上下文中可以检索 Agent A 写入的 Personal / Global 和同项目记忆；Agent-private 记忆仍受 AgentID 限制。
+
+## 数据管理
+
+```bash
+# 备份（默认写入 ./backups）
+./bin/hippora-admin --config ~/.hippora/config.yaml backup
+
+# 校验备份
+./bin/hippora-admin --config ~/.hippora/config.yaml verify <backup.db>
+
+# 恢复（必须先停止所有 Hippora HTTP / MCP 进程）
+./bin/hippora-admin --config ~/.hippora/config.yaml restore <backup.db>
+
+# 浏览 / 查看 / 编辑 / 删除记忆
+./bin/hippora-inspector --config ~/.hippora/config.yaml list
+./bin/hippora-inspector --config ~/.hippora/config.yaml show <memory-id>
+```
+
+当前版本不提供早期原型数据库的数据迁移。若从不兼容的原型版本升级，请先备份需要保留的数据，并按当前版本说明重新初始化数据库；不要直接让新版本打开旧数据库。
+
+## 安全边界
+
+- HTTP 服务默认仅监听回环地址。
+- 当前没有账号体系或远程 API 身份认证。
+- AgentID 是本地请求上下文，不是密码或可信身份凭据；同一台电脑上的进程可以伪造 AgentID。
+- Scope 规则用于正常 Agent 接入流程中的逻辑可见性控制，不是抵御恶意本地进程的安全沙箱。
+- 不要把包含个人记忆的 SQLite 数据库或备份文件提交到 Git。
 
 ## 测试
 
 ```bash
 go test ./...
+go test -race ./...
+go vet ./...
 ```
 
-## 路线图
+## 文档
 
-见 `docs/zh/15_Roadmap.md`。Stage 0 分 4 轮，现已全部完成：
+- [产品基线（中文）](docs/zh/00_Product_Baseline.md)
+- [产品基线（English）](docs/en/00_Product_Baseline.md)
+- [PRD（中文）](docs/zh/02_PRD.md)
+- [系统架构（中文）](docs/zh/10_System_Architecture.md)
+- [API 设计（中文）](docs/zh/13_API_Design.md)
+- [安全与隐私（中文）](docs/zh/14_Security_And_Privacy.md)
 
-1. **Round 1**（完成）工程骨架 + 领域模型 + SQLite
-2. **Round 2**（完成）记忆写入闭环
-3. **Round 3**（完成）检索闭环 + 上下文组装
-4. **Round 4**（完成）API + MCP + 评测雏形
+## 许可证
 
-下一阶段为 **Stage 1 — Personal Memory Foundation**（个人记忆基础设施）。产品边界、跨 Agent 共享原则与本地存储约束见 [`docs/zh/00_Product_Baseline.md`](docs/zh/00_Product_Baseline.md) 和 [`docs/en/00_Product_Baseline.md`](docs/en/00_Product_Baseline.md)。
+仓库目前尚未包含 `LICENSE` 文件。选择并添加开源许可证是公开发布前的必要事项；在许可证确定前，请不要将本项目描述为已采用 MIT、Apache-2.0 或其他特定开源许可证。

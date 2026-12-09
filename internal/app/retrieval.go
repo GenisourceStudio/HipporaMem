@@ -199,7 +199,12 @@ func (s *RetrievalService) searchVector(ctx context.Context, query string, filte
 // per call), so callers searching several scopes for the same query should
 // embed once and reuse the vector here (docs 18 §10.5).
 func (s *RetrievalService) searchVectorWithVec(ctx context.Context, vec storage.Vector, filter domain.SearchFilter, limit int) ([]domain.SearchResult, error) {
-	hits, err := s.index.Search(ctx, vec, limit, vectorMinSimilarity)
+	// Vector indexes rank globally, while visibility and lifecycle rules are
+	// applied against canonical memories below. Asking for only the global
+	// top-N before filtering can let unrelated scopes (or deleted/stale rows)
+	// crowd out every eligible result. Request all qualifying hits, then apply
+	// the caller's limit after authoritative filtering.
+	hits, err := s.index.Search(ctx, vec, 0, vectorMinSimilarity)
 	if err != nil {
 		return nil, err
 	}
@@ -220,6 +225,9 @@ func (s *RetrievalService) searchVectorWithVec(ctx context.Context, vec storage.
 			RawSimilarity:  hit.Similarity,
 			MatchedRoutes:  []string{"vector"},
 		})
+		if limit > 0 && len(out) >= limit {
+			break
+		}
 	}
 	return out, nil
 }

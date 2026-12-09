@@ -113,6 +113,8 @@ func TestIndexSearchRanksBySimilarity(t *testing.T) {
 	if hits[0].Similarity < hits[1].Similarity {
 		t.Errorf("results not sorted by similarity")
 	}
+}
+
 func TestVectorCodecRoundTrip(t *testing.T) {
 	embedder := NewEmbedder(Options{})
 	original := denseVector{0.25, -0.5, 0.75, 1.0}

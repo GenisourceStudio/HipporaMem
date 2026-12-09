@@ -113,7 +113,8 @@ Rules:
 
 - type supports personal, project, and agent_private.
 - If type is omitted on write, project_id implies project; otherwise the scope is personal.
-- Project scope requires project_id; agent_private requires agent_id.
+- Project scope requires project_id; Personal and Agent-private scopes must not include project_id.
+- Agent-private requires agent_id; this AgentID is a visibility constraint, not memory ownership.
 - On retrieval, agent_id and project_id identify the current agent and project context. By default, results include Personal global memories, the current Project memories, and the current Agent's Agent-private memories.
 - AgentID is used for provenance and Agent-private visibility; it is not an authentication credential.
 - All retrieval routes must enforce the same Scope visibility rules.

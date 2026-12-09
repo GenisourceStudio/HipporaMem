@@ -48,6 +48,14 @@ func (r *jobRepo) Get(ctx context.Context, id domain.ID) (*domain.Job, error) {
 // lease expiry. An expired final-attempt lease is terminally failed instead
 // of remaining stuck in processing forever.
 func (r *jobRepo) Claim(ctx context.Context, workerID string, until time.Time) (*domain.Job, error) {
+	if db, ok := r.db.(*sql.DB); ok {
+		tx, err := db.BeginTx(ctx, nil)
+		if err != nil { return nil, fmt.Errorf("begin job claim transaction: %w", err) }
+		job, err := (&jobRepo{db: tx}).claimAt(ctx, workerID, until, time.Now().UTC())
+		if err != nil { _ = tx.Rollback(); return nil, err }
+		if err := tx.Commit(); err != nil { return nil, fmt.Errorf("commit job claim transaction: %w", err) }
+		return job, nil
+	}
 	return r.claimAt(ctx, workerID, until, time.Now().UTC())
 }
 
@@ -56,6 +64,16 @@ func (r *jobRepo) Claim(ctx context.Context, workerID string, until time.Time) (
 func (r *jobRepo) claimAt(ctx context.Context, workerID string, until, nowTime time.Time) (*domain.Job, error) {
 	now := nowTime.UTC().Format(timeRFC3339Nano)
 	leaseUntil := until.UTC().Format(timeRFC3339Nano)
+
+	if _, err := r.db.ExecContext(ctx, `
+		UPDATE events SET processing_status = 'failed'
+		WHERE id IN (
+			SELECT json_extract(payload_json, '$.event_id') FROM jobs
+			WHERE status = 'processing' AND locked_at IS NOT NULL
+			  AND julianday(locked_at) <= julianday(?) AND attempt_count >= max_attempts
+			  AND json_extract(payload_json, '$.event_id') IS NOT NULL
+		)
+	`, now); err != nil { return nil, fmt.Errorf("fail events with exhausted expired leases: %w", err) }
 
 	if _, err := r.db.ExecContext(ctx, `
 		UPDATE jobs

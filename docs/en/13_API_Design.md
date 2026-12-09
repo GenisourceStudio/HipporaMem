@@ -256,11 +256,11 @@ Request:
 
 Get a single memory. Agent-facing requests must provide the current context through agent_id and project_id query parameters (omit project_id when there is no project). Personal memories are always visible; Project and Agent-private memories are checked against the Scope rules. Out-of-scope requests return 404.
 
+### 7.5 Update Memory
+
 `PATCH /api/v1/memories/{memory_id}`
 
 Update memory content or metadata. The JSON body must include `scope` using the structure in Section 5. The service checks visibility in that context before applying the update.
-
-### 7.5 Update Memory
 
 Important fact updates should enter version management.
 

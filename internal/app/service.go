@@ -131,4 +131,5 @@ type IngestResult struct {
 	EventID          string
 	Status           string
 	ProcessingStatus string
+	Duplicate        bool
 }

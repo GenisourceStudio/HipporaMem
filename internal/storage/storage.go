@@ -128,6 +128,12 @@ type SummaryTurn struct {
 // SummaryPendingRepository tracks turns accumulated per scope until the
 // SoMem-style dual threshold (tokens or idle) fires (docs 18 §10).
 type SummaryPendingRepository interface {
+	// Append atomically adds one turn and its token estimate to a scope's batch.
+	Append(ctx context.Context, agentID, projectID string, turn SummaryTurn, tokenDelta int, at time.Time) error
+	// TakeReady atomically removes and returns threshold-crossed batches. Call
+	// inside a storage transaction together with creation of summary jobs.
+	TakeReady(ctx context.Context, now time.Time, tokenThreshold int, idleAfter time.Duration) ([]*PendingSummary, error)
+
 	Upsert(ctx context.Context, p *PendingSummary) error
 	List(ctx context.Context) ([]*PendingSummary, error)
 	Delete(ctx context.Context, agentID, projectID string) error
@@ -160,6 +166,7 @@ type Tx interface {
 	Sources() SourceRepository
 	Events() EventRepository
 	Jobs() JobRepository
+	SummaryPending() SummaryPendingRepository
 }
 
 // ErrNotFound is returned by repositories when a requested record does not

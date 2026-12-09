@@ -42,7 +42,7 @@
 - SQLite：通过 Go SQLite 驱动提供，无需单独安装 SQLite 命令行工具。
 - LLM 网关：事件自动抽取和摘要需要一个 Anthropic Messages 兼容接口；默认示例连接本机 Flowrig 网关。没有可用 LLM 网关时，显式记忆 CRUD 和关键词检索仍可使用，但后台抽取任务无法成功完成。
 - 向量嵌入：默认使用内置 `lexvec`，无需外部服务。也可以配置本机 Ollama 和 `nomic-embed-text` 使用语义向量。
-- 对话摘要归纳：通过 `summary.enabled: true` 可选启用，默认关闭。当前自动摘要触发由 HTTP 接入路径提供；MCP 接入仍执行常规异步记忆形成，不自动累积摘要任务。
+- 对话摘要归纳：通过 `summary.enabled: true` 可选启用，默认关闭。启用后 HTTP 与 MCP 接入会将对话轮次追加到同一 SQLite 摘要队列；由运行中的摘要触发器原子消费并创建摘要任务。
 
 ## 快速开始
 

@@ -100,7 +100,7 @@ func (s *Server) handleIngestEvent(w http.ResponseWriter, r *http.Request) {
 		Content:        req.Content,
 		IdempotencyKey: idempotencyKey,
 	})
-	if err == nil && s.trigger != nil {
+	if err == nil && s.trigger != nil && !result.Duplicate {
 		if oerr := s.trigger.Observe(r.Context(), req.Scope.AgentID, req.Scope.ProjectID,
 			storage.SummaryTurn{Speaker: req.Source.SourceRef, DiaID: result.EventID, Text: req.Content.Text}); oerr != nil {
 			s.logger.Warn("summary observe failed", "err", oerr)

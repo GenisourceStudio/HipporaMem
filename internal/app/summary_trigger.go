@@ -48,48 +48,51 @@ func NewSummaryTrigger(store storage.Store, summaries *SummaryService, opts Summ
 // Observe records a new turn for a scope. It is cheap and called from the
 // online ingest path; no LLM call happens here.
 func (t *SummaryTrigger) Observe(ctx context.Context, agentID, projectID string, turn storage.SummaryTurn) error {
-	pending, err := t.store.SummaryPending().List(ctx)
-	if err != nil { return err }
-	var found *storage.PendingSummary
-	for _, p := range pending {
-		if p.AgentID == agentID && p.ProjectID == projectID { found = p; break }
-	}
-	if found == nil {
-		found = &storage.PendingSummary{AgentID: agentID, ProjectID: projectID}
-	}
-	found.Turns = append(found.Turns, turn)
-	found.Tokens += estimateTurnTokens(turn.Text)
-	found.LastMessageAt = t.now()
-	return t.store.SummaryPending().Upsert(ctx, found)
+	return t.store.SummaryPending().Append(
+		ctx, agentID, projectID, turn, estimateTurnTokens(turn.Text), t.now(),
+	)
 }
 
 // Check evaluates all pending scopes and enqueues summary jobs for those that
 // crossed a threshold. Returns the number of jobs enqueued.
 func (t *SummaryTrigger) Check(ctx context.Context) (int, error) {
-	pending, err := t.store.SummaryPending().List(ctx)
-	if err != nil { return 0, err }
-	enqueued := 0
-	for _, p := range pending {
-		fire := p.Tokens >= t.tokenThreshold ||
-			(len(p.Turns) > 0 && t.now().Sub(p.LastMessageAt) >= t.idleAfter)
-		if !fire { continue }
-
-		turns := make([]SummaryTurn, 0, len(p.Turns))
-		for _, st := range p.Turns {
-			turns = append(turns, SummaryTurn{Speaker: st.Speaker, DiaID: st.DiaID, Text: st.Text, SessionDate: st.SessionDate})
+	var batches []*storage.PendingSummary
+	err := t.store.Transactions().InTx(ctx, func(tx storage.Tx) error {
+		var err error
+		batches, err = tx.SummaryPending().TakeReady(ctx, t.now(), t.tokenThreshold, t.idleAfter)
+		if err != nil {
+			return err
 		}
-		if err := t.summaries.Enqueue(ctx, p.AgentID, p.ProjectID, turns); err != nil {
-			t.logger.Error("enqueue summary job", "agent", p.AgentID, "project", p.ProjectID, "err", err)
-			continue
+		for _, batch := range batches {
+			turns := make([]SummaryTurn, 0, len(batch.Turns))
+			for _, turn := range batch.Turns {
+				turns = append(turns, SummaryTurn{
+					Speaker: turn.Speaker, DiaID: turn.DiaID,
+					Text: turn.Text, SessionDate: turn.SessionDate,
+				})
+			}
+			job, err := t.summaries.newJob(batch.AgentID, batch.ProjectID, turns)
+			if err != nil {
+				return err
+			}
+			if job == nil {
+				continue
+			}
+			if err := tx.Jobs().Create(ctx, job); err != nil {
+				return err
+			}
 		}
-		if err := t.store.SummaryPending().Delete(ctx, p.AgentID, p.ProjectID); err != nil {
-			t.logger.Warn("clear pending summary", "agent", p.AgentID, "err", err)
-		}
-		enqueued++
-		t.logger.Info("summary trigger fired", "agent", p.AgentID, "project", p.ProjectID,
-			"turns", len(p.Turns), "tokens", p.Tokens)
+		return nil
+	})
+	if err != nil {
+		return 0, err
 	}
-	return enqueued, nil
+
+	for _, batch := range batches {
+		t.logger.Info("summary trigger fired", "agent", batch.AgentID, "project", batch.ProjectID,
+			"turns", len(batch.Turns), "tokens", batch.Tokens)
+	}
+	return len(batches), nil
 }
 
 // Run loops calling Check until ctx is cancelled.

@@ -130,7 +130,10 @@ func (s *IngestService) existingIngest(ctx context.Context, key string, scope do
 	if existing.PayloadHash != payloadHash {
 		return nil, false, fmt.Errorf("idempotency key %q was already used with a different payload", key)
 	}
-	return &IngestResult{EventID: existing.ID.String(), Status: "accepted", ProcessingStatus: string(existing.ProcessingStatus)}, true, nil
+	return &IngestResult{
+		EventID: existing.ID.String(), Status: "accepted",
+		ProcessingStatus: string(existing.ProcessingStatus), Duplicate: true,
+	}, true, nil
 }
 
 // JobTypeFormation is the background job type for memory formation.

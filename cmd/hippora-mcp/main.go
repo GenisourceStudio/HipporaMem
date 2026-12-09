@@ -79,6 +79,15 @@ func main() {
 	go worker.Run(ctx)
 
 	server := mcp.New(ingest, retrieval, memories, os.Stdin, os.Stdout)
+	if cfg.Summary.Enabled {
+		trigger := app.NewSummaryTrigger(store, summaries, app.SummaryTriggerOptions{
+			TokenThreshold: cfg.Summary.TokenThreshold,
+			IdleAfter:      cfg.Summary.IdleAfter,
+			CheckInterval:  cfg.Summary.CheckInterval,
+		}, logger)
+		go trigger.Run(ctx)
+		server = server.WithSummaryTrigger(trigger)
+	}
 	if err := server.Serve(ctx); err != nil {
 		logger.Error("mcp serve", "err", err)
 		os.Exit(1)

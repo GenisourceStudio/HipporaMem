@@ -63,28 +63,35 @@ type SummaryJobInput struct {
 // Enqueue queues a background summary job. Unlike Generate (synchronous), this
 // lets the Worker distil lazily and keeps the online ingest path fast.
 func (s *SummaryService) Enqueue(ctx context.Context, agentID, projectID string, turns []SummaryTurn) error {
-	if len(turns) == 0 {
-		return nil
-	}
-	payload, err := json.Marshal(SummaryJobInput{AgentID: agentID, ProjectID: projectID, Turns: turns})
+	job, err := s.newJob(agentID, projectID, turns)
 	if err != nil {
-		return fmt.Errorf("marshal summary job: %w", err)
+		return err
 	}
-	now := time.Now().UTC()
-	job := &domain.Job{
-		ID:          s.newID(),
-		JobType:     JobTypeSummary,
-		Status:      domain.JobPending,
-		Payload:     map[string]any{"input": string(payload)},
-		MaxAttempts: 3,
-		AvailableAt: now,
-		CreatedAt:   now,
-		UpdatedAt:   now,
+	if job == nil {
+		return nil
 	}
 	if err := s.store.Jobs().Create(ctx, job); err != nil {
 		return fmt.Errorf("enqueue summary job: %w", err)
 	}
 	return nil
+}
+
+// newJob builds a summary job without persisting it. SummaryTrigger uses this
+// inside the same transaction that removes the pending batch.
+func (s *SummaryService) newJob(agentID, projectID string, turns []SummaryTurn) (*domain.Job, error) {
+	if len(turns) == 0 {
+		return nil, nil
+	}
+	payload, err := json.Marshal(SummaryJobInput{AgentID: agentID, ProjectID: projectID, Turns: turns})
+	if err != nil {
+		return nil, fmt.Errorf("marshal summary job: %w", err)
+	}
+	now := time.Now().UTC()
+	return &domain.Job{
+		ID: s.newID(), JobType: JobTypeSummary, Status: domain.JobPending,
+		Payload: map[string]any{"input": string(payload)}, MaxAttempts: 3,
+		AvailableAt: now, CreatedAt: now, UpdatedAt: now,
+	}, nil
 }
 
 // NewSummaryService builds a SummaryService.

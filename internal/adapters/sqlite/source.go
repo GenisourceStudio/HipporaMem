@@ -25,7 +25,7 @@ func (r *sourceRepo) Create(ctx context.Context, s *domain.Source) error {
 			id, source_type, source_ref, source_event_id,
 			actor, event_at, evidence_pointer, trust_level, raw_content_retained,
 			metadata_json, created_at
-		) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		) VALUES (?,?,?,?,?,?,?,?,?,?,?)`,
 		s.ID.String(), string(s.SourceType), s.SourceRef, s.SourceEventID.String(),
 		s.Actor, fmtTime(s.EventAt), s.EvidencePointer, s.TrustLevel, rawRetained,
 		meta, nowISO(),

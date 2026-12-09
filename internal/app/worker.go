@@ -12,9 +12,9 @@ import (
 	"hippora/internal/storage"
 )
 
-// Worker polls the jobs table for pending formation jobs and executes them.
-// It supports lease-based claiming so a crashed worker's jobs are recovered by
-// the next run, and bounded retries with backoff (docs 10 §9, docs 15 Task 0.8).
+// Worker polls the jobs table and executes queued work. It renews leases while
+// work is running and fences state transitions by worker identity so an
+// expired worker cannot overwrite a later claim.
 type Worker struct {
 	store        storage.Store
 	ingest       *IngestService
@@ -27,14 +27,10 @@ type Worker struct {
 
 // WorkerOptions configures a Worker.
 type WorkerOptions struct {
-	// LeaseTTL is how long a claimed job's lease lasts before another worker
-	// may reclaim it (default 1 minute).
-	LeaseTTL time.Duration
-	// PollInterval is how long to sleep when no job is available (default 1s).
+	LeaseTTL     time.Duration
 	PollInterval time.Duration
 }
 
-// NewWorker builds a Worker.
 func NewWorker(store storage.Store, ingest *IngestService, logger *slog.Logger, opts WorkerOptions) *Worker {
 	if opts.LeaseTTL <= 0 {
 		opts.LeaseTTL = time.Minute
@@ -46,17 +42,12 @@ func NewWorker(store storage.Store, ingest *IngestService, logger *slog.Logger, 
 		logger = slog.Default()
 	}
 	return &Worker{
-		store:        store,
-		ingest:       ingest,
-		id:           randomWorkerID(),
-		leaseTTL:     opts.LeaseTTL,
-		pollInterval: opts.PollInterval,
-		logger:       logger,
+		store: store, ingest: ingest, id: randomWorkerID(),
+		leaseTTL: opts.LeaseTTL, pollInterval: opts.PollInterval, logger: logger,
 	}
 }
 
-// WithSummaryService enables summary jobs. Without it, summary jobs are
-// drained as unknown (completed without work).
+// WithSummaryService enables summary jobs.
 func (w *Worker) WithSummaryService(s *SummaryService) *Worker {
 	w.summary = s
 	return w
@@ -85,7 +76,7 @@ func (w *Worker) Run(ctx context.Context) {
 }
 
 // step claims and processes at most one job, returning whether any work was
-// done.
+// done. A heartbeat keeps the lease alive during long LLM / embedding calls.
 func (w *Worker) step(ctx context.Context) bool {
 	job, err := w.store.Jobs().Claim(ctx, w.id, time.Now().Add(w.leaseTTL))
 	if err != nil {
@@ -99,79 +90,105 @@ func (w *Worker) step(ctx context.Context) bool {
 
 	w.logger.Info("processing job", "job_id", job.ID.String(), "type", job.JobType, "attempt", job.AttemptCount)
 
+	workCtx, cancelWork := context.WithCancel(ctx)
+	stopRenewal := make(chan struct{})
+	renewalDone := make(chan struct{})
+	go func() {
+		defer close(renewalDone)
+		interval := w.leaseTTL / 3
+		if interval <= 0 {
+			interval = time.Millisecond
+		}
+		ticker := time.NewTicker(interval)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-stopRenewal:
+				return
+			case <-ticker.C:
+				if err := w.store.Jobs().RenewLease(ctx, job.ID, w.id, time.Now().Add(w.leaseTTL)); err != nil {
+					if ctx.Err() == nil {
+						w.logger.Warn("job lease renewal failed; cancelling work", "job_id", job.ID.String(), "err", err)
+						cancelWork()
+					}
+					return
+				}
+			}
+		}
+	}()
+
 	switch job.JobType {
 	case JobTypeFormation:
-		w.processFormation(ctx, job)
+		w.processFormation(workCtx, ctx, job)
 	case JobTypeSummary:
-		w.processSummary(ctx, job)
+		w.processSummary(workCtx, ctx, job)
 	default:
-		w.logger.Warn("unknown job type", "job_id", job.ID.String(), "type", job.JobType)
-		_ = w.store.Jobs().Complete(ctx, job.ID)
+		w.recordFailure(ctx, job, errors.New("unsupported job type: "+job.JobType))
 	}
+
+	close(stopRenewal)
+	<-renewalDone
+	cancelWork()
 	return true
 }
 
-func (w *Worker) processFormation(ctx context.Context, job *domain.Job) {
-	eventIDStr, _ := job.Payload["event_id"].(string)
-	text, _ := job.Payload["text"].(string)
-	eventID := domain.ID(eventIDStr)
-
-	if _, err := w.ingest.ProcessFormation(ctx, eventID, text); err != nil {
-		w.logger.Error("formation failed", "job_id", job.ID.String(), "err", err)
-
-		if job.AttemptCount >= job.MaxAttempts {
-			w.logger.Error("job exhausted retries", "job_id", job.ID.String(), "attempts", job.AttemptCount)
-			_ = w.store.Jobs().Complete(ctx, job.ID) // terminal: mark done to avoid infinite retry
-			return
-		}
-
-		// Backoff: exponential, capped.
-		retryAt := time.Now().Add(backoffFor(job.AttemptCount))
-		if err := w.store.Jobs().Fail(ctx, job.ID, err.Error(), retryAt); err != nil {
-			w.logger.Warn("fail job failed", "job_id", job.ID.String(), "err", err)
-		}
+func (w *Worker) processFormation(workCtx, commitCtx context.Context, job *domain.Job) {
+	if w.ingest == nil {
+		w.recordFailure(commitCtx, job, errors.New("formation service is not configured"))
 		return
 	}
-
-	if err := w.store.Jobs().Complete(ctx, job.ID); err != nil {
+	eventIDStr, _ := job.Payload["event_id"].(string)
+	text, _ := job.Payload["text"].(string)
+	if eventIDStr == "" || text == "" {
+		w.recordFailure(commitCtx, job, errors.New("formation job payload is missing event_id or text"))
+		return
+	}
+	if _, err := w.ingest.ProcessFormation(workCtx, domain.ID(eventIDStr), text); err != nil {
+		w.logger.Error("formation failed", "job_id", job.ID.String(), "err", err)
+		w.recordFailure(commitCtx, job, err)
+		return
+	}
+	if err := w.store.Jobs().Complete(commitCtx, job.ID, w.id); err != nil {
 		w.logger.Warn("complete job failed", "job_id", job.ID.String(), "err", err)
 	}
 }
 
-// processSummary runs the summary-distillation job. Payload carries the
-// serialized SummaryTurns plus scope; the service generates and persists facts.
-func (w *Worker) processSummary(ctx context.Context, job *domain.Job) {
+func (w *Worker) processSummary(workCtx, commitCtx context.Context, job *domain.Job) {
 	if w.summary == nil {
-		w.logger.Warn("summary job but no SummaryService configured", "job_id", job.ID.String())
-		_ = w.store.Jobs().Complete(ctx, job.ID)
+		w.recordFailure(commitCtx, job, errors.New("summary service is not configured"))
 		return
 	}
-
 	raw, ok := job.Payload["input"].(string)
-	if !ok {
-		w.logger.Error("summary job missing input", "job_id", job.ID.String())
-		_ = w.store.Jobs().Complete(ctx, job.ID)
+	if !ok || raw == "" {
+		w.recordFailure(commitCtx, job, errors.New("summary job payload is missing input"))
 		return
 	}
 	var in SummaryJobInput
 	if err := json.Unmarshal([]byte(raw), &in); err != nil {
-		w.logger.Error("decode summary job", "job_id", job.ID.String(), "err", err)
-		_ = w.store.Jobs().Complete(ctx, job.ID)
+		w.recordFailure(commitCtx, job, err)
 		return
 	}
-
-	if _, err := w.summary.Generate(ctx, in.AgentID, in.ProjectID, in.Turns); err != nil {
+	if _, err := w.summary.Generate(workCtx, in.AgentID, in.ProjectID, in.Turns); err != nil {
 		w.logger.Error("summary failed", "job_id", job.ID.String(), "err", err)
-		if job.AttemptCount >= job.MaxAttempts {
-			_ = w.store.Jobs().Complete(ctx, job.ID)
-			return
-		}
-		retryAt := time.Now().Add(backoffFor(job.AttemptCount))
-		_ = w.store.Jobs().Fail(ctx, job.ID, err.Error(), retryAt)
+		w.recordFailure(commitCtx, job, err)
 		return
 	}
-	if err := w.store.Jobs().Complete(ctx, job.ID); err != nil {
+	if err := w.store.Jobs().Complete(commitCtx, job.ID, w.id); err != nil {
 		w.logger.Warn("complete summary job failed", "job_id", job.ID.String(), "err", err)
+	}
+}
+
+func (w *Worker) recordFailure(ctx context.Context, job *domain.Job, cause error) {
+	terminal := job.AttemptCount >= job.MaxAttempts
+	retryAt := time.Now().Add(backoffFor(job.AttemptCount))
+	if terminal {
+		retryAt = time.Time{}
+		w.logger.Error("job exhausted retries", "job_id", job.ID.String(), "attempts", job.AttemptCount, "cause", cause)
+	}
+	if err := w.store.Jobs().Fail(ctx, job.ID, w.id, cause.Error(), retryAt, terminal); err != nil {
+		w.logger.Warn("record job failure failed", "job_id", job.ID.String(), "err", err)
 	}
 }
 

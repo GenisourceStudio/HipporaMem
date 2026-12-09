@@ -9,6 +9,7 @@ package storage
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"hippora/internal/domain"
@@ -63,6 +64,9 @@ type EventRepository interface {
 	UpdateStatus(ctx context.Context, id domain.ID, status domain.ProcessingStatus) error
 }
 
+// ErrLeaseLost means a worker no longer owns the active lease for a job.
+var ErrLeaseLost = errors.New("job lease lost")
+
 // JobRepository persists background jobs.
 type JobRepository interface {
 	Create(ctx context.Context, j *domain.Job) error
@@ -73,12 +77,15 @@ type JobRepository interface {
 	// ErrNotFound when no job is available.
 	Claim(ctx context.Context, workerID string, until time.Time) (*domain.Job, error)
 
-	// Complete marks a job succeeded.
-	Complete(ctx context.Context, id domain.ID) error
+	// RenewLease extends a processing job's lease while it is still owned and
+	// has not expired.
+	RenewLease(ctx context.Context, id domain.ID, workerID string, until time.Time) error
 
-	// Fail marks a job failed (or retrying) with an error message and next
-	// availability time.
-	Fail(ctx context.Context, id domain.ID, errMsg string, retryAt time.Time) error
+	// Complete marks a job succeeded only when workerID still owns its lease.
+	Complete(ctx context.Context, id domain.ID, workerID string) error
+
+	// Fail releases an owned job for retry, or marks it terminal when exhausted.
+	Fail(ctx context.Context, id domain.ID, workerID, errMsg string, retryAt time.Time, terminal bool) error
 }
 
 // EntityRepository persists knowledge entities (docs 06 §4.6).

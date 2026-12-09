@@ -16,9 +16,22 @@ type fakeModel struct {
 	result      *domain.ExtractionResult
 	err         error
 	compareKind domain.ResolutionKind
+	started     chan struct{}
+	wait        <-chan struct{}
+	startOnce   sync.Once
 }
 
 func (f *fakeModel) Extract(ctx context.Context, text string) (*domain.ExtractionResult, Usage, error) {
+	if f.started != nil {
+		f.startOnce.Do(func() { close(f.started) })
+	}
+	if f.wait != nil {
+		select {
+		case <-f.wait:
+		case <-ctx.Done():
+			return nil, Usage{}, ctx.Err()
+		}
+	}
 	if f.err != nil {
 		return nil, Usage{}, f.err
 	}

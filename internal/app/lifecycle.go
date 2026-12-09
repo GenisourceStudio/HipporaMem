@@ -187,6 +187,7 @@ func (r *Resolver) createMemoryWithStatusAndSupersede(ctx context.Context, evt *
 		SourceRef:       evt.SourceRef,
 		SourceEventID:   evt.ID,
 		EvidencePointer: cand.Evidence.SourceRef,
+		Actor:           evt.AgentID,
 		TrustLevel:      1.0,
 		CreatedAt:       now(),
 	}

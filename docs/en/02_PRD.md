@@ -91,9 +91,9 @@ Requirements:
 - Accept conversation-derived input.
 - Accept explicit memory instructions.
 - Normalize timestamps and source metadata.
-- Validate caller identity and scope.
+- Record the requesting agent as provenance and validate the ScopeType, ProjectID, and AgentID combination.
 - Support idempotency keys.
-- Reject invalid or unauthorized requests.
+- Reject malformed requests and invalid scope combinations.
 
 ### 5.2 Memory Formation
 

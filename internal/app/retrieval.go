@@ -155,6 +155,22 @@ func (s *RetrievalService) SearchMulti(ctx context.Context, query string, scopes
 		}
 	}
 
+	// A global or project memory is intentionally visible in more than one
+	// requested scope. Merge the fan-out by canonical memory ID so shared
+	// memories are emitted once rather than duplicated per agent.
+	seen := make(map[string]bool, len(merged.Items))
+	uniqueItems := make([]domain.ContextItem, 0, len(merged.Items))
+	estTokens = 0
+	for _, item := range merged.Items {
+		if seen[item.MemoryID] {
+			continue
+		}
+		seen[item.MemoryID] = true
+		uniqueItems = append(uniqueItems, item)
+		estTokens += estimateTokens(item.Content)
+	}
+	merged.Items = uniqueItems
+
 	merged.Meta = domain.ContextMeta{
 		EstimatedTokens: estTokens,
 		RetrievalRoutes: routes,

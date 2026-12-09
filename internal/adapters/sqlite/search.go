@@ -22,7 +22,7 @@ func (r *memoryRepo) Search(ctx context.Context, query string, filter domain.Sea
 	query = strings.TrimSpace(query)
 
 	// Exact route: a query that is exactly a memory ID resolves directly.
-	if m, err := r.Get(ctx, domain.ID(query)); err == nil && m.Status != domain.StatusDeleted {
+	if m, err := r.Get(ctx, domain.ID(query)); err == nil && matchesSearchFilter(m, filter) {
 		return []domain.SearchResult{{
 			Memory:         m,
 			RelevanceScore: 1.0,
@@ -148,7 +148,9 @@ func buildFilter(filter domain.SearchFilter) (string, []any) {
 	asOf := "datetime('now')"
 	if filter.AsOf != nil {
 		asOf = "?"
-		args = append(args, filter.AsOf.UTC().Format(timeRFC3339Nano))
+		value := filter.AsOf.UTC().Format(timeRFC3339Nano)
+		// The validity window uses the same timestamp in two SQL predicates.
+		args = append(args, value, value)
 	}
 	clauses = append(clauses, "(m.valid_until IS NULL OR m.valid_until >= "+asOf+")")
 	clauses = append(clauses, "(m.valid_from IS NULL OR m.valid_from <= "+asOf+")")
@@ -304,4 +306,53 @@ func isASCII(s string) bool {
 func quoteFTS(s string) string {
 	s = strings.ReplaceAll(s, `"`, `""`)
 	return `"` + s + `"`
+}
+
+
+// matchesSearchFilter applies the same scope, lifecycle, classification and
+// temporal constraints as buildFilter to the exact-ID retrieval route.
+func matchesSearchFilter(m *domain.Memory, filter domain.SearchFilter) bool {
+	if m == nil {
+		return false
+	}
+	if filter.IncludeArchived {
+		if m.Status != domain.StatusActive && m.Status != domain.StatusCandidate &&
+			m.Status != domain.StatusPendingReview && m.Status != domain.StatusArchived &&
+			m.Status != domain.StatusSuperseded && m.Status != domain.StatusExpired {
+			return false
+		}
+	} else if m.Status != domain.StatusActive && m.Status != domain.StatusCandidate &&
+		m.Status != domain.StatusPendingReview {
+		return false
+	}
+	if filter.AgentID != "" && m.AgentID != filter.AgentID {
+		return false
+	}
+	if filter.ProjectID != "" && m.ProjectID != filter.ProjectID {
+		return false
+	}
+	if filter.AsOf != nil {
+		at := filter.AsOf.UTC()
+		if m.ValidUntil != nil && m.ValidUntil.Before(at) {
+			return false
+		}
+		if m.ValidFrom != nil && m.ValidFrom.After(at) {
+			return false
+		}
+	}
+	if len(filter.CognitiveTypes) > 0 {
+		found := false
+		for _, value := range filter.CognitiveTypes {
+			if m.CognitiveType == value { found = true; break }
+		}
+		if !found { return false }
+	}
+	if len(filter.ContentCategories) > 0 {
+		found := false
+		for _, value := range filter.ContentCategories {
+			if m.ContentCategory == value { found = true; break }
+		}
+		if !found { return false }
+	}
+	return true
 }

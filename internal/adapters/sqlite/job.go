@@ -10,7 +10,7 @@ import (
 	"hippora/internal/domain"
 )
 
-type jobRepo struct{ db *sql.DB }
+type jobRepo struct{ db sqlExecutor }
 
 func (r *jobRepo) Create(ctx context.Context, j *domain.Job) error {
 	payload, err := marshalMetadata(j.Payload)

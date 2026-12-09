@@ -35,9 +35,14 @@ type CreateMemoryInput struct {
 
 // Create persists a memory explicitly (bypassing the formation pipeline).
 func (s *MemoryService) Create(ctx context.Context, in CreateMemoryInput) (*domain.Memory, error) {
+	scopeType, err := in.Scope.ResolveType()
+	if err != nil {
+		return nil, fmt.Errorf("resolve memory scope: %w", err)
+	}
 	now := time.Now().UTC()
 	m := &domain.Memory{
 		ID:                s.newID(),
+		ScopeType:         scopeType,
 		AgentID:           in.Scope.AgentID,
 		ProjectID:         in.Scope.ProjectID,
 		CognitiveType:     in.CognitiveType,

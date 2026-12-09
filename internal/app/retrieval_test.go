@@ -175,3 +175,65 @@ func TestCrossAgentVisibilityScopes(t *testing.T) {
 	}
 }
 
+
+
+// retrievalTestVector is a deterministic vector used to isolate retrieval
+// filtering behavior from embedding model behavior.
+type retrievalTestVector struct{}
+
+func (retrievalTestVector) Similarity(storage.Vector) float64 { return 1 }
+
+type retrievalTestEmbedder struct{}
+
+func (retrievalTestEmbedder) Embed(context.Context, string) (storage.Vector, error) {
+	return retrievalTestVector{}, nil
+}
+func (retrievalTestEmbedder) ID() string { return "retrieval-test" }
+
+type retrievalTestIndex struct {
+	hits           []storage.VectorHit
+	requestedLimit int
+}
+
+func (ix *retrievalTestIndex) Put(context.Context, domain.ID, storage.Vector) error { return nil }
+func (ix *retrievalTestIndex) Delete(context.Context, domain.ID) error { return nil }
+func (ix *retrievalTestIndex) Close() error { return nil }
+func (ix *retrievalTestIndex) Search(_ context.Context, _ storage.Vector, limit int, _ float64) ([]storage.VectorHit, error) {
+	ix.requestedLimit = limit
+	hits := ix.hits
+	if limit > 0 && len(hits) > limit {
+		hits = hits[:limit]
+	}
+	return hits, nil
+}
+
+func TestVectorRetrievalFiltersBeforeApplyingLimit(t *testing.T) {
+	store := openTestStore(t)
+	ctx := context.Background()
+
+	seedMemory(t, store, "foreign-1", "agent-x", "project-x", "semantic", "project_fact", "unrelated scope one")
+	seedMemory(t, store, "foreign-2", "agent-y", "project-y", "semantic", "project_fact", "unrelated scope two")
+	seedMemory(t, store, "visible", "agent-a", "project-a", "semantic", "project_fact", "visible memory")
+
+	index := &retrievalTestIndex{hits: []storage.VectorHit{
+		{MemoryID: "foreign-1", Similarity: 0.99},
+		{MemoryID: "foreign-2", Similarity: 0.98},
+		{MemoryID: "visible", Similarity: 0.97},
+	}}
+	svc := NewRetrievalService(store, retrievalTestEmbedder{}, index)
+
+	out, err := svc.Search(ctx, SearchInput{
+		Query: "query with no lexical match",
+		Scope: Scope{AgentID: "agent-a", ProjectID: "project-a"},
+		TopK:  1,
+	})
+	if err != nil {
+		t.Fatalf("search: %v", err)
+	}
+	if index.requestedLimit != 0 {
+		t.Fatalf("vector search limit = %d, want 0 (unbounded before filtering)", index.requestedLimit)
+	}
+	if len(out.Bundle.Items) != 1 || out.Bundle.Items[0].MemoryID != "visible" {
+		t.Fatalf("visible result was crowded out by other scopes: %+v", out.Bundle.Items)
+	}
+}

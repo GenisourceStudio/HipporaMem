@@ -10,9 +10,11 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log/slog"
 
 	"hippora/internal/app"
 	"hippora/internal/domain"
+	"hippora/internal/storage"
 )
 
 // Server is a minimal JSON-RPC 2.0 MCP server over stdio.
@@ -20,6 +22,7 @@ type Server struct {
 	ingest    *app.IngestService
 	retrieval *app.RetrievalService
 	memories  *app.MemoryService
+	trigger   *app.SummaryTrigger
 	in        *bufio.Reader
 	out       io.Writer
 }
@@ -33,6 +36,12 @@ func New(ingest *app.IngestService, retrieval *app.RetrievalService, memories *a
 		in:        bufio.NewReader(in),
 		out:       out,
 	}
+}
+
+// WithSummaryTrigger enables optional summary accumulation for MCP ingestion.
+func (s *Server) WithSummaryTrigger(trigger *app.SummaryTrigger) *Server {
+	s.trigger = trigger
+	return s
 }
 
 // rpcRequest is a JSON-RPC 2.0 request.
@@ -326,13 +335,24 @@ func (s *Server) dispatch(ctx context.Context, name string, args json.RawMessage
 		if err := json.Unmarshal(args, &a); err != nil {
 			return nil, err
 		}
-		return s.ingest.Ingest(ctx, app.IngestInput{
+		result, err := s.ingest.Ingest(ctx, app.IngestInput{
 			EventType:      a.EventType,
 			Scope:          a.Scope,
 			Source:         a.Source,
 			Content:        a.Content,
 			IdempotencyKey: a.IdempotencyKey,
 		})
+		if err != nil {
+			return nil, err
+		}
+		if s.trigger != nil && !result.Duplicate {
+			if err := s.trigger.Observe(ctx, a.Scope.AgentID, a.Scope.ProjectID, storage.SummaryTurn{
+				Speaker: a.Source.SourceRef, DiaID: result.EventID, Text: a.Content.Text,
+			}); err != nil {
+				slog.Warn("MCP summary observe failed", "err", err)
+			}
+		}
+		return result, nil
 
 	default:
 		return nil, fmt.Errorf("unknown tool %q", name)

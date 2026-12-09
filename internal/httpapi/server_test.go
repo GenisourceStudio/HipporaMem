@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"hippora/internal/adapters/lexvec"
 	"hippora/internal/adapters/sqlite"
@@ -294,7 +295,10 @@ func TestIngestEventEndpoint(t *testing.T) {
 }
 
 func TestIngestEventIdempotent(t *testing.T) {
-	s, _ := newTestServer(t)
+	s, store := newTestServer(t)
+	trigger := app.NewSummaryTrigger(store, app.NewSummaryService(&fakeModel{}, store, app.UUID),
+		app.SummaryTriggerOptions{TokenThreshold: 100000, IdleAfter: time.Hour}, nil)
+	s.WithSummaryTrigger(trigger)
 
 	body := `{"event_type":"conversation.completed","scope":{"agent_id":"a","project_id":"p"},"source":{"source_type":"conversation","source_ref":"s/1"},"content":{"text":"一段值得记住的内容"}}`
 
@@ -317,5 +321,10 @@ func TestIngestEventIdempotent(t *testing.T) {
 	_ = json.Unmarshal(rec2.Body.Bytes(), &r2)
 	if r1.EventID != r2.EventID {
 		t.Errorf("idempotency violated: first=%s second=%s", r1.EventID, r2.EventID)
+	}
+	pending, err := store.SummaryPending().List(context.Background())
+	if err != nil { t.Fatal(err) }
+	if len(pending) != 1 || len(pending[0].Turns) != 1 {
+		t.Fatalf("HTTP duplicate retry accumulated pending turns: %+v; want exactly one turn", pending)
 	}
 }

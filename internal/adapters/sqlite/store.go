@@ -134,6 +134,9 @@ func (t *tx) Versions() storage.MemoryVersionRepository { return &versionRepo{db
 func (t *tx) Sources() storage.SourceRepository { return &sourceRepo{db: t.sqlTx} }
 func (t *tx) Events() storage.EventRepository { return &eventRepo{db: t.sqlTx} }
 func (t *tx) Jobs() storage.JobRepository { return &jobRepo{db: t.sqlTx} }
+func (t *tx) SummaryPending() storage.SummaryPendingRepository {
+	return &summaryPendingRepo{db: t.sqlTx}
+}
 
 // tx is the concrete storage.Tx implementation backed by a *sql.Tx.
 type tx struct {

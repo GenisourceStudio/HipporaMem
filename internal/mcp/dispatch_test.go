@@ -3,6 +3,7 @@ package mcp
 import (
 	"context"
 	"encoding/json"
+	"time"
 	"strings"
 	"testing"
 
@@ -167,13 +168,15 @@ func TestMCPIngestIdempotencyKey(t *testing.T) {
 	store := openTestStore(t)
 	ctx := context.Background()
 	ingest := app.NewIngestService(store, &fakeModel{}, app.UUID, nil, nil)
+	trigger := app.NewSummaryTrigger(store, app.NewSummaryService(&fakeModel{}, store, app.UUID),
+		app.SummaryTriggerOptions{TokenThreshold: 100000, IdleAfter: time.Hour}, nil)
 	srv := New(
 		ingest,
 		app.NewRetrievalService(store, nil, nil),
 		app.NewMemoryService(store, app.UUID, nil),
 		strings.NewReader(""),
 		&strings.Builder{},
-	)
+	).WithSummaryTrigger(trigger)
 	args := map[string]any{
 		"event_type": "conversation.completed",
 		"scope": map[string]string{"agent_id": "agent-a", "project_id": "project-a"},
@@ -203,6 +206,11 @@ func TestMCPIngestIdempotencyKey(t *testing.T) {
 	}
 	if events != 1 || jobs != 1 {
 		t.Fatalf("retry created events=%d jobs=%d; want 1 each", events, jobs)
+	}
+	pending, err := store.SummaryPending().List(ctx)
+	if err != nil { t.Fatal(err) }
+	if len(pending) != 1 || len(pending[0].Turns) != 1 {
+		t.Fatalf("MCP duplicate retry accumulated pending turns: %+v; want exactly one turn", pending)
 	}
 }
 

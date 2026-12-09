@@ -24,7 +24,7 @@ embedding:
   model: "nomic-embed-text"             # 768 维语义嵌入
 
 # 对话摘要归纳（可选功能，默认关闭）
-# 当前自动摘要触发由 HTTP 接入路径提供；MCP 接入仍执行常规异步记忆形成。
+# HTTP 与 MCP 接入均写入同一摘要队列；多个本地进程通过 SQLite 原子消费待处理批次。
 summary:
   enabled: false
   token_threshold: 15000

@@ -87,20 +87,22 @@ func main() {
 	worker := app.NewWorker(store, ingest, logger, app.WorkerOptions{}).WithSummaryService(summaries)
 	go worker.Run(workerCtx)
 
-	// Background summary trigger: accumulates ingested turns and enqueues a
-	// distillation job when the token or idle threshold is crossed.
-	trigger := app.NewSummaryTrigger(store, summaries, app.SummaryTriggerOptions{
-		TokenThreshold: cfg.Summary.TokenThreshold,
-		IdleAfter:      cfg.Summary.IdleAfter,
-		CheckInterval:  cfg.Summary.CheckInterval,
-	}, logger)
+	api := httpapi.New(ingest, retrieval, memories, logger)
 	if cfg.Summary.Enabled {
+		// Only attach the trigger when summary distillation is enabled. Otherwise
+		// the HTTP ingest handler must not accumulate unused summary_pending rows.
+		trigger := app.NewSummaryTrigger(store, summaries, app.SummaryTriggerOptions{
+			TokenThreshold: cfg.Summary.TokenThreshold,
+			IdleAfter:      cfg.Summary.IdleAfter,
+			CheckInterval:  cfg.Summary.CheckInterval,
+		}, logger)
 		go trigger.Run(workerCtx)
+		api = api.WithSummaryTrigger(trigger)
 	}
 
 	srv := &http.Server{
 		Addr:    cfg.Server.Addr,
-		Handler: httpapi.New(ingest, retrieval, memories, logger).WithSummaryTrigger(trigger),
+		Handler: api,
 	}
 
 	go func() {

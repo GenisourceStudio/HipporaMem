@@ -42,6 +42,7 @@ The current open-source edition is single-machine and single-user. It does not i
 - SQLite: provided through the Go SQLite driver; no separate SQLite CLI installation is required.
 - LLM gateway: automatic extraction and summarization require an Anthropic Messages-compatible endpoint. The example configuration points to a local Flowrig gateway. Without an available LLM gateway, explicit memory CRUD and keyword retrieval still work, but asynchronous extraction jobs cannot complete.
 - Embeddings: the default lexvec provider is built in and requires no external service. You can optionally configure local Ollama with nomic-embed-text.
+- Conversation summarization is optional and disabled by default (`summary.enabled: false`). Automatic summary triggering is currently provided by the HTTP ingestion path; MCP ingestion continues to run normal asynchronous memory formation but does not accumulate summary-trigger turns.
 
 ## Quick start
 

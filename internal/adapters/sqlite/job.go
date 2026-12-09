@@ -52,7 +52,14 @@ func (r *jobRepo) Claim(ctx context.Context, workerID string, until time.Time) (
 		tx, err := db.BeginTx(ctx, nil)
 		if err != nil { return nil, fmt.Errorf("begin job claim transaction: %w", err) }
 		job, err := (&jobRepo{db: tx}).claimAt(ctx, workerID, until, time.Now().UTC())
-		if err != nil { _ = tx.Rollback(); return nil, err }
+		if err != nil {
+			var notFound *storage.ErrNotFound
+			if !errors.As(err, &notFound) { _ = tx.Rollback(); return nil, err }
+			// Even when no job is claimable, commit terminal lease-expiry
+			// transitions performed before the claim query.
+			if commitErr := tx.Commit(); commitErr != nil { return nil, fmt.Errorf("commit expired lease transitions: %w", commitErr) }
+			return nil, err
+		}
 		if err := tx.Commit(); err != nil { return nil, fmt.Errorf("commit job claim transaction: %w", err) }
 		return job, nil
 	}

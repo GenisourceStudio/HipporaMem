@@ -267,10 +267,10 @@ False Merge Rate 尤其重要。
 
 测试：
 
-- 不同用户之间的数据隔离。
-- 不同 Tenant 之间的数据隔离。
-- 不同 Agent 之间的数据隔离。
-- 不同 Project 之间的数据隔离。
+- Personal / Global 记忆应跨 Agent 共享。
+- Agent-private 记忆不得被其他 Agent 检索。
+- Project 记忆不得跨 Project 泄露。
+- 同一 Agent 在不同 Project 上下文中不得误取其他项目记忆。
 - 向量检索的 Scope 过滤。
 - 缓存的 Scope 隔离。
 - 后台任务的 Scope 重新校验。

@@ -239,7 +239,20 @@ func matchesFilter(m *domain.Memory, f domain.SearchFilter) bool {
 			return false
 		}
 	}
-	switch m.EffectiveScopeType() {
+	scopeType := m.EffectiveScopeType()
+	if len(f.ScopeTypes) > 0 {
+		allowed := false
+		for _, candidate := range f.ScopeTypes {
+			if candidate == scopeType {
+				allowed = true
+				break
+			}
+		}
+		if !allowed {
+			return false
+		}
+	}
+	switch scopeType {
 	case domain.ScopePersonal:
 		// Personal/global memories are shared across connected agents.
 	case domain.ScopeProject:

@@ -184,8 +184,13 @@ func (r *memoryRepo) List(ctx context.Context, filter domain.SearchFilter, statu
 
 	// Scope-only filter (no lifecycle exclusion, so explicit statuses like
 	// "deleted" still work for the inspector).
-	scope, scopeArgs := buildVisibilityFilter(filter)
-	scope = " AND " + scope
+	scope := ""
+	var scopeArgs []any
+	if filter.AgentID != "" || filter.ProjectID != "" || len(filter.ScopeTypes) > 0 {
+		visibility, args := buildVisibilityFilter(filter)
+		scope = " AND " + visibility
+		scopeArgs = args
+	}
 
 	query := `
 		SELECT m.id, m.scope_type, m.agent_id, m.project_id,

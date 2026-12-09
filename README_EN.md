@@ -206,4 +206,4 @@ go vet ./...
 
 ## License
 
-The repository does not currently contain a LICENSE file. Selecting and adding an open-source license is required before public release. Until a license is selected, do not assume that this project is distributed under MIT, Apache-2.0, or any other specific license.
+This project is licensed under the [Apache License 2.0](LICENSE) (SPDX identifier: `Apache-2.0`). Use, modification, and redistribution are subject to the terms and conditions of the license.

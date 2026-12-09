@@ -38,7 +38,7 @@ func (r *sourceRepo) Create(ctx context.Context, s *domain.Source) error {
 
 func (r *sourceRepo) Get(ctx context.Context, id domain.ID) (*domain.Source, error) {
 	row := r.db.QueryRowContext(ctx, `
-		SELECT id, owner_id, tenant_id, source_type, source_ref, source_event_id,
+		SELECT id, source_type, source_ref, source_event_id,
 			actor, event_at, evidence_pointer, trust_level, raw_content_retained,
 			metadata_json, created_at
 		FROM sources WHERE id = ?`, id.String())

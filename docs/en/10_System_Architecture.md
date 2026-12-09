@@ -3,7 +3,7 @@
 **Document version:** v1.0  
 **Document status:** Architecture baseline draft  
 **Architecture direction:** Modular Cognitive Engine  
-**Applicable versions:** Desktop / SaaS
+**Applicable version:** Single-machine open-source edition
 
 ---
 
@@ -19,10 +19,10 @@ This document defines the overall system architecture of Hippora, including:
 - Model abstraction.
 - Storage abstraction.
 - Asynchronous processing.
-- The architectural boundary between Desktop and SaaS.
+- The boundary between the local service and multiple agent clients.
 - Evolution strategy.
 
-The goal is to establish an architectural foundation that can evolve from a single-machine version to SaaS, while avoiding premature introduction of distributed-system complexity.
+The goal is to build a lightweight, maintainable personal memory service that lets multiple agents share one memory space without introducing distributed-system complexity the current product does not need.
 
 ## 2. Architectural Design Principles
 
@@ -88,9 +88,8 @@ Four main layers are recommended:
 +------------------------------------------------------+
 |                 Deployment Layer                     |
 |                                                      |
-|       Desktop Runtime        SaaS Runtime             |
-|       SQLite Adapter         Server DB Adapter       |
-|       Local Workers          Distributed Workers     |
+|       Local Hippora Runtime                        |
+|       SQLite Adapter / Local Workers               |
 +------------------------------------------------------+
 ```
 
@@ -106,7 +105,7 @@ Modules:
 - MCP Server
 - SDK
 - Agent Adapter
-- Authentication Middleware
+- Request / Scope Validation
 
 Responsibilities:
 
@@ -226,7 +225,7 @@ flowchart TD
 
     N --> Q[LLM / Embedding Providers]
     O --> R[FTS / Vector Index]
-    P --> S[SQLite / SaaS Database]
+    P --> S[SQLite Database]
 ```
 
 Architectural constraints:
@@ -452,28 +451,23 @@ The following should be recorded uniformly:
 - Model Latency
 - Model Cost
 
-### Security Metrics
+### Local Safety Metrics
 
-- Authorization Failure
 - Scope Violation Attempts
-- Tenant Isolation Errors
+- Invalid Scope Requests
 - Deletion Processing Status
 
 Logs should not record complete private conversations by default.
 
-## 14. Desktop and SaaS Architectural Differences
+## 14. Personal Memory Space and Scope Boundaries
 
-| Dimension | Desktop | SaaS |
+| Scope | Meaning | Retrieval visibility |
 |---|---|---|
-| Deployment | Local single machine | Server-side |
-| User isolation | Local user / Scope | Multi-tenant |
-| Database | SQLite | To be determined |
-| Background tasks | Local Worker | Server-side Worker |
-| Model | User-configured | User-configured or platform policy |
-| API | Local service | Cloud API |
-| Billing | Not required | Required |
-| Management console | Local Inspector | SaaS Console |
-| Data governance | Local data control | Tenant governance and audit |
+| Personal / Global | Long-lived user facts, preferences, and habits | All agents connected to the same instance |
+| Project | Knowledge and decisions belonging to a specific project | Agents in the current Project context |
+| Agent-private | Information explicitly restricted to one agent | The designated agent |
+
+AgentID is used to trace memory provenance and identify the requesting agent; it does not automatically create data isolation. All retrieval adapters must apply consistent visibility rules for Personal, Project, and Agent-private memories.
 
 ## 15. Technology Selection Principles
 
@@ -484,7 +478,7 @@ It is recommended to select according to the following principles:
 1. Prioritize the Mac local development experience.
 2. Prioritize mature, easy-to-maintain components.
 3. Prioritize a modular monolith.
-4. Do not build a distributed system prematurely for future SaaS needs.
+4. Do not build a distributed system prematurely for hypothetical cloud deployment.
 5. Do not let database technology dictate the domain model.
 6. Do not let a specific LLM Provider dictate the cognitive process.
 7. Use Stage 0 experimental data to support key technical decisions.
@@ -503,7 +497,7 @@ Validate:
 - LLM Pipeline.
 - Background Worker.
 - API / MCP.
-- Desktop / SaaS shared boundary.
+- Multiple agents sharing one local personal memory space.
 
 ### Stage 1 — Memory Foundation
 

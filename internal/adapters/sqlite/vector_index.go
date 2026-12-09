@@ -52,6 +52,12 @@ func (ix *vectorIndex) Has(ctx context.Context, memoryID domain.ID) (bool, error
 // HasVersion reports whether this model's stored vector was generated from
 // the supplied canonical memory version.
 func (ix *vectorIndex) HasVersion(ctx context.Context, memoryID domain.ID, version int) (bool, error) {
+	// Version 0 is the sentinel for an unknown/legacy vector version. It must
+	// never be treated as a valid match, even when the canonical row also has
+	// current_version = 0, otherwise Rebuild would skip that vector forever.
+	if version <= 0 {
+		return false, nil
+	}
 	var exists int
 	err := ix.db.QueryRowContext(ctx, `
 		SELECT EXISTS(

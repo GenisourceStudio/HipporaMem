@@ -14,6 +14,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"encoding/json"
+	"fmt"
 	"io"
 	"math"
 	"net/http"
@@ -146,6 +148,26 @@ func (e *Embedder) Embed(ctx context.Context, text string) (storage.Vector, erro
 
 // denseVector is a dense float64 embedding.
 type denseVector []float64
+
+
+func (e *Embedder) MarshalVector(vector storage.Vector) ([]byte, error) {
+	value, ok := vector.(denseVector)
+	if !ok {
+		return nil, fmt.Errorf("ollama cannot encode vector type %T", vector)
+	}
+	return json.Marshal(value)
+}
+
+func (e *Embedder) UnmarshalVector(data []byte) (storage.Vector, error) {
+	var value denseVector
+	if err := json.Unmarshal(data, &value); err != nil {
+		return nil, fmt.Errorf("decode ollama vector: %w", err)
+	}
+	if len(value) == 0 {
+		return nil, fmt.Errorf("stored ollama vector is empty")
+	}
+	return value, nil
+}
 
 // Similarity returns the cosine similarity to another dense vector from the
 // same Embedder. Vectors from other embedders are treated as orthogonal (0).

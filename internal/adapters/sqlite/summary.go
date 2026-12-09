@@ -109,7 +109,7 @@ func (r *summaryRepo) List(ctx context.Context, agentID, projectID string) ([]*d
 	for rows.Next() {
 		var s domain.Summary
 		var id, diaJSON, created, updated string
-		if err := rows.Scan(&id, &s.OwnerID, &s.AgentID, &s.ProjectID, &s.Content, &diaJSON, &created, &updated); err != nil {
+		if err := rows.Scan(&id, &s.AgentID, &s.ProjectID, &s.Content, &diaJSON, &created, &updated); err != nil {
 			return nil, err
 		}
 		s.ID = domain.ID(id)

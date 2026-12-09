@@ -361,9 +361,9 @@ Handles evaluation and optimization:
 - Adaptive memory policies
 - Task relevance judgment
 
-### Stage 5 — Cognitive Platform
+### Stage 5 — Personal Cognitive Experience
 
-- SaaS multi-tenancy
-- Team cognitive spaces
-- Enterprise governance
-- Managed cognitive infrastructure
+- Multi-agent connection management
+- Memory inspection across Personal / Project / Agent-private scopes
+- Local memory maintenance tools
+- Local backup and restore

@@ -22,3 +22,11 @@ embedding:
   provider: "lexvec"                    # lexvec | ollama
   base_url: "http://127.0.0.1:11434"    # provider=ollama 时生效
   model: "nomic-embed-text"             # 768 维语义嵌入
+
+# 对话摘要归纳（可选功能，默认关闭）
+# 当前自动摘要触发由 HTTP 接入路径提供；MCP 接入仍执行常规异步记忆形成。
+summary:
+  enabled: false
+  token_threshold: 15000
+  idle_after: "1h"
+  check_interval: "1m"

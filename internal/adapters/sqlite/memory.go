@@ -10,7 +10,7 @@ import (
 	"hippora/internal/domain"
 )
 
-type memoryRepo struct{ db *sql.DB }
+type memoryRepo struct{ db sqlExecutor }
 
 func (r *memoryRepo) Create(ctx context.Context, m *domain.Memory) error {
 	meta, err := marshalMetadata(m.Metadata)

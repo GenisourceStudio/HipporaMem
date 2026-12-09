@@ -2,6 +2,8 @@ package sqlite
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"path/filepath"
 	"testing"
 	"time"
@@ -152,11 +154,11 @@ func TestTransaction(t *testing.T) {
 
 	err := s.Transactions().InTx(ctx, func(tx storage.Tx) error {
 		m := &domain.Memory{ID: domain.ID("mem-tx"), OwnerID: "o", Content: "x", Status: domain.StatusActive}
-		if err := s.Memories().Create(ctx, m); err != nil {
+		if err := tx.Memories().Create(ctx, m); err != nil {
 			return err
 		}
 		v := &domain.MemoryVersion{ID: domain.ID("ver-tx"), MemoryID: m.ID, VersionNo: 1, Content: "x", Status: domain.StatusActive}
-		if err := s.Versions().Create(ctx, v); err != nil {
+		if err := tx.Versions().Create(ctx, v); err != nil {
 			return err
 		}
 		return nil
@@ -170,5 +172,40 @@ func TestTransaction(t *testing.T) {
 	}
 	if _, err := s.Versions().Get(ctx, domain.ID("mem-tx"), 1); err != nil {
 		t.Errorf("version not persisted: %v", err)
+	}
+
+	// A failed callback must roll back writes made through transaction-bound
+	// repositories, including their derived FTS updates.
+	rollbackErr := fmt.Errorf("force rollback")
+	err = s.Transactions().InTx(ctx, func(tx storage.Tx) error {
+		m := &domain.Memory{ID: domain.ID("mem-rollback"), OwnerID: "o", Content: "rollback", Status: domain.StatusActive}
+		if err := tx.Memories().Create(ctx, m); err != nil {
+			return err
+		}
+		return rollbackErr
+	})
+	if !errors.Is(err, rollbackErr) {
+		t.Fatalf("expected rollback error %v, got %v", rollbackErr, err)
+	}
+	if _, err := s.Memories().Get(ctx, domain.ID("mem-rollback")); err == nil {
+		t.Fatal("memory written in rolled-back transaction is visible")
+	}
+
+	// Event and job writes must share the same transaction so a failed enqueue
+	// cannot leave an event that has no corresponding work item.
+	now := time.Now().UTC()
+	err = s.Transactions().InTx(ctx, func(tx storage.Tx) error {
+		e := &domain.Event{ID: domain.ID("evt-rollback"), AgentID: "agent", IdempotencyKey: "idem-rollback", OccurredAt: now, ReceivedAt: now, ProcessingStatus: "pending"}
+		if err := tx.Events().Create(ctx, e); err != nil { return err }
+		j := &domain.Job{ID: domain.ID("job-rollback"), JobType: "formation", Status: domain.JobPending, Payload: map[string]any{"event_id": e.ID.String()}, AvailableAt: now}
+		if err := tx.Jobs().Create(ctx, j); err != nil { return err }
+		return rollbackErr
+	})
+	if !errors.Is(err, rollbackErr) { t.Fatalf("expected event/job rollback error, got %v", err) }
+	if _, err := s.Events().Get(ctx, domain.ID("evt-rollback")); err == nil {
+		t.Fatal("event written in rolled-back transaction is visible")
+	}
+	if _, err := s.Jobs().Get(ctx, domain.ID("job-rollback")); err == nil {
+		t.Fatal("job written in rolled-back transaction is visible")
 	}
 }

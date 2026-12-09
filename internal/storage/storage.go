@@ -147,6 +147,12 @@ type TransactionManager interface {
 type Tx interface {
 	// Context returns the transaction's context.
 	Context() context.Context
+	// Repositories returned by Tx are bound to the active transaction.
+	Memories() MemoryRepository
+	Versions() MemoryVersionRepository
+	Sources() SourceRepository
+	Events() EventRepository
+	Jobs() JobRepository
 }
 
 // ErrNotFound is returned by repositories when a requested record does not

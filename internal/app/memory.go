@@ -68,10 +68,10 @@ func (s *MemoryService) Create(ctx context.Context, in CreateMemoryInput) (*doma
 	}
 
 	if err := s.store.Transactions().InTx(ctx, func(tx storage.Tx) error {
-		if err := s.store.Memories().Create(ctx, m); err != nil {
+		if err := tx.Memories().Create(ctx, m); err != nil {
 			return err
 		}
-		return s.store.Versions().Create(ctx, version)
+		return tx.Versions().Create(ctx, version)
 	}); err != nil {
 		return nil, fmt.Errorf("create memory: %w", err)
 	}
@@ -165,10 +165,10 @@ func (s *MemoryService) Update(ctx context.Context, id domain.ID, in UpdateInput
 	}
 
 	if err := s.store.Transactions().InTx(ctx, func(tx storage.Tx) error {
-		if err := s.store.Memories().Update(ctx, m); err != nil {
+		if err := tx.Memories().Update(ctx, m); err != nil {
 			return err
 		}
-		return s.store.Versions().Create(ctx, version)
+		return tx.Versions().Create(ctx, version)
 	}); err != nil {
 		return nil, fmt.Errorf("update memory: %w", err)
 	}

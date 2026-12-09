@@ -9,7 +9,7 @@ import (
 	"hippora/internal/domain"
 )
 
-type versionRepo struct{ db *sql.DB }
+type versionRepo struct{ db sqlExecutor }
 
 func (r *versionRepo) Create(ctx context.Context, v *domain.MemoryVersion) error {
 	_, err := r.db.ExecContext(ctx, `

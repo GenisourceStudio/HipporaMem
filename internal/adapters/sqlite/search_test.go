@@ -142,8 +142,8 @@ func TestMemoryUpdateKeepsFTSIndexInSync(t *testing.T) {
 	ctx := context.Background()
 	m := &domain.Memory{
 		ID: domain.ID("fts-update-memory"),
-		Content: "the obsolete phrase appears here",
-		NormalizedContent: "the obsolete phrase appears here",
+		Content: "obsolete alpha marker is here",
+		NormalizedContent: "obsolete alpha marker is here",
 		CognitiveType: "semantic",
 		ContentCategory: "project_fact",
 		Status: domain.StatusActive,
@@ -153,14 +153,14 @@ func TestMemoryUpdateKeepsFTSIndexInSync(t *testing.T) {
 		t.Fatalf("create memory: %v", err)
 	}
 
-	m.Content = "the replacement phrase appears here"
-	m.NormalizedContent = "the replacement phrase appears here"
+	m.Content = "replacement beta marker is here"
+	m.NormalizedContent = "replacement beta marker is here"
 	m.CurrentVersion++
 	if err := store.Memories().Update(ctx, m); err != nil {
 		t.Fatalf("update memory: %v", err)
 	}
 
-	oldResults, err := store.Memories().Search(ctx, "obsolete phrase", domain.SearchFilter{}, 10)
+	oldResults, err := store.Memories().Search(ctx, "obsolete alpha", domain.SearchFilter{}, 10)
 	if err != nil {
 		t.Fatalf("search old content: %v", err)
 	}
@@ -168,7 +168,7 @@ func TestMemoryUpdateKeepsFTSIndexInSync(t *testing.T) {
 		t.Fatalf("old content remains searchable after update: %+v", oldResults)
 	}
 
-	newResults, err := store.Memories().Search(ctx, "replacement phrase", domain.SearchFilter{}, 10)
+	newResults, err := store.Memories().Search(ctx, "replacement beta", domain.SearchFilter{}, 10)
 	if err != nil {
 		t.Fatalf("search new content: %v", err)
 	}

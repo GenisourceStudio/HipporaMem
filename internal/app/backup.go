@@ -71,6 +71,12 @@ func (s *BackupService) Restore(ctx context.Context, backupPath, destPath string
 		return fmt.Errorf("verify backup before restore: %w", err)
 	}
 
+	if dir := filepath.Dir(destPath); dir != "." {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			return fmt.Errorf("create restore data directory %q: %w", dir, err)
+		}
+	}
+
 	data, err := os.ReadFile(backupPath)
 	if err != nil {
 		return fmt.Errorf("read backup: %w", err)

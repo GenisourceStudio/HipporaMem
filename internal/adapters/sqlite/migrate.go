@@ -6,7 +6,7 @@ import (
 )
 
 // schemaVersion is the current migration version.
-const schemaVersion = 7
+const schemaVersion = 8
 
 // migrations is the ordered list of schema migrations. Each entry upgrades the
 // schema by one version. Migrations must be append-only and repeatable
@@ -254,6 +254,14 @@ var migrations = []struct {
 			ORDER BY received_at ASC, id ASC`,
 			`CREATE INDEX IF NOT EXISTS idx_event_idempotency_event
 				ON event_idempotency_keys (event_id)`,
+		},
+	},
+	{
+		version: 8,
+		stmts: []string{
+			// Record the canonical memory version represented by each vector.
+			// Existing rows default to 0 and are refreshed by Rebuild once.
+			`ALTER TABLE memory_vectors ADD COLUMN memory_version INTEGER NOT NULL DEFAULT 0`,
 		},
 	},
 }

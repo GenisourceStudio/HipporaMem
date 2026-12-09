@@ -60,7 +60,7 @@ func TestEntityLinking(t *testing.T) {
 	}
 
 	// Entities should be created and linked to the new memory.
-	sqlite, err := store.Entities().GetByNormalizedName(ctx, "", "sqlite")
+	sqlite, err := store.Entities().GetByNormalizedName(ctx, "sqlite" )
 	if err != nil {
 		t.Fatalf("entity sqlite not found: %v", err)
 	}

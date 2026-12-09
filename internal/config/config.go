@@ -84,7 +84,7 @@ func Default() Config {
 		Server: ServerConfig{Addr: "127.0.0.1:8787"},
 		Gateway: GatewayConfig{
 			BaseURL:  "http://127.0.0.1:3425",
-			Token:    "magpie",
+			Token:    "",
 			Model:    "auto/hy4flash-free",
 		},
 		Storage: StorageConfig{DBPath: defaultDBPath()},
@@ -142,6 +142,12 @@ func Load(explicitPath string) (Config, string, error) {
 
 	if err := yaml.Unmarshal(data, &cfg); err != nil {
 		return cfg, "", fmt.Errorf("parse config %q: %w", path, err)
+	}
+
+	// Keep gateway credentials out of configuration files when preferred.
+	// This environment variable overrides the token stored in YAML.
+	if token := os.Getenv("HIPPORA_GATEWAY_TOKEN"); token != "" {
+		cfg.Gateway.Token = token
 	}
 
 	// Resolve relative database paths against the config file itself rather

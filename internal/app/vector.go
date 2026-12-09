@@ -94,6 +94,11 @@ func (vi *VectorIndexer) Rebuild(ctx context.Context, store storage.Store) (int,
 			}
 		}
 	}
+	if cleaner, ok := vi.index.(storage.VectorIndexCleaner); ok {
+		if _, err := cleaner.PruneUnsearchable(ctx); err != nil {
+			return indexed, fmt.Errorf("prune unsearchable vector rows: %w", err)
+		}
+	}
 	return indexed, nil
 }
 

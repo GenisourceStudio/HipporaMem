@@ -266,6 +266,15 @@ func matchesFilter(m *domain.Memory, f domain.SearchFilter) bool {
 	default:
 		return false
 	}
+	if f.AsOf != nil {
+		at := f.AsOf.UTC()
+		if m.ValidUntil != nil && m.ValidUntil.Before(at) {
+			return false
+		}
+		if m.ValidFrom != nil && m.ValidFrom.After(at) {
+			return false
+		}
+	}
 	if len(f.CognitiveTypes) > 0 && !containsCT(f.CognitiveTypes, m.CognitiveType) {
 		return false
 	}

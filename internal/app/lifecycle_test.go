@@ -136,3 +136,69 @@ func TestResolverConflict(t *testing.T) {
 		t.Errorf("conflict memory status = %q, want pending_review", found[0].Memory.Status)
 	}
 }
+
+
+func TestProjectRefinementDoesNotMutateGlobalMemory(t *testing.T) {
+	store := openTestStore(t)
+	ctx := context.Background()
+
+	global := &domain.Memory{
+		ID: "global-preference", ScopeType: domain.ScopePersonal, AgentID: "agent-a",
+		Content: "The user prefers concise answers.", NormalizedContent: "The user prefers concise answers.",
+		CognitiveType: "semantic", ContentCategory: "user_preference",
+		Status: domain.StatusActive, CurrentVersion: 1,
+	}
+	if err := store.Memories().Create(ctx, global); err != nil {
+		t.Fatalf("seed global memory: %v", err)
+	}
+
+	resolver := NewResolver(store, &fakeModel{compareKind: domain.ResolutionRefine}, nil)
+	candidate := &domain.Candidate{
+		Content: "The user prefers concise technical answers with concrete examples.",
+		CognitiveType: "semantic", ContentCategory: "user_preference",
+		Confidence: 0.95, Importance: 0.9,
+	}
+	scope := Scope{AgentID: "agent-b", ProjectID: "project-1"}
+	resolution, err := resolver.Resolve(ctx, candidate, scope)
+	if err != nil {
+		t.Fatalf("resolve: %v", err)
+	}
+	if resolution.Kind != domain.ResolutionRefine || resolution.Existing == nil {
+		t.Fatalf("resolution = %+v, want refine of global memory", resolution)
+	}
+
+	evt := &domain.Event{
+		ID: "evt-project-refine", ScopeType: domain.ScopeProject,
+		AgentID: scope.AgentID, ProjectID: scope.ProjectID, SourceRef: "session/project",
+	}
+	if err := resolver.ApplyResolution(ctx, evt, candidate, resolution); err != nil {
+		t.Fatalf("apply resolution: %v", err)
+	}
+
+	gotGlobal, err := store.Memories().Get(ctx, global.ID)
+	if err != nil {
+		t.Fatalf("get global memory: %v", err)
+	}
+	if gotGlobal.Content != global.Content || gotGlobal.EffectiveScopeType() != domain.ScopePersonal {
+		t.Fatalf("global memory was mutated: %+v", gotGlobal)
+	}
+
+	visible, err := store.Memories().List(ctx, domain.SearchFilter{
+		AgentID: scope.AgentID, ProjectID: scope.ProjectID,
+	}, nil, 20)
+	if err != nil {
+		t.Fatalf("list visible memories: %v", err)
+	}
+	foundProject := false
+	for _, item := range visible {
+		if item.Memory.EffectiveScopeType() == domain.ScopeProject &&
+			item.Memory.ProjectID == scope.ProjectID &&
+			item.Memory.Content == candidate.Content {
+			foundProject = true
+		}
+	}
+	if !foundProject {
+		t.Fatalf("project-scoped refinement was not created: %+v", visible)
+	}
+}
+

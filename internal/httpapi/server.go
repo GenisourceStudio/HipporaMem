@@ -261,6 +261,15 @@ func (s *Server) handleCreateMemory(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, m)
 }
 
+// requestScope extracts the requesting agent/project context for direct
+// memory access. Personal memories remain available with an empty scope.
+func requestScope(r *http.Request) app.Scope {
+	return app.Scope{
+		AgentID:   r.URL.Query().Get("agent_id"),
+		ProjectID: r.URL.Query().Get("project_id"),
+	}
+}
+
 // handleMemoryByID handles GET/PATCH/DELETE /api/v1/memories/{id}.
 func (s *Server) handleMemoryByID(w http.ResponseWriter, r *http.Request) {
 	id := domain.ID(r.URL.Path[len("/api/v1/memories/"):])
@@ -271,7 +280,7 @@ func (s *Server) handleMemoryByID(w http.ResponseWriter, r *http.Request) {
 
 	switch r.Method {
 	case http.MethodGet:
-		m, err := s.memories.Get(r.Context(), id)
+		m, err := s.memories.GetScoped(r.Context(), id, requestScope(r))
 		if err != nil {
 			s.writeNotFoundOrError(w, err)
 			return
@@ -280,7 +289,7 @@ func (s *Server) handleMemoryByID(w http.ResponseWriter, r *http.Request) {
 	case http.MethodPatch:
 		s.handleUpdateMemory(w, r, id)
 	case http.MethodDelete:
-		if err := s.memories.Delete(r.Context(), id); err != nil {
+		if err := s.memories.DeleteScoped(r.Context(), id, requestScope(r)); err != nil {
 			s.writeNotFoundOrError(w, err)
 			return
 		}
@@ -292,6 +301,7 @@ func (s *Server) handleMemoryByID(w http.ResponseWriter, r *http.Request) {
 
 // updateMemoryRequest mirrors docs 13 §7.5.
 type updateMemoryRequest struct {
+	Scope           app.Scope `json:"scope"`
 	Content         *string  `json:"content"`
 	CognitiveType   *string  `json:"cognitive_type"`
 	ContentCategory *string  `json:"content_category"`
@@ -325,7 +335,7 @@ func (s *Server) handleUpdateMemory(w http.ResponseWriter, r *http.Request, id d
 		in.Status = &st
 	}
 
-	m, err := s.memories.Update(r.Context(), id, in)
+	m, err := s.memories.UpdateScoped(r.Context(), id, req.Scope, in)
 	if err != nil {
 		s.writeNotFoundOrError(w, err)
 		return

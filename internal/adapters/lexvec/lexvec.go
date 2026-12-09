@@ -125,7 +125,7 @@ func NewIndex() *Index {
 func (ix *Index) Put(_ context.Context, memoryID domain.ID, vec storage.Vector) error {
 	v, ok := vec.(lexVector)
 	if !ok {
-		return nil // ignore incompatible vector types defensively
+		return fmt.Errorf("lexvec index cannot store vector type %T", vec)
 	}
 	ix.mu.Lock()
 	ix.vectors[memoryID] = v

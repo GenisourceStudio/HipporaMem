@@ -7,8 +7,6 @@ import "time"
 // mention.
 type Entity struct {
 	ID             ID             `json:"id"`
-	OwnerID        string         `json:"owner_id"`
-	TenantID       string         `json:"tenant_id,omitempty"`
 	EntityType     string         `json:"entity_type"`
 	CanonicalName  string         `json:"canonical_name"`
 	NormalizedName string         `json:"normalized_name"`

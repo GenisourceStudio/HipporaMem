@@ -182,6 +182,14 @@ func TestTransaction(t *testing.T) {
 		if err := tx.Memories().Create(ctx, m); err != nil {
 			return err
 		}
+		source := &domain.Source{ID: domain.ID("source-rollback"), OwnerID: "o", SourceRef: "session/rollback"}
+		if err := tx.Sources().Create(ctx, source); err != nil {
+			return err
+		}
+		version := &domain.MemoryVersion{ID: domain.ID("version-rollback"), MemoryID: m.ID, VersionNo: 1, Content: "rollback", Status: domain.StatusActive}
+		if err := tx.Versions().Create(ctx, version); err != nil {
+			return err
+		}
 		return rollbackErr
 	})
 	if !errors.Is(err, rollbackErr) {
@@ -189,6 +197,12 @@ func TestTransaction(t *testing.T) {
 	}
 	if _, err := s.Memories().Get(ctx, domain.ID("mem-rollback")); err == nil {
 		t.Fatal("memory written in rolled-back transaction is visible")
+	}
+	if _, err := s.Sources().Get(ctx, domain.ID("source-rollback")); err == nil {
+		t.Fatal("source written in rolled-back transaction is visible")
+	}
+	if _, err := s.Versions().Get(ctx, domain.ID("mem-rollback"), 1); err == nil {
+		t.Fatal("version written in rolled-back transaction is visible")
 	}
 
 	// Event and job writes must share the same transaction so a failed enqueue

@@ -210,9 +210,15 @@ func (s *MemoryService) Update(ctx context.Context, id domain.ID, in UpdateInput
 		return nil, fmt.Errorf("update memory: %w", err)
 	}
 
-	// Re-index on content change (best effort).
-	if s.indexer != nil && in.Content != nil {
-		_ = s.indexer.IndexMemory(ctx, m)
+	// Keep the derived vector index aligned with the committed lifecycle and
+	// content. Deleted and rejected memories are excluded from every retrieval
+	// mode, so they must not retain a derived vector.
+	if s.indexer != nil {
+		if m.Status == domain.StatusDeleted || m.Status == domain.StatusRejected {
+			_ = s.indexer.DeindexMemory(ctx, m.ID)
+		} else if in.Content != nil {
+			_ = s.indexer.IndexMemory(ctx, m)
+		}
 	}
 
 	return m, nil

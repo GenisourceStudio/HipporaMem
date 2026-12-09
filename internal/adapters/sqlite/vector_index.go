@@ -79,13 +79,13 @@ func (ix *vectorIndex) PutIfCurrent(ctx context.Context, memoryID domain.ID, ver
 		SELECT ?, ?, ?, ?
 		WHERE EXISTS (
 			SELECT 1 FROM memories
-			WHERE id = ? AND current_version = ? AND status <> ?
+			WHERE id = ? AND current_version = ? AND status NOT IN (?, ?)
 		)
 		ON CONFLICT(memory_id, embedding_model) DO UPDATE SET
 			vector_json = excluded.vector_json,
 			updated_at = excluded.updated_at`,
 		memoryID.String(), ix.modelID, encoded, nowISO(),
-		memoryID.String(), version, string(domain.StatusDeleted))
+		memoryID.String(), version, string(domain.StatusDeleted), string(domain.StatusRejected))
 	if err != nil {
 		return false, fmt.Errorf("store versioned vector for memory %s: %w", memoryID, err)
 	}

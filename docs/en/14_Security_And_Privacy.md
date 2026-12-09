@@ -2,7 +2,7 @@
 
 **Document version:** v1.0  
 **Document status:** Security design baseline draft  
-**Applicable scope:** Desktop / SaaS
+**Applicable scope:** Single-machine open-source edition
 
 ---
 
@@ -18,7 +18,7 @@ This document defines:
 - Authentication and authorization.
 - Scope isolation.
 - Local data protection.
-- SaaS tenant isolation.
+- Scope visibility across agents and projects.
 - Model invocation security.
 - Provenance and privacy protection.
 - Deletion and forgetting.
@@ -30,13 +30,13 @@ This document defines:
 
 By default, do not replicate unnecessary raw conversations.
 
-### 2.2 Least Privilege
+### 2.2 Local Access Boundary
 
-Each Agent, user, and service account receives only the minimum permissions required to complete its task.
+Hippora runs as a local service and listens on the loopback address by default. Multiple local agents connect to one personal memory space through the HTTP API or MCP.
 
 ### 2.3 Explicit Scope
 
-All memory access must be confined to a Scope.
+Personal / Global, Project, and Agent-private define memory visibility. AgentID records provenance and the requesting agent; it does not automatically create access isolation. Agent-private is a logical boundary, not a security sandbox against malicious processes on the same computer.
 
 ### 2.4 Secure Deletion
 
@@ -58,7 +58,7 @@ The following must be considered:
 |---|---|
 | Unauthorized Access | Unauthorized access to memory |
 | Scope Leakage | Data leakage between different Agents or projects |
-| Tenant Leakage | Data leakage between SaaS tenants |
+| Scope Leakage | Memory visibility crossing Agent or Project boundaries |
 | API Key Exposure | Leakage of model keys |
 | Prompt Injection | Malicious input affecting memory formation or retrieval |
 | Memory Poisoning | Incorrect or malicious information contaminating long-term memory |
@@ -82,84 +82,38 @@ It is recommended to classify data as follows:
 
 Memory content must not automatically become ordinary data simply because it has passed through LLM extraction.
 
-## 5. Authentication
+## 5. Local Integration Boundary
 
-### Desktop
+### HTTP API
 
-- The local API requires an access token or an equivalent authentication mechanism.
-- MCP clients use separate credentials.
-- Users can revoke Agent access permissions.
-- The local service listens only on the loopback address by default.
+- Binds to the loopback address (127.0.0.1) by default.
+- Must not be exposed to a LAN or the public internet by default.
+- Users who explicitly configure remote access are responsible for network access controls and transport protection.
 
-### SaaS
+### MCP
 
-Supported directions:
+- Communicates with local agents through stdio.
+- MCP clients are configured and launched by the local user.
+- AgentID is request metadata for provenance, not a trusted identity credential.
 
-- API Key.
-- OAuth 2.0.
-- OIDC.
-- User authentication.
-- Service Account.
+The single-machine edition does not provide user registration, account centers, organizational identities, or server-side account authentication.
 
-API Keys should:
+## 6. Scope Visibility Model
 
-- Be generated using a secure random number generator.
-- Store only a secure hash or an equivalent secure representation.
-- Support rotation.
-- Support revocation.
-- Support permission scopes.
-- Avoid being written to logs.
+The single-machine edition does not use RBAC, Tenant, or Workspace hierarchies. Memory visibility is expressed through:
 
-## 6. Authorization Model
+- ScopeType: personal / project / agent_private
+- ProjectID: project context
+- AgentID: source agent, and the designated viewer for agent_private memories
 
-It is recommended to combine RBAC with Scope constraints.
+Retrieval rules:
 
-### Example roles
-
-- Owner
-- Admin
-- Developer
-- Agent
-- Viewer
-
-### Permission actions
-
-- memory.read
-- memory.create
-- memory.update
-- memory.delete
-- memory.export
-- agent.manage
-- project.manage
-- tenant.manage
-
-Roles are simply a way of managing sets of permissions.
-
-Final authorization should be based on:
-
-Identity + Role + Resource Scope + Operation type.
-
-## 7. Scope Isolation
-
-Scope dimensions:
-
-- Owner
-- Tenant
-- Workspace
-- Project
-- Agent
-
-Requirements:
-
-1. Bind a trusted Scope on write.
-2. Verify the Scope on query.
-3. All retrieval routes apply the same isolation rules.
-4. Cache keys include the full Scope.
-5. Background jobs carry the Scope.
-6. Index rebuilds do not bypass the Scope.
-7. Export operations perform permission verification.
-
-Scope filtering must not be implemented only as a final-result filter.
+1. Personal / Global memories are visible to all agents connected to the same Hippora instance.
+2. Project memories are visible only to requests in the same Project context.
+3. Agent-private memories are visible only when the requesting AgentID matches.
+4. AgentID used only as provenance must not become a default retrieval filter.
+5. Keyword, exact-ID, vector, entity, and multi-route retrieval must enforce the same visibility rules.
+6. Project or agent-private memories must not overwrite Personal / Global memories across scopes.
 
 ## 8. Local Data Protection
 
@@ -179,21 +133,13 @@ Whether the database is encrypted, and which encryption scheme is adopted, must 
 
 It must not be claimed that SQLite database files have native encryption capability.
 
-## 9. SaaS Data Protection
+## 9. Additional Local Data Protection
 
-Recommendations:
-
-- TLS transport encryption.
-- Server-side storage encryption.
-- Key management system.
-- Database access permission restrictions.
-- Backup encryption.
-- Tenant isolation.
-- Operation auditing.
-- Data export control.
-- Data retention policy.
-
-If customer-managed keys or customer-held keys are supported in the future, the key lifecycle and recovery mechanism should be designed separately.
+- Store the database in a user-controlled data directory and restrict access with operating-system file permissions.
+- Treat backup files as equally sensitive as the database.
+- Do not hard-code API keys or model secrets, and never write them to logs.
+- Avoid logging complete memory bodies or raw conversations.
+- Decide whether to encrypt database files only after validating operating-system support, performance, and backup compatibility; do not assume SQLite files are encrypted by default.
 
 ## 10. LLM Provider Security
 
@@ -279,8 +225,8 @@ Users should be able to delete:
 - A single memory.
 - All memories of a given Agent.
 - All memories of a given Project.
-- All memories of a given Workspace.
-- The entire data of a Tenant.
+- Memories in a given Agent-private scope.
+- The entire local personal memory space.
 
 The deletion process must:
 
@@ -322,19 +268,24 @@ Audit logs themselves also require permission control and a retention policy.
 
 The first version should at least cover:
 
-### Authentication
+### Local Access Boundary
 
-- Invalid token.
-- Revoked token.
-- Expired token.
-- Incorrect permissions.
+- The service listens on the loopback address by default.
+- MCP uses local stdio.
+- Remote access is not part of the default configuration.
 
-### Scope Isolation
+### Scope Visibility
 
-- Cross-Agent access.
-- Cross-Project access.
-- Cross-Tenant access.
-- Cross-Workspace access.
+- Personal global memories are shared across agents.
+- Project memories are restricted to the active Project.
+- Agent-private memories are restricted to the designated Agent.
+- Exact-ID, keyword, vector, entity, and multi-route retrieval paths use the same filters.
+
+### Deletion Security
+
+- Deleted memories become unavailable to retrieval immediately.
+- Caches and indexes are invalidated after deletion.
+- Background jobs must not regenerate deleted memories.
 
 ### Retrieval Security
 
@@ -360,7 +311,7 @@ The first version should at least cover:
 
 ## 16. Security Incident Response
 
-SaaS needs a basic response process:
+The single-machine edition's local security incident response process:
 
 1. Identify the incident.
 2. Assess the scope of impact.

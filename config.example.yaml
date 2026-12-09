@@ -6,7 +6,7 @@ server:
 
 gateway:
   base_url: "http://127.0.0.1:3425"  # Flowrig 网关统一地址
-  token: "magpie"                  # 网关本地访问令牌
+  token: ""                       # 建议通过 HIPPORA_GATEWAY_TOKEN 环境变量提供
   # 当前模型适配器使用 Anthropic Messages 兼容协议（/v1/messages）
   model: "auto/hy4flash-free"      # 抽取默认模型（Flowrig 网关的完整 model ID）
 

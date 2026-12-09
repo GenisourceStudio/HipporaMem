@@ -54,7 +54,7 @@ func (vi *VectorIndexer) Rebuild(ctx context.Context, store storage.Store) (int,
 
 	indexed := 0
 	for _, result := range results {
-		if result.Memory == nil || result.Memory.Status == domain.StatusDeleted {
+		if result.Memory == nil || result.Memory.Status == domain.StatusDeleted || result.Memory.Status == domain.StatusRejected {
 			continue
 		}
 

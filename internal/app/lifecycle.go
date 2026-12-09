@@ -195,12 +195,24 @@ func (r *Resolver) refineMemory(ctx context.Context, existing *domain.Memory, ca
 		CreatedBy:       "resolver",
 	}
 
-	return r.store.Transactions().InTx(ctx, func(tx storage.Tx) error {
+	if err := r.store.Transactions().InTx(ctx, func(tx storage.Tx) error {
 		if err := tx.Memories().Update(ctx, existing); err != nil {
 			return err
 		}
 		return tx.Versions().Create(ctx, version)
-	})
+	}); err != nil {
+		return err
+	}
+
+	// Refinement changes canonical content in place. Refresh the derived
+	// vector after the transaction commits; indexing remains best effort so
+	// a vector-provider failure cannot roll back the authoritative memory.
+	if r.indexer != nil {
+		if err := r.indexer.IndexMemory(ctx, existing); err != nil {
+			r.logger.Warn("reindex refined memory failed", "memory_id", existing.ID.String(), "err", err)
+		}
+	}
+	return nil
 }
 
 // createMemoryWithStatus persists a new memory (plus version + source) in one

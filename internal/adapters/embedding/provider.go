@@ -1,5 +1,5 @@
-// Package embedding selects a supported local embedding provider and its
-// in-memory vector index from runtime configuration.
+// Package embedding selects a supported local embedding provider from runtime configuration.
+// The SQLite adapter supplies the persistent cross-process vector index.
 package embedding
 
 import (

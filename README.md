@@ -79,9 +79,9 @@ curl -X POST http://127.0.0.1:8787/api/v1/events \
 
 # 创建/读取/更新/删除记忆
 curl -X POST http://127.0.0.1:8787/api/v1/memories -H "Content-Type: application/json" -d '{"scope":{"agent_id":"a","project_id":"p"},"content":"...","cognitive_type":"semantic","content_category":"project_fact"}'
-curl http://127.0.0.1:8787/api/v1/memories/{id}
-curl -X PATCH http://127.0.0.1:8787/api/v1/memories/{id} -H "Content-Type: application/json" -d '{"content":"..."}'
-curl -X DELETE http://127.0.0.1:8787/api/v1/memories/{id}
+curl "http://127.0.0.1:8787/api/v1/memories/{id}?agent_id=a&project_id=p"
+curl -X PATCH http://127.0.0.1:8787/api/v1/memories/{id} -H "Content-Type: application/json" -d '{"scope":{"agent_id":"a","project_id":"p"},"content":"..."}'
+curl -X DELETE "http://127.0.0.1:8787/api/v1/memories/{id}?agent_id=a&project_id=p"
 
 # 检索 / 构建上下文
 curl -X POST http://127.0.0.1:8787/api/v1/memories/search -H "Content-Type: application/json" -d '{"query":"SQLite","scope":{"agent_id":"a","project_id":"p"}}'

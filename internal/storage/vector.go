@@ -68,6 +68,13 @@ type VersionedVectorIndex interface {
 	PutIfCurrent(ctx context.Context, memoryID domain.ID, version int, vec Vector) (bool, error)
 }
 
+// VectorIndexCleaner is an optional maintenance capability for removing
+// derived vectors whose canonical memories are missing, deleted, or rejected.
+// Implementations may clean across all model namespaces, not only the active one.
+type VectorIndexCleaner interface {
+	PruneUnsearchable(ctx context.Context) (int64, error)
+}
+
 // VectorIndexLookup is an optional capability implemented by indexes that can
 // report whether a memory already has a persisted vector.
 type VectorIndexLookup interface {

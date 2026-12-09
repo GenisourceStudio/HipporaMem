@@ -152,3 +152,64 @@ func TestVectorIndexRejectsStoredDimensionMismatch(t *testing.T) {
 		t.Fatalf("matching-dimension hits = %+v, want dimension-memory", hits)
 	}
 }
+
+
+func TestPruneUnsearchableVectorsAcrossModelNamespaces(t *testing.T) {
+	ctx := context.Background()
+	store, err := Open(ctx, filepath.Join(t.TempDir(), "prune.db"))
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	defer store.Close()
+
+	embedder := lexvec.NewEmbedder()
+	active := &domain.Memory{ID: "active-prune", ScopeType: domain.ScopePersonal, Content: "active memory", NormalizedContent: "active memory", Status: domain.StatusActive, CurrentVersion: 1}
+	deleted := &domain.Memory{ID: "deleted-prune", ScopeType: domain.ScopePersonal, Content: "deleted memory", NormalizedContent: "deleted memory", Status: domain.StatusDeleted, CurrentVersion: 1}
+	rejected := &domain.Memory{ID: "rejected-prune", ScopeType: domain.ScopePersonal, Content: "rejected memory", NormalizedContent: "rejected memory", Status: domain.StatusRejected, CurrentVersion: 1}
+	for _, memory := range []*domain.Memory{active, deleted, rejected} {
+		if err := store.Memories().Create(ctx, memory); err != nil {
+			t.Fatalf("create memory %s: %v", memory.ID, err)
+		}
+	}
+
+	current := &vectorIndex{db: store.DB(), modelID: embedder.ID(), codec: embedder}
+	previous := &vectorIndex{db: store.DB(), modelID: "ollama:previous-model", codec: embedder}
+	vector, err := embedder.Embed(ctx, "derived memory vector")
+	if err != nil {
+		t.Fatalf("embed test vector: %v", err)
+	}
+	for _, index := range []*vectorIndex{current, previous} {
+		for _, id := range []domain.ID{active.ID, deleted.ID, rejected.ID, "orphan-prune"} {
+			if err := index.Put(ctx, id, vector); err != nil {
+				t.Fatalf("put %s vector for model %s: %v", id, index.modelID, err)
+			}
+		}
+	}
+
+	pruned, err := current.PruneUnsearchable(ctx)
+	if err != nil {
+		t.Fatalf("prune unsearchable vectors: %v", err)
+	}
+	if pruned != 6 {
+		t.Fatalf("pruned rows = %d, want 6 (deleted, rejected, orphan across two models)", pruned)
+	}
+
+	for _, index := range []*vectorIndex{current, previous} {
+		for _, id := range []domain.ID{deleted.ID, rejected.ID, "orphan-prune"} {
+			exists, err := index.Has(ctx, id)
+			if err != nil {
+				t.Fatalf("check %s in model %s: %v", id, index.modelID, err)
+			}
+			if exists {
+				t.Errorf("unsearchable vector %s remains in model %s", id, index.modelID)
+			}
+		}
+		exists, err := index.Has(ctx, active.ID)
+		if err != nil {
+			t.Fatalf("check active vector in model %s: %v", index.modelID, err)
+		}
+		if !exists {
+			t.Errorf("active vector was pruned from model %s", index.modelID)
+		}
+	}
+}

@@ -242,3 +242,56 @@ func TestVectorIndexerRebuildDoesNotOverwriteConcurrentUpdate(t *testing.T) {
 		t.Fatalf("vector hits = %+v, want current memory %s", hits, memory.ID)
 	}
 }
+
+
+func TestVectorIndexerRebuildPrunesUnsearchablePersistentVectors(t *testing.T) {
+	ctx := context.Background()
+	store := openTestStore(t)
+	memories := []*domain.Memory{
+		{ID: "prune-active", ScopeType: domain.ScopePersonal, Content: "active prune memory", NormalizedContent: "active prune memory", Status: domain.StatusActive, CurrentVersion: 1},
+		{ID: "prune-deleted", ScopeType: domain.ScopePersonal, Content: "deleted prune memory", NormalizedContent: "deleted prune memory", Status: domain.StatusDeleted, CurrentVersion: 1},
+		{ID: "prune-rejected", ScopeType: domain.ScopePersonal, Content: "rejected prune memory", NormalizedContent: "rejected prune memory", Status: domain.StatusRejected, CurrentVersion: 1},
+	}
+	for _, memory := range memories {
+		if err := store.Memories().Create(ctx, memory); err != nil {
+			t.Fatalf("create memory %s: %v", memory.ID, err)
+		}
+	}
+
+	embedder := lexvec.NewEmbedder()
+	index, err := sqlite.NewVectorIndex(store.DB(), embedder)
+	if err != nil {
+		t.Fatalf("create persistent index: %v", err)
+	}
+	vector, err := embedder.Embed(ctx, "stale vector row")
+	if err != nil {
+		t.Fatalf("embed stale vector: %v", err)
+	}
+	for _, id := range []domain.ID{memories[0].ID, memories[1].ID, memories[2].ID, "prune-orphan"} {
+		if err := index.Put(ctx, id, vector); err != nil {
+			t.Fatalf("put vector %s: %v", id, err)
+		}
+	}
+
+	indexer := NewVectorIndexer(embedder, index)
+	if _, err := indexer.Rebuild(ctx, store); err != nil {
+		t.Fatalf("rebuild: %v", err)
+	}
+	lookup := index.(storage.VectorIndexLookup)
+	for _, id := range []domain.ID{memories[1].ID, memories[2].ID, "prune-orphan"} {
+		exists, err := lookup.Has(ctx, id)
+		if err != nil {
+			t.Fatalf("check pruned vector %s: %v", id, err)
+		}
+		if exists {
+			t.Errorf("unsearchable vector %s remains after rebuild", id)
+		}
+	}
+	exists, err := lookup.Has(ctx, memories[0].ID)
+	if err != nil {
+		t.Fatalf("check active vector: %v", err)
+	}
+	if !exists {
+		t.Fatal("active vector was removed by rebuild cleanup")
+	}
+}

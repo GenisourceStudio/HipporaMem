@@ -155,6 +155,35 @@ func TestJobClaimCompleteFail(t *testing.T) {
 	}
 }
 
+func TestJobClaimUsesChronologicalTimestampOrdering(t *testing.T) {
+	s := openTestStore(t)
+	ctx := context.Background()
+
+	// RFC3339Nano trims trailing fractional zeroes. A text comparison would
+	// consider ".1Z" greater than ".123456Z", although 100ms is earlier.
+	leaseAt := time.Date(2026, time.December, 9, 10, 0, 0, 100_000_000, time.UTC)
+	now := time.Date(2026, time.December, 9, 10, 0, 0, 123_456_000, time.UTC)
+	j := &domain.Job{
+		ID: domain.ID("j-precision"),
+		JobType: "formation",
+		Status: domain.JobProcessing,
+		AttemptCount: 1,
+		MaxAttempts: 3,
+		AvailableAt: now.Add(-time.Minute),
+		LockedAt: &leaseAt,
+	}
+	if err := s.Jobs().Create(ctx, j); err != nil {
+		t.Fatalf("create processing job: %v", err)
+	}
+	claimed, err := (&jobRepo{db: s.DB()}).claimAt(ctx, "worker-B", now.Add(time.Minute), now)
+	if err != nil {
+		t.Fatalf("claim job whose lease expired chronologically: %v", err)
+	}
+	if claimed.ID != j.ID || claimed.AttemptCount != 2 || claimed.WorkerID != "worker-B" {
+		t.Fatalf("reclaimed job = %+v; want same job, attempt 2, worker-B", claimed)
+	}
+}
+
 func TestJobClaimLeaseRecovery(t *testing.T) {
 	s := openTestStore(t)
 	ctx := context.Background()

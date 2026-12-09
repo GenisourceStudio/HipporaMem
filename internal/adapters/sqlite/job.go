@@ -48,7 +48,13 @@ func (r *jobRepo) Get(ctx context.Context, id domain.ID) (*domain.Job, error) {
 // lease expiry. An expired final-attempt lease is terminally failed instead
 // of remaining stuck in processing forever.
 func (r *jobRepo) Claim(ctx context.Context, workerID string, until time.Time) (*domain.Job, error) {
-	now := time.Now().UTC().Format(timeRFC3339Nano)
+	return r.claimAt(ctx, workerID, until, time.Now().UTC())
+}
+
+// claimAt separates the clock from the SQL transition so timestamp ordering can
+// be tested deterministically (RFC3339Nano omits trailing zeroes).
+func (r *jobRepo) claimAt(ctx context.Context, workerID string, until, nowTime time.Time) (*domain.Job, error) {
+	now := nowTime.UTC().Format(timeRFC3339Nano)
 	leaseUntil := until.UTC().Format(timeRFC3339Nano)
 
 	if _, err := r.db.ExecContext(ctx, `
@@ -63,7 +69,7 @@ func (r *jobRepo) Claim(ctx context.Context, workerID string, until time.Time) (
 			updated_at = ?
 		WHERE status = 'processing'
 		  AND locked_at IS NOT NULL
-		  AND locked_at <= ?
+		  AND julianday(locked_at) <= julianday(?)
 		  AND attempt_count >= max_attempts
 	`, now, now); err != nil {
 		return nil, fmt.Errorf("fail jobs with exhausted expired leases: %w", err)
@@ -79,12 +85,12 @@ func (r *jobRepo) Claim(ctx context.Context, workerID string, until time.Time) (
 		WHERE id = (
 			SELECT id FROM jobs
 			WHERE (
-				(status IN ('pending', 'retrying') AND available_at <= ?)
+				(status IN ('pending', 'retrying') AND julianday(available_at) <= julianday(?))
 				OR
-				(status = 'processing' AND locked_at IS NOT NULL AND locked_at <= ? AND attempt_count < max_attempts)
+				(status = 'processing' AND locked_at IS NOT NULL AND julianday(locked_at) <= julianday(?) AND attempt_count < max_attempts)
 			)
 			ORDER BY
-				CASE WHEN status = 'processing' THEN locked_at ELSE available_at END ASC,
+				CASE WHEN status = 'processing' THEN julianday(locked_at) ELSE julianday(available_at) END ASC,
 				created_at ASC
 			LIMIT 1
 		)
@@ -101,7 +107,7 @@ func (r *jobRepo) RenewLease(ctx context.Context, id domain.ID, workerID string,
 		UPDATE jobs
 		SET locked_at = ?, updated_at = ?
 		WHERE id = ? AND status = 'processing' AND worker_id = ?
-		  AND locked_at IS NOT NULL AND locked_at > ?
+		  AND locked_at IS NOT NULL AND julianday(locked_at) > julianday(?)
 	`, until.UTC().Format(timeRFC3339Nano), now, id.String(), workerID, now)
 	if err != nil {
 		return fmt.Errorf("renew job lease: %w", err)
@@ -115,7 +121,7 @@ func (r *jobRepo) Complete(ctx context.Context, id domain.ID, workerID string) e
 		UPDATE jobs
 		SET status = 'succeeded', locked_at = NULL, worker_id = '', updated_at = ?
 		WHERE id = ? AND status = 'processing' AND worker_id = ?
-		  AND locked_at IS NOT NULL AND locked_at > ?
+		  AND locked_at IS NOT NULL AND julianday(locked_at) > julianday(?)
 	`, now, id.String(), workerID, now)
 	if err != nil {
 		return fmt.Errorf("complete job: %w", err)
@@ -138,7 +144,7 @@ func (r *jobRepo) Fail(ctx context.Context, id domain.ID, workerID, errMsg strin
 		SET status = ?, last_error = ?, available_at = ?,
 			locked_at = NULL, worker_id = '', updated_at = ?
 		WHERE id = ? AND status = 'processing' AND worker_id = ?
-		  AND locked_at IS NOT NULL AND locked_at > ?
+		  AND locked_at IS NOT NULL AND julianday(locked_at) > julianday(?)
 	`, status, errMsg, availableAt, now, id.String(), workerID, now)
 	if err != nil {
 		return fmt.Errorf("fail job: %w", err)

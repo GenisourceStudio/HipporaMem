@@ -98,7 +98,7 @@ func (s *MemoryService) Get(ctx context.Context, id domain.ID) (*domain.Memory, 
 	if err != nil {
 		return nil, err
 	}
-	if m.Status == domain.StatusDeleted || m.Status == domain.StatusRejected {
+	if m.Status == domain.StatusDeleted {
 		return nil, &storage.ErrNotFound{Resource: "memory"}
 	}
 	return m, nil
@@ -153,7 +153,7 @@ func (s *MemoryService) Update(ctx context.Context, id domain.ID, in UpdateInput
 	if err != nil {
 		return nil, err
 	}
-	if m.Status == domain.StatusDeleted || m.Status == domain.StatusRejected {
+	if m.Status == domain.StatusDeleted {
 		return nil, &storage.ErrNotFound{Resource: "memory"}
 	}
 
@@ -214,7 +214,7 @@ func (s *MemoryService) Update(ctx context.Context, id domain.ID, in UpdateInput
 	// content. Deleted and rejected memories are excluded from every retrieval
 	// mode, so they must not retain a derived vector.
 	if s.indexer != nil {
-		if m.Status == domain.StatusDeleted {
+		if m.Status == domain.StatusDeleted || m.Status == domain.StatusRejected {
 			_ = s.indexer.DeindexMemory(ctx, m.ID)
 		} else if in.Content != nil {
 			_ = s.indexer.IndexMemory(ctx, m)

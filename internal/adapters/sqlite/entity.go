@@ -59,7 +59,7 @@ func (r *entityRepo) List(ctx context.Context, limit int) ([]*domain.Entity, err
 		limit = 100
 	}
 	rows, err := r.db.QueryContext(ctx, `
-		SELECT id, owner_id, tenant_id, entity_type, canonical_name, normalized_name,
+		SELECT id, entity_type, canonical_name, normalized_name,
 			aliases_json, description, metadata_json, created_at, updated_at
 		FROM entities ORDER BY canonical_name ASC LIMIT ?`, limit)
 	if err != nil {

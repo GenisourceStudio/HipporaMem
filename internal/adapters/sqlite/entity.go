@@ -46,7 +46,7 @@ func (r *entityRepo) Get(ctx context.Context, id domain.ID) (*domain.Entity, err
 
 func (r *entityRepo) GetByNormalizedName(ctx context.Context, normalizedName string) (*domain.Entity, error) {
 	row := r.db.QueryRowContext(ctx, `
-		SELECT id, owner_id, tenant_id, entity_type, canonical_name, normalized_name,
+		SELECT id, entity_type, canonical_name, normalized_name,
 			aliases_json, description, metadata_json, created_at, updated_at
 		FROM entities WHERE normalized_name = ?`,
 		normalizedName)

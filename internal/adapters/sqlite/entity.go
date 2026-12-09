@@ -26,7 +26,7 @@ func (r *entityRepo) Create(ctx context.Context, e *domain.Entity) error {
 		INSERT INTO entities (
 			id, entity_type, canonical_name, normalized_name,
 			aliases_json, description, metadata_json, created_at, updated_at
-		) VALUES (?,?,?,?,?,?,?,?,?,?,?)`,
+		) VALUES (?,?,?,?,?,?,?,?,?)`,
 		e.ID.String(), e.EntityType, e.CanonicalName, e.NormalizedName,
 		aliases, e.Description, meta, nowISO(), nowISO(),
 	)

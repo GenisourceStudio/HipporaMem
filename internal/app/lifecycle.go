@@ -183,7 +183,6 @@ func (r *Resolver) createMemoryWithStatusAndSupersede(ctx context.Context, evt *
 	sourceID := UUID()
 	source := &domain.Source{
 		ID:              sourceID,
-		OwnerID:         evt.OwnerID,
 		SourceType:      domain.SourceType("conversation"),
 		SourceRef:       evt.SourceRef,
 		SourceEventID:   evt.ID,
@@ -193,9 +192,17 @@ func (r *Resolver) createMemoryWithStatusAndSupersede(ctx context.Context, evt *
 	}
 
 	memID := UUID()
+	scopeType := evt.ScopeType
+	if scopeType == "" {
+		if evt.ProjectID != "" {
+			scopeType = domain.ScopeProject
+		} else {
+			scopeType = domain.ScopePersonal
+		}
+	}
 	mem := &domain.Memory{
 		ID:                memID,
-		OwnerID:           evt.OwnerID,
+		ScopeType:         scopeType,
 		AgentID:           evt.AgentID,
 		ProjectID:         evt.ProjectID,
 		CognitiveType:     cand.CognitiveType,
@@ -271,10 +278,9 @@ func (r *Resolver) linkEntities(ctx context.Context, mem *domain.Memory) {
 			continue
 		}
 		// Upsert: reuse existing entity by normalized name, else create.
-		existing, err := r.store.Entities().GetByNormalizedName(ctx, mem.OwnerID, e.NormalizedName)
+		existing, err := r.store.Entities().GetByNormalizedName(ctx, e.NormalizedName)
 		if err != nil {
 			e.ID = UUID()
-			e.OwnerID = mem.OwnerID
 			e.CreatedAt = now()
 			e.UpdatedAt = now()
 			if createErr := r.store.Entities().Create(ctx, &e); createErr != nil {

@@ -133,6 +133,14 @@ func (ix *vectorIndex) Search(ctx context.Context, query storage.Vector, limit i
 		if err != nil {
 			return nil, fmt.Errorf("decode stored vector for memory %s: %w", id, err)
 		}
+		if queryDim, ok := query.(storage.DimensionalVector); ok {
+			if storedDim, ok := vector.(storage.DimensionalVector); ok && storedDim.Dimension() != queryDim.Dimension() {
+				return nil, fmt.Errorf(
+					"vector dimension mismatch for memory %s under embedding model %q: stored=%d query=%d; rebuild the vector index",
+					id, ix.modelID, storedDim.Dimension(), queryDim.Dimension(),
+				)
+			}
+		}
 		score := query.Similarity(vector)
 		if score >= minSimilarity {
 			results = append(results, scored{id: domain.ID(id), score: score})

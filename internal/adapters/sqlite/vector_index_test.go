@@ -379,3 +379,44 @@ func TestMigrationV8AddsMemoryVersionToExistingVectorRows(t *testing.T) {
 		t.Fatal("migration v8 did not add memory_version")
 	}
 }
+
+
+func TestVectorIndexTreatsZeroMemoryVersionAsUnknown(t *testing.T) {
+	ctx := context.Background()
+	store, err := Open(ctx, filepath.Join(t.TempDir(), "unknown-vector-version.db"))
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	defer store.Close()
+
+	memory := &domain.Memory{
+		ID: "unknown-version-memory", ScopeType: domain.ScopePersonal,
+		Content: "memory without a version", NormalizedContent: "memory without a version",
+		Status: domain.StatusActive, CurrentVersion: 0,
+	}
+	if err := store.Memories().Create(ctx, memory); err != nil {
+		t.Fatalf("create memory: %v", err)
+	}
+	embedder := lexvec.NewEmbedder()
+	index, err := NewVectorIndex(store.DB(), embedder)
+	if err != nil {
+		t.Fatalf("create vector index: %v", err)
+	}
+	vector, err := embedder.Embed(ctx, memory.Content)
+	if err != nil {
+		t.Fatalf("embed: %v", err)
+	}
+	versioned := index.(storage.VersionedVectorIndex)
+	if applied, err := versioned.PutIfCurrent(ctx, memory.ID, 0, vector); err != nil {
+		t.Fatalf("write unknown-version vector: %v", err)
+	} else if !applied {
+		t.Fatal("expected version-0 vector write to satisfy canonical version guard")
+	}
+
+	lookup := index.(storage.VectorIndexVersionLookup)
+	if current, err := lookup.HasVersion(ctx, memory.ID, 0); err != nil {
+		t.Fatalf("check unknown vector version: %v", err)
+	} else if current {
+		t.Fatal("version 0 must remain unknown and require rebuild")
+	}
+}

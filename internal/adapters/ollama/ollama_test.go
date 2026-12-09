@@ -113,4 +113,20 @@ func TestIndexSearchRanksBySimilarity(t *testing.T) {
 	if hits[0].Similarity < hits[1].Similarity {
 		t.Errorf("results not sorted by similarity")
 	}
+func TestVectorCodecRoundTrip(t *testing.T) {
+	embedder := NewEmbedder(Options{})
+	original := denseVector{0.25, -0.5, 0.75, 1.0}
+	encoded, err := embedder.MarshalVector(original)
+	if err != nil {
+		t.Fatalf("marshal vector: %v", err)
+	}
+	decoded, err := embedder.UnmarshalVector(encoded)
+	if err != nil {
+		t.Fatalf("unmarshal vector: %v", err)
+	}
+	if score := original.Similarity(decoded); score < 0.999999 {
+		t.Fatalf("round-trip similarity = %f, want approximately 1", score)
+	}
+}
+
 }

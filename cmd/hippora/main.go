@@ -12,7 +12,7 @@ import (
 	"os/signal"
 	"syscall"
 
-	"hippora/internal/adapters/lexvec"
+	"hippora/internal/adapters/embedding"
 	"hippora/internal/adapters/llm"
 	"hippora/internal/adapters/sqlite"
 	"hippora/internal/app"
@@ -58,9 +58,17 @@ func main() {
 	logger.Info("model adapter ready", "gateway", cfg.Gateway.BaseURL, "model", cfg.Gateway.Model)
 
 	// Vector retrieval baseline (local lexical embedder + in-memory index).
-	embedder := lexvec.NewEmbedder()
-	vectorIndex := lexvec.NewIndex()
+	embedder, vectorIndex, err := embedding.New(cfg.Embedding, cfg.LLM.Timeout)
+	if err != nil {
+		logger.Error("configure embedding provider", "err", err)
+		os.Exit(1)
+	}
 	indexer := app.NewVectorIndexer(embedder, vectorIndex)
+	if count, err := indexer.Rebuild(ctx, store); err != nil {
+		logger.Warn("vector index rebuild failed; keyword retrieval remains available", "err", err)
+	} else {
+		logger.Info("vector index ready", "provider", cfg.Embedding.Provider, "indexed_memories", count)
+	}
 
 	ingest := app.NewIngestService(store, model, app.UUID, logger, indexer)
 	retrieval := app.NewRetrievalService(store, embedder, vectorIndex)

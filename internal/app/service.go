@@ -104,6 +104,9 @@ func (s Scope) ResolveType() (domain.ScopeType, error) {
 		if s.AgentID == "" {
 			return "", fmt.Errorf("agent_private scope requires agent_id")
 		}
+		if s.ProjectID != "" {
+			return "", fmt.Errorf("agent_private scope must not include project_id")
+		}
 	case domain.ScopePersonal:
 		if s.ProjectID != "" {
 			return "", fmt.Errorf("personal scope must not include project_id")

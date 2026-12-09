@@ -398,18 +398,19 @@ func (s *RetrievalService) assemble(query string, results []domain.SearchResult,
 func newRequestID() string { return UUID().String() }
 
 // SearchByEntity returns memories linked to a given entity (docs 07 §6.4).
-func (s *RetrievalService) SearchByEntity(ctx context.Context, entityID domain.ID, limit int) ([]domain.SearchResult, error) {
+func (s *RetrievalService) SearchByEntity(ctx context.Context, entityID domain.ID, scope Scope, limit int) ([]domain.SearchResult, error) {
 	ids, err := s.store.Relations().ListEntityMemories(ctx, entityID, limit)
 	if err != nil {
 		return nil, err
 	}
+	filter := domain.SearchFilter{AgentID: scope.AgentID, ProjectID: scope.ProjectID}
 	var out []domain.SearchResult
 	for _, id := range ids {
 		m, err := s.store.Memories().Get(ctx, id)
 		if err != nil {
 			continue
 		}
-		if m.Status == domain.StatusDeleted {
+		if !matchesFilter(m, filter) {
 			continue
 		}
 		out = append(out, domain.SearchResult{

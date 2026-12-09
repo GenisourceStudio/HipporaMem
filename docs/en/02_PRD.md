@@ -16,16 +16,17 @@ The first release focuses on Memory Foundation.
 
 The initial product must:
 
-1. Provide a unified memory interface for different AI agents.
-2. Transform selected agent experiences into structured memory.
-3. Avoid indiscriminate raw conversation storage.
-4. Preserve provenance and source references.
-5. Support memory classification and lifecycle management.
-6. Support keyword and semantic retrieval.
-7. Assemble relevant memories into a Context Bundle.
-8. Provide a local-first Desktop edition.
-9. Provide developer-facing API and MCP integration.
-10. Include an evaluation mechanism.
+1. Provide a unified local memory interface for different AI agents.
+2. Allow multiple agents connected to one Hippora instance to share personal global memories.
+3. Transform selected agent experiences into structured memory.
+4. Avoid indiscriminate raw conversation storage.
+5. Preserve provenance and source references.
+6. Support memory classification and lifecycle management.
+7. Support keyword and semantic retrieval.
+8. Assemble relevant memories into a Context Bundle.
+9. Provide a local service on the user's personal computer.
+10. Provide agent-facing API and MCP integration.
+11. Include an evaluation mechanism.
 
 ## 3. Non-Goals
 
@@ -37,7 +38,7 @@ The first release does not aim to:
 - Train or host foundation models.
 - Store all raw conversations.
 - Provide a complete enterprise knowledge management platform.
-- Implement a distributed multi-region SaaS platform.
+- Provide hosted cloud services, multi-user accounts, or team collaboration.
 - Support every possible memory algorithm.
 
 ## 4. User Personas
@@ -66,17 +67,17 @@ Expected capabilities:
 - Memory correction
 - Memory deletion
 
-### Persona C — Platform Engineer
+### Persona C — Multi-Agent Local User
 
-Needs to operate memory services for multiple agents or teams.
+Uses multiple AI agents on one personal computer and wants them to share personal knowledge while preserving project and agent-private boundaries.
 
 Expected capabilities:
 
-- Access control
-- Scope isolation
-- Usage monitoring
-- Failure monitoring
-- Audit logs
+- One unified personal memory space
+- Cross-agent sharing of personal global memories
+- Project-level memory boundaries
+- Agent-private memories
+- Local data inspection and deletion
 
 ## 5. Core Functional Modules
 
@@ -149,7 +150,9 @@ Requirements:
 - Keyword/full-text search.
 - Vector search.
 - Hybrid candidate fusion.
-- Scope filtering.
+- Personal / Global, Project, and Agent-private visibility types.
+- Cross-agent sharing of personal global memories.
+- Project and agent-private scope filtering.
 - Lifecycle filtering.
 - Temporal filtering.
 - Optional reranking.
@@ -328,9 +331,9 @@ Requirements:
 
 ### Security
 
-- All requests require authentication.
-- All data access must enforce scope.
-- Tenant isolation is mandatory for SaaS.
+- The local service binds to the loopback interface by default and is not exposed as a public network service.
+- All retrieval routes must enforce Scope visibility.
+- AgentID is provenance, not an authentication credential.
 - Sensitive data should not be logged by default.
 
 ### Privacy
@@ -364,8 +367,8 @@ The first usable release is acceptable when:
 
 The first release should not be delayed by:
 
-- SaaS multi-tenancy.
-- Enterprise billing.
+- Hosted cloud services and multi-user deployments.
+- Organization management, subscriptions, and billing.
 - Advanced multi-hop reasoning.
 - Large-scale distributed processing.
 - A broad integration marketplace.

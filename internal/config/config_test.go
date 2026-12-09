@@ -67,7 +67,6 @@ server:
 gateway:
   base_url: "http://example.com:1234"
   token: "secret"
-  protocol: "openai"
   model: "my-model"
 storage:
   db_path: "/tmp/x.db"
@@ -91,9 +90,6 @@ llm:
 	}
 	if cfg.Gateway.BaseURL != "http://example.com:1234" {
 		t.Errorf("base url = %q", cfg.Gateway.BaseURL)
-	}
-	if cfg.Gateway.Protocol != "openai" {
-		t.Errorf("protocol = %q", cfg.Gateway.Protocol)
 	}
 	if cfg.LLM.Timeout != 10*time.Second {
 		t.Errorf("timeout = %v", cfg.LLM.Timeout)

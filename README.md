@@ -60,7 +60,7 @@ cp config.example.yaml ~/.hippora/config.yaml
 打开 `~/.hippora/config.yaml`，按实际环境修改：
 
 - `gateway.base_url`：Flowrig 或其他兼容 Anthropic Messages API 的网关地址。
-- `gateway.token`：该网关的访问令牌。
+- `gateway.token`：该网关的访问令牌；也可通过 `HIPPORA_GATEWAY_TOKEN` 环境变量提供，环境变量优先级更高。
 - `gateway.model`：网关可用的模型 ID。
 - `storage.db_path`：默认 `./hippora.db`，相对于配置文件所在目录解析。使用同一配置文件的 HTTP / MCP 进程会打开同一份数据库。
 - `embedding.provider`：默认 `lexvec`；使用 Ollama 时改为 `ollama`，并配置 `base_url` 和 `model`。

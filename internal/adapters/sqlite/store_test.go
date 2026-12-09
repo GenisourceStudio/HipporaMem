@@ -154,7 +154,7 @@ func TestTransaction(t *testing.T) {
 
 	err := s.Transactions().InTx(ctx, func(tx storage.Tx) error {
 		m := &domain.Memory{ID: domain.ID("mem-tx"), OwnerID: "o", Content: "x", Status: domain.StatusActive}
-		if err := s.Memories().Create(ctx, m); err != nil {
+		if err := tx.Memories().Create(ctx, m); err != nil {
 			return err
 		}
 		v := &domain.MemoryVersion{ID: domain.ID("ver-tx"), MemoryID: m.ID, VersionNo: 1, Content: "x", Status: domain.StatusActive}

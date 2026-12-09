@@ -65,6 +65,37 @@ func (ix *vectorIndex) Put(ctx context.Context, memoryID domain.ID, vector stora
 	return nil
 }
 
+// PutIfCurrent stores a vector only while the canonical memory still has
+// the version used to generate it. The condition and upsert are one SQLite
+// statement, so an older rebuild cannot overwrite a vector produced by a
+// concurrent update in another local process.
+func (ix *vectorIndex) PutIfCurrent(ctx context.Context, memoryID domain.ID, version int, vector storage.Vector) (bool, error) {
+	encoded, err := ix.codec.MarshalVector(vector)
+	if err != nil {
+		return false, fmt.Errorf("encode vector for memory %s: %w", memoryID, err)
+	}
+	res, err := ix.db.ExecContext(ctx, `
+		INSERT INTO memory_vectors (memory_id, embedding_model, vector_json, updated_at)
+		SELECT ?, ?, ?, ?
+		WHERE EXISTS (
+			SELECT 1 FROM memories
+			WHERE id = ? AND current_version = ? AND status <> ?
+		)
+		ON CONFLICT(memory_id, embedding_model) DO UPDATE SET
+			vector_json = excluded.vector_json,
+			updated_at = excluded.updated_at`,
+		memoryID.String(), ix.modelID, encoded, nowISO(),
+		memoryID.String(), version, string(domain.StatusDeleted))
+	if err != nil {
+		return false, fmt.Errorf("store versioned vector for memory %s: %w", memoryID, err)
+	}
+	rows, err := res.RowsAffected()
+	if err != nil {
+		return false, fmt.Errorf("check versioned vector write for memory %s: %w", memoryID, err)
+	}
+	return rows > 0, nil
+}
+
 // Delete removes vectors for the memory across embedding model versions.
 func (ix *vectorIndex) Delete(ctx context.Context, memoryID domain.ID) error {
 	if _, err := ix.db.ExecContext(ctx,

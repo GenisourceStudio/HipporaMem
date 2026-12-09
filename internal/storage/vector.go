@@ -52,6 +52,14 @@ type VectorCodec interface {
 	UnmarshalVector([]byte) (Vector, error)
 }
 
+// VersionedVectorIndex is an optional capability for persistent indexes that
+// can reject vectors generated from an outdated canonical memory version.
+// The bool result is false when the memory no longer has the supplied version
+// or has been deleted; this is not an operational error.
+type VersionedVectorIndex interface {
+	PutIfCurrent(ctx context.Context, memoryID domain.ID, version int, vec Vector) (bool, error)
+}
+
 // VectorIndexLookup is an optional capability implemented by indexes that can
 // report whether a memory already has a persisted vector.
 type VectorIndexLookup interface {

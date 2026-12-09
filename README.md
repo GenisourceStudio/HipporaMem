@@ -101,4 +101,4 @@ go test ./...
 3. **Round 3**（完成）检索闭环 + 上下文组装
 4. **Round 4**（完成）API + MCP + 评测雏形
 
-下一阶段为 **Stage 1 — Memory Foundation**（正式产品版本），待 Stage 0 关键技术决策（向量检索方案、SaaS 数据库选型）经 PoC 验证后启动。
+下一阶段为 **Stage 1 — Personal Memory Foundation**（个人记忆基础设施）。产品边界、跨 Agent 共享原则与本地存储约束见 [`docs/zh/00_Product_Baseline.md`](docs/zh/00_Product_Baseline.md) 和 [`docs/en/00_Product_Baseline.md`](docs/en/00_Product_Baseline.md)。

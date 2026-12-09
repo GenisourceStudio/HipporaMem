@@ -38,7 +38,7 @@ func (r *entityRepo) Create(ctx context.Context, e *domain.Entity) error {
 
 func (r *entityRepo) Get(ctx context.Context, id domain.ID) (*domain.Entity, error) {
 	row := r.db.QueryRowContext(ctx, `
-		SELECT id, owner_id, tenant_id, entity_type, canonical_name, normalized_name,
+		SELECT id, entity_type, canonical_name, normalized_name,
 			aliases_json, description, metadata_json, created_at, updated_at
 		FROM entities WHERE id = ?`, id.String())
 	return scanEntity(row)
@@ -101,13 +101,13 @@ func (r *entityRepo) List(ctx context.Context, limit int) ([]*domain.Entity, err
 
 func scanEntity(row *sql.Row) (*domain.Entity, error) {
 	var e domain.Entity
-	var id, ownerID, tenantID, entityType, normalizedName string
+	var id, entityType, normalizedName string
 	var aliasesJSON []byte
 	var metaJSON []byte
 	var createdAt, updatedAt string
 
 	err := row.Scan(
-		&id, &ownerID, &tenantID, &entityType, &e.CanonicalName, &normalizedName,
+		&id, &entityType, &e.CanonicalName, &normalizedName,
 		&aliasesJSON, &e.Description, &metaJSON, &createdAt, &updatedAt,
 	)
 	if err != nil {

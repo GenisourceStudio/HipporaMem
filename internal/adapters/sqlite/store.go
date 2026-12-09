@@ -20,6 +20,13 @@ type Store struct {
 	db *sql.DB
 }
 
+// sqlExecutor is implemented by both *sql.DB and *sql.Tx.
+type sqlExecutor interface {
+	ExecContext(context.Context, string, ...any) (sql.Result, error)
+	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
+	QueryRowContext(context.Context, string, ...any) *sql.Row
+}
+
 // Open opens (creating if needed) the SQLite database at path, runs pending
 // migrations, and returns a ready Store.
 func Open(ctx context.Context, path string) (*Store, error) {
@@ -101,6 +108,10 @@ func (s *Store) Relations() storage.RelationRepository { return &relationRepo{db
 
 // Transactions returns the transaction manager.
 func (s *Store) Transactions() storage.TransactionManager { return &txManager{db: s.db} }
+
+func (t *tx) Memories() storage.MemoryRepository { return &memoryRepo{db: t.sqlTx} }
+func (t *tx) Versions() storage.MemoryVersionRepository { return &versionRepo{db: t.sqlTx} }
+func (t *tx) Sources() storage.SourceRepository { return &sourceRepo{db: t.sqlTx} }
 
 // tx is the concrete storage.Tx implementation backed by a *sql.Tx.
 type tx struct {

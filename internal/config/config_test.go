@@ -18,6 +18,9 @@ func TestDefault(t *testing.T) {
 	if cfg.Gateway.Model != "auto/hy4flash-free" {
 		t.Errorf("gateway model = %q", cfg.Gateway.Model)
 	}
+	if cfg.Gateway.Token != "" {
+		t.Errorf("default gateway token must be empty, got %q", cfg.Gateway.Token)
+	}
 	home, err := os.UserHomeDir()
 	if err != nil {
 		t.Fatal(err)
@@ -154,6 +157,27 @@ func TestLoadEnvVar(t *testing.T) {
 	}
 	if cfg.Server.Addr != "127.0.0.1:7777" {
 		t.Errorf("addr = %q, want from env config", cfg.Server.Addr)
+	}
+}
+
+
+func TestGatewayTokenEnvironmentOverridesConfig(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config.yaml")
+	content := `gateway:
+  token: "token-from-file"
+`
+	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HIPPORA_GATEWAY_TOKEN", "token-from-env")
+
+	cfg, _, err := Load(path)
+	if err != nil {
+		t.Fatalf("load config: %v", err)
+	}
+	if cfg.Gateway.Token != "token-from-env" {
+		t.Fatalf("gateway token = %q, want environment override", cfg.Gateway.Token)
 	}
 }
 

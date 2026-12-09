@@ -111,9 +111,42 @@ func (s *Server) tools() []tool {
 		{Name: "hippora_ingest_event", Description: "Submit an agent event for memory formation.", InputSchema: map[string]any{"type": "object"}},
 		{Name: "hippora_create_memory", Description: "Explicitly create a memory.", InputSchema: map[string]any{"type": "object"}},
 		{Name: "hippora_search_memories", Description: "Search memories.", InputSchema: map[string]any{"type": "object"}},
-		{Name: "hippora_get_memory", Description: "Get a memory by id.", InputSchema: map[string]any{"type": "object"}},
-		{Name: "hippora_delete_memory", Description: "Delete a memory (logical delete).", InputSchema: map[string]any{"type": "object"}},
+		{
+			Name:        "hippora_get_memory",
+			Description: "Get a memory by id when it is visible in the supplied agent/project scope.",
+			InputSchema: map[string]any{
+				"type": "object",
+				"properties": map[string]any{
+					"memory_id": map[string]any{"type": "string"},
+					"scope":     scopeInputSchema(),
+				},
+				"required": []string{"memory_id", "scope"},
+			},
+		},
+		{
+			Name:        "hippora_delete_memory",
+			Description: "Delete a memory (logical delete) when it is visible in the supplied agent/project scope.",
+			InputSchema: map[string]any{
+				"type": "object",
+				"properties": map[string]any{
+					"memory_id": map[string]any{"type": "string"},
+					"scope":     scopeInputSchema(),
+				},
+				"required": []string{"memory_id", "scope"},
+			},
+		},
 		{Name: "hippora_build_context", Description: "Build a context bundle from a task.", InputSchema: map[string]any{"type": "object"}},
+	}
+}
+
+func scopeInputSchema() map[string]any {
+	return map[string]any{
+		"type": "object",
+		"properties": map[string]any{
+			"type":       map[string]any{"type": "string", "enum": []string{"personal", "project", "agent_private"}},
+			"agent_id":   map[string]any{"type": "string"},
+			"project_id": map[string]any{"type": "string"},
+		},
 	}
 }
 
@@ -147,21 +180,29 @@ func (s *Server) dispatch(ctx context.Context, name string, args json.RawMessage
 	switch name {
 	case "hippora_get_memory":
 		var a struct {
-			MemoryID string `json:"memory_id"`
+			MemoryID string    `json:"memory_id"`
+			Scope    app.Scope `json:"scope"`
 		}
 		if err := json.Unmarshal(args, &a); err != nil {
 			return nil, err
 		}
-		return s.memories.Get(ctx, domain.ID(a.MemoryID))
+		if a.MemoryID == "" {
+			return nil, fmt.Errorf("memory_id is required")
+		}
+		return s.memories.GetScoped(ctx, domain.ID(a.MemoryID), a.Scope)
 
 	case "hippora_delete_memory":
 		var a struct {
-			MemoryID string `json:"memory_id"`
+			MemoryID string    `json:"memory_id"`
+			Scope    app.Scope `json:"scope"`
 		}
 		if err := json.Unmarshal(args, &a); err != nil {
 			return nil, err
 		}
-		if err := s.memories.Delete(ctx, domain.ID(a.MemoryID)); err != nil {
+		if a.MemoryID == "" {
+			return nil, fmt.Errorf("memory_id is required")
+		}
+		if err := s.memories.DeleteScoped(ctx, domain.ID(a.MemoryID), a.Scope); err != nil {
 			return nil, err
 		}
 		return map[string]string{"status": "deleted"}, nil

@@ -222,13 +222,13 @@ func (r *Resolver) createMemoryWithStatus(ctx context.Context, evt *domain.Event
 	}
 
 	if err := r.store.Transactions().InTx(ctx, func(tx storage.Tx) error {
-		if err := r.store.Sources().Create(ctx, source); err != nil {
+		if err := tx.Sources().Create(ctx, source); err != nil {
 			return err
 		}
-		if err := r.store.Memories().Create(ctx, mem); err != nil {
+		if err := tx.Memories().Create(ctx, mem); err != nil {
 			return err
 		}
-		return r.store.Versions().Create(ctx, version)
+		return tx.Versions().Create(ctx, version)
 	}); err != nil {
 		return err
 	}

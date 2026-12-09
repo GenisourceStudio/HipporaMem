@@ -198,10 +198,6 @@ func TestInitializeUsesOllamaManifestDigestInModelID(t *testing.T) {
 	mu.Lock()
 	currentDigest = "sha256:fedcba9876543210"
 	mu.Unlock()
-	embedder.mu.Lock()
-	embedder.identityCheckedAt = time.Now().Add(-identityCheckInterval - time.Second)
-	embedder.mu.Unlock()
-
 	if _, err := embedder.Embed(context.Background(), "must not use changed model"); err == nil {
 		t.Fatal("embed should fail when the configured tag points to a different digest")
 	} else if !strings.Contains(err.Error(), "digest changed") {
@@ -210,8 +206,8 @@ func TestInitializeUsesOllamaManifestDigestInModelID(t *testing.T) {
 	mu.RLock()
 	calls = embeddingCalls
 	mu.RUnlock()
-	if calls != 1 {
-		t.Fatalf("embedding calls after digest change = %d, want 1", calls)
+	if calls != 2 {
+		t.Fatalf("embedding calls after digest change = %d, want 2 (the changed result must be rejected)", calls)
 	}
 }
 

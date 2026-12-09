@@ -229,3 +229,32 @@ func TestNewVectorIndexRejectsUnresolvedOllamaIdentity(t *testing.T) {
 		t.Fatalf("NewVectorIndex error = %v, want unresolved model identity error", err)
 	}
 }
+
+
+type incompatibleDimensionTestVector []float64
+
+func (v incompatibleDimensionTestVector) Dimension() int { return len(v) }
+
+func (v incompatibleDimensionTestVector) Similarity(storage.Vector) float64 { return 0 }
+
+func TestVectorIndexRejectsIncompatibleQueryVectorWithSameDimension(t *testing.T) {
+	ctx := context.Background()
+	store, err := Open(ctx, filepath.Join(t.TempDir(), "incompatible-query.db"))
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	defer store.Close()
+
+	index := &vectorIndex{db: store.DB(), modelID: "dimension-test-v1", codec: dimensionTestCodec{}}
+	if err := index.Put(ctx, domain.ID("dimension-memory"), dimensionTestVector{1, 0, 0}); err != nil {
+		t.Fatalf("put stored vector: %v", err)
+	}
+
+	// The dimensions match, but the concrete vector representation belongs to
+	// a different embedding space. This must fail rather than return empty hits.
+	if _, err := index.Search(ctx, incompatibleDimensionTestVector{1, 0, 0}, 10, 0); err == nil {
+		t.Fatal("search should reject an incompatible query vector even when dimensions match")
+	} else if !strings.Contains(err.Error(), "query vector is incompatible") {
+		t.Fatalf("search error = %v, want incompatible query-vector error", err)
+	}
+}

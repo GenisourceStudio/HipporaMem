@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"hippora/internal/domain"
+	"hippora/internal/storage"
 )
 
 // newTestEmbedder returns an Embedder against the local Ollama server, or
@@ -232,5 +233,29 @@ func TestEmbedRequiresResolvedModelIdentity(t *testing.T) {
 	embedder := NewEmbedder(Options{})
 	if _, err := embedder.Embed(context.Background(), "text"); err == nil || !strings.Contains(err.Error(), "identity is unresolved") {
 		t.Fatalf("Embed error = %v, want unresolved identity error", err)
+	}
+}
+
+
+type incompatibleOllamaVector struct{}
+
+func (incompatibleOllamaVector) Similarity(storage.Vector) float64 { return 0 }
+
+func TestIndexSearchRejectsIncompatibleQueryVector(t *testing.T) {
+	index := NewIndex()
+	if err := index.Put(context.Background(), domain.ID("ollama-memory"), denseVector{1, 0, 0}); err != nil {
+		t.Fatalf("put vector: %v", err)
+	}
+
+	if _, err := index.Search(context.Background(), incompatibleOllamaVector{}, 10, 0); err == nil {
+		t.Fatal("search should reject a vector from an incompatible embedding space")
+	}
+}
+
+
+func TestIndexPutRejectsIncompatibleVector(t *testing.T) {
+	index := NewIndex()
+	if err := index.Put(context.Background(), domain.ID("bad-vector"), incompatibleOllamaVector{}); err == nil {
+		t.Fatal("put should reject a vector from an incompatible embedding space")
 	}
 }

@@ -134,6 +134,13 @@ func (ix *vectorIndex) PruneUnsearchable(ctx context.Context) (int64, error) {
 // The current personal-memory edition targets a local database, where this
 // avoids an external vector service and guarantees cross-process consistency.
 func (ix *vectorIndex) Search(ctx context.Context, query storage.Vector, limit int, minSimilarity float64) ([]storage.VectorHit, error) {
+	// Validate that the query vector belongs to this index's embedding space
+	// before scanning. Similarity implementations may otherwise return zero
+	// for an incompatible concrete vector type, silently producing no hits.
+	if _, err := ix.codec.MarshalVector(query); err != nil {
+		return nil, fmt.Errorf("query vector is incompatible with embedding model %q: %w", ix.modelID, err)
+	}
+
 	rows, err := ix.db.QueryContext(ctx, `
 		SELECT memory_id, vector_json
 		FROM memory_vectors

@@ -119,7 +119,7 @@ func (r *jobRepo) Complete(ctx context.Context, id domain.ID, workerID string) e
 	now := time.Now().UTC().Format(timeRFC3339Nano)
 	res, err := r.db.ExecContext(ctx, `
 		UPDATE jobs
-		SET status = 'succeeded', locked_at = NULL, worker_id = '', updated_at = ?
+		SET status = 'succeeded', payload_json = '{}', locked_at = NULL, worker_id = '', updated_at = ?
 		WHERE id = ? AND status = 'processing' AND worker_id = ?
 		  AND locked_at IS NOT NULL AND julianday(locked_at) > julianday(?)
 	`, now, id.String(), workerID, now)
@@ -142,10 +142,11 @@ func (r *jobRepo) Fail(ctx context.Context, id domain.ID, workerID, errMsg strin
 	res, err := r.db.ExecContext(ctx, `
 		UPDATE jobs
 		SET status = ?, last_error = ?, available_at = ?,
+			payload_json = CASE WHEN ? THEN '{}' ELSE payload_json END,
 			locked_at = NULL, worker_id = '', updated_at = ?
 		WHERE id = ? AND status = 'processing' AND worker_id = ?
 		  AND locked_at IS NOT NULL AND julianday(locked_at) > julianday(?)
-	`, status, errMsg, availableAt, now, id.String(), workerID, now)
+	`, status, errMsg, availableAt, terminal, now, id.String(), workerID, now)
 	if err != nil {
 		return fmt.Errorf("fail job: %w", err)
 	}

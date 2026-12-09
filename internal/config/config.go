@@ -1,6 +1,6 @@
 // Package config loads Hippora runtime configuration from an optional YAML
 // file, environment variables, and built-in defaults. The gateway (Flowrig)
-// endpoint, token, protocol, and model are all configurable so the model
+// endpoint, token, and model are configurable so the model
 // provider can be swapped without code changes.
 package config
 

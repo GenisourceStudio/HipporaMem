@@ -17,12 +17,12 @@ Desktop is Hippora's first deployment form, primarily aimed at individual develo
 Core goals:
 
 1. Run a complete Memory Foundation on a personal computer.
-2. Not depend on a remote Hippora SaaS service.
+2. Not depend on a Hippora cloud account or hosted service.
 3. Support local Agent integration.
 4. Use SQLite to store core memory data.
 5. Allow users to configure LLM and Embedding Providers themselves.
 6. Minimize installation, upgrade, and maintenance costs as much as possible.
-7. Reuse the core cognitive logic for the later SaaS version.
+7. Let multiple agents on the same computer reuse one core memory service.
 
 ## 2. Product Positioning
 
@@ -404,8 +404,8 @@ Included:
 Not yet included:
 
 - Team-shared memory.
-- Multi-tenant management.
-- SaaS billing.
+- Hosted cloud and multi-user organization management.
+- Subscriptions and billing.
 - Distributed task queue.
 - Enterprise-grade management console.
 - Complete multi-database support.

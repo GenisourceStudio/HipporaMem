@@ -135,23 +135,23 @@ func (w *Worker) step(ctx context.Context) bool {
 }
 
 func (w *Worker) processFormation(workCtx, commitCtx context.Context, job *domain.Job) {
-	if w.ingest == nil {
-		w.recordFailure(commitCtx, job, errors.New("formation service is not configured"))
-		return
-	}
 	eventIDStr, _ := job.Payload["event_id"].(string)
 	text, _ := job.Payload["text"].(string)
+	if w.ingest == nil {
+		if eventIDStr != "" { w.recordFailure(commitCtx, job, errors.New("formation service is not configured"), domain.ID(eventIDStr)) } else { w.recordFailure(commitCtx, job, errors.New("formation service is not configured")) }
+		return
+	}
 	if eventIDStr == "" || text == "" {
-		w.recordFailure(commitCtx, job, errors.New("formation job payload is missing event_id or text"))
+		if eventIDStr != "" { w.recordFailure(commitCtx, job, errors.New("formation job payload is missing event_id or text"), domain.ID(eventIDStr)) } else { w.recordFailure(commitCtx, job, errors.New("formation job payload is missing event_id or text")) }
 		return
 	}
 	if _, err := w.ingest.ProcessFormation(workCtx, domain.ID(eventIDStr), text); err != nil {
 		w.logger.Error("formation failed", "job_id", job.ID.String(), "err", err)
-		w.recordFailure(commitCtx, job, err)
+		w.recordFailure(commitCtx, job, err, domain.ID(eventIDStr))
 		return
 	}
-	if err := w.store.Jobs().Complete(commitCtx, job.ID, w.id); err != nil {
-		w.logger.Warn("complete job failed", "job_id", job.ID.String(), "err", err)
+	if err := w.completeFormation(commitCtx, job, domain.ID(eventIDStr)); err != nil {
+		w.logger.Warn("complete formation job failed", "job_id", job.ID.String(), "err", err)
 	}
 }
 
@@ -180,14 +180,32 @@ func (w *Worker) processSummary(workCtx, commitCtx context.Context, job *domain.
 	}
 }
 
-func (w *Worker) recordFailure(ctx context.Context, job *domain.Job, cause error) {
+func (w *Worker) completeFormation(ctx context.Context, job *domain.Job, eventID domain.ID) error {
+	return w.store.Transactions().InTx(ctx, func(tx storage.Tx) error {
+		if err := tx.Jobs().Complete(ctx, job.ID, w.id); err != nil {
+			return err
+		}
+		return tx.Events().UpdateStatus(ctx, eventID, "processed")
+	})
+}
+
+func (w *Worker) recordFailure(ctx context.Context, job *domain.Job, cause error, eventIDs ...domain.ID) {
 	terminal := job.AttemptCount >= job.MaxAttempts
 	retryAt := time.Now().Add(backoffFor(job.AttemptCount))
 	if terminal {
 		retryAt = time.Time{}
 		w.logger.Error("job exhausted retries", "job_id", job.ID.String(), "attempts", job.AttemptCount, "cause", cause)
 	}
-	if err := w.store.Jobs().Fail(ctx, job.ID, w.id, cause.Error(), retryAt, terminal); err != nil {
+	err := w.store.Transactions().InTx(ctx, func(tx storage.Tx) error {
+		if err := tx.Jobs().Fail(ctx, job.ID, w.id, cause.Error(), retryAt, terminal); err != nil {
+			return err
+		}
+		if terminal && len(eventIDs) > 0 && eventIDs[0] != "" {
+			return tx.Events().UpdateStatus(ctx, eventIDs[0], "failed")
+		}
+		return nil
+	})
+	if err != nil {
 		w.logger.Warn("record job failure failed", "job_id", job.ID.String(), "err", err)
 	}
 }

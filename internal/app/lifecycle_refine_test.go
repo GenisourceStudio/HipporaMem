@@ -103,8 +103,8 @@ func TestResolverRefineRefreshesPersistentVector(t *testing.T) {
 	store := openTestStore(t)
 	ctx := context.Background()
 
-	oldContent := "obsolete banana preference"
-	newContent := "replacement xylophone preference"
+	oldContent := "obsolete banana constellation"
+	newContent := "replacement xylophone nebula"
 	existing := &domain.Memory{
 		ID:                domain.ID("refine-vector-memory"),
 		ScopeType:         domain.ScopePersonal,

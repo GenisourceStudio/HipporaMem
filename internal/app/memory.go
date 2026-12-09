@@ -153,7 +153,7 @@ func (s *MemoryService) Update(ctx context.Context, id domain.ID, in UpdateInput
 	if err != nil {
 		return nil, err
 	}
-	if m.Status == domain.StatusDeleted {
+	if m.Status == domain.StatusDeleted || m.Status == domain.StatusRejected {
 		return nil, &storage.ErrNotFound{Resource: "memory"}
 	}
 

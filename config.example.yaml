@@ -11,7 +11,7 @@ gateway:
   model: "auto/hy4flash-free"      # 抽取默认模型（Flowrig 网关的完整 model ID）
 
 storage:
-  db_path: "./data/hippora.db"     # SQLite 文件位置
+  db_path: "./hippora.db"           # 相对于本配置文件目录；所有 Agent 必须使用同一配置文件
 
 llm:
   timeout: "30s"

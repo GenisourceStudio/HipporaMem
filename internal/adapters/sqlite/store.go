@@ -112,6 +112,8 @@ func (s *Store) Transactions() storage.TransactionManager { return &txManager{db
 func (t *tx) Memories() storage.MemoryRepository { return &memoryRepo{db: t.sqlTx} }
 func (t *tx) Versions() storage.MemoryVersionRepository { return &versionRepo{db: t.sqlTx} }
 func (t *tx) Sources() storage.SourceRepository { return &sourceRepo{db: t.sqlTx} }
+func (t *tx) Events() storage.EventRepository { return &eventRepo{db: t.sqlTx} }
+func (t *tx) Jobs() storage.JobRepository { return &jobRepo{db: t.sqlTx} }
 
 // tx is the concrete storage.Tx implementation backed by a *sql.Tx.
 type tx struct {

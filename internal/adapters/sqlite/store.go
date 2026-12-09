@@ -8,6 +8,8 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 
 	_ "modernc.org/sqlite"
@@ -30,6 +32,15 @@ type sqlExecutor interface {
 // Open opens (creating if needed) the SQLite database at path, runs pending
 // migrations, and returns a ready Store.
 func Open(ctx context.Context, path string) (*Store, error) {
+	inMemory := isInMemory(path)
+	if !inMemory && !strings.HasPrefix(path, "file:") {
+		if dir := filepath.Dir(path); dir != "." {
+			if err := os.MkdirAll(dir, 0o700); err != nil {
+				return nil, fmt.Errorf("create sqlite data directory %q: %w", dir, err)
+			}
+		}
+	}
+
 	// An in-memory database lives inside a single connection: every new
 	// connection to ":memory:" gets its OWN empty database, so a pool with
 	// more than one connection would see "no such table" as soon as two

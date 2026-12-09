@@ -1,0 +1,60 @@
+package app
+
+import (
+	"context"
+	"testing"
+
+	"hippora/internal/adapters/lexvec"
+	"hippora/internal/domain"
+)
+
+func TestVectorIndexerRebuildsFromCanonicalMemories(t *testing.T) {
+	ctx := context.Background()
+	store := openTestStore(t)
+
+	memory := &domain.Memory{
+		ID:                domain.ID("rebuild-memory"),
+		ScopeType:         domain.ScopePersonal,
+		AgentID:           "agent-a",
+		CognitiveType:     "semantic",
+		ContentCategory:   "user_preference",
+		Content:           "The user prefers concise technical explanations.",
+		NormalizedContent: "the user prefers concise technical explanations.",
+		Status:            domain.StatusActive,
+		CurrentVersion:    1,
+	}
+	if err := store.Memories().Create(ctx, memory); err != nil {
+		t.Fatalf("create memory: %v", err)
+	}
+
+	deleted := *memory
+	deleted.ID = domain.ID("deleted-rebuild-memory")
+	deleted.Status = domain.StatusDeleted
+	if err := store.Memories().Create(ctx, &deleted); err != nil {
+		t.Fatalf("create deleted memory: %v", err)
+	}
+
+	embedder := lexvec.NewEmbedder()
+	index := lexvec.NewIndex()
+	indexer := NewVectorIndexer(embedder, index)
+
+	count, err := indexer.Rebuild(ctx, store)
+	if err != nil {
+		t.Fatalf("rebuild: %v", err)
+	}
+	if count != 1 {
+		t.Fatalf("indexed count = %d, want 1", count)
+	}
+
+	query, err := embedder.Embed(ctx, memory.Content)
+	if err != nil {
+		t.Fatalf("embed query: %v", err)
+	}
+	hits, err := index.Search(ctx, query, 10, 0.15)
+	if err != nil {
+		t.Fatalf("search vector index: %v", err)
+	}
+	if len(hits) != 1 || hits[0].MemoryID != memory.ID {
+		t.Fatalf("vector hits = %+v, want only %s", hits, memory.ID)
+	}
+}

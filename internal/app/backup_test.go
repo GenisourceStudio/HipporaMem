@@ -50,7 +50,7 @@ func TestBackupVerifyRestore(t *testing.T) {
 	}
 
 	// Restore into a fresh path (simulating offline restore).
-	restoredPath := filepath.Join(dir, "restored.db")
+	restoredPath := filepath.Join(dir, "fresh", "data", "restored.db")
 	if err := svc.Restore(ctx, backupPath, restoredPath); err != nil {
 		t.Fatalf("restore: %v", err)
 	}

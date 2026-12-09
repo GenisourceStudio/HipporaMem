@@ -1,0 +1,132 @@
+package sqlite
+
+import (
+	"context"
+	"database/sql"
+	"fmt"
+	"sort"
+
+	"hippora/internal/domain"
+	"hippora/internal/storage"
+)
+
+// vectorIndex stores embeddings in the same SQLite database as canonical
+// memories. Unlike the experimental in-memory indexes, it is shared by every
+// local HTTP/MCP process connected to the same personal memory database.
+type vectorIndex struct {
+	db      *sql.DB
+	modelID string
+	codec   storage.VectorCodec
+}
+
+// NewVectorIndex creates a persistent vector index for the supplied Embedder.
+// The Embedder must also implement storage.VectorCodec.
+func NewVectorIndex(db *sql.DB, embedder storage.Embedder) (storage.VectorIndex, error) {
+	codec, ok := embedder.(storage.VectorCodec)
+	if !ok {
+		return nil, fmt.Errorf("embedding provider %q does not support vector serialization", embedder.ID())
+	}
+	if embedder.ID() == "" {
+		return nil, fmt.Errorf("embedding provider ID must not be empty")
+	}
+	return &vectorIndex{db: db, modelID: embedder.ID(), codec: codec}, nil
+}
+
+// Has reports whether this embedding model has already indexed the memory.
+func (ix *vectorIndex) Has(ctx context.Context, memoryID domain.ID) (bool, error) {
+	var exists int
+	err := ix.db.QueryRowContext(ctx, `
+		SELECT EXISTS(
+			SELECT 1 FROM memory_vectors
+			WHERE memory_id = ? AND embedding_model = ?
+		)`, memoryID.String(), ix.modelID).Scan(&exists)
+	if err != nil {
+		return false, fmt.Errorf("check stored memory vector: %w", err)
+	}
+	return exists == 1, nil
+}
+
+// Put writes or replaces a memory vector for the configured embedding model.
+func (ix *vectorIndex) Put(ctx context.Context, memoryID domain.ID, vector storage.Vector) error {
+	encoded, err := ix.codec.MarshalVector(vector)
+	if err != nil {
+		return fmt.Errorf("encode vector for memory %s: %w", memoryID, err)
+	}
+	_, err = ix.db.ExecContext(ctx, `
+		INSERT INTO memory_vectors (memory_id, embedding_model, vector_json, updated_at)
+		VALUES (?, ?, ?, ?)
+		ON CONFLICT(memory_id, embedding_model) DO UPDATE SET
+			vector_json = excluded.vector_json,
+			updated_at = excluded.updated_at`,
+		memoryID.String(), ix.modelID, encoded, nowISO())
+	if err != nil {
+		return fmt.Errorf("store vector for memory %s: %w", memoryID, err)
+	}
+	return nil
+}
+
+// Delete removes vectors for the memory across embedding model versions.
+func (ix *vectorIndex) Delete(ctx context.Context, memoryID domain.ID) error {
+	if _, err := ix.db.ExecContext(ctx,
+		`DELETE FROM memory_vectors WHERE memory_id = ?`, memoryID.String()); err != nil {
+		return fmt.Errorf("delete vectors for memory %s: %w", memoryID, err)
+	}
+	return nil
+}
+
+// Search performs an exact similarity scan over the vectors for this model.
+// The current personal-memory edition targets a local database, where this
+// avoids an external vector service and guarantees cross-process consistency.
+func (ix *vectorIndex) Search(ctx context.Context, query storage.Vector, limit int, minSimilarity float64) ([]storage.VectorHit, error) {
+	rows, err := ix.db.QueryContext(ctx, `
+		SELECT memory_id, vector_json
+		FROM memory_vectors
+		WHERE embedding_model = ?`, ix.modelID)
+	if err != nil {
+		return nil, fmt.Errorf("query stored vectors: %w", err)
+	}
+	defer rows.Close()
+
+	type scored struct {
+		id    domain.ID
+		score float64
+	}
+	results := make([]scored, 0)
+	for rows.Next() {
+		var id string
+		var encoded []byte
+		if err := rows.Scan(&id, &encoded); err != nil {
+			return nil, fmt.Errorf("scan stored vector: %w", err)
+		}
+		vector, err := ix.codec.UnmarshalVector(encoded)
+		if err != nil {
+			return nil, fmt.Errorf("decode stored vector for memory %s: %w", id, err)
+		}
+		score := query.Similarity(vector)
+		if score >= minSimilarity {
+			results = append(results, scored{id: domain.ID(id), score: score})
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("read stored vectors: %w", err)
+	}
+
+	sort.Slice(results, func(i, j int) bool {
+		if results[i].score == results[j].score {
+			return results[i].id < results[j].id
+		}
+		return results[i].score > results[j].score
+	})
+	if limit > 0 && len(results) > limit {
+		results = results[:limit]
+	}
+
+	hits := make([]storage.VectorHit, len(results))
+	for i, result := range results {
+		hits[i] = storage.VectorHit{MemoryID: result.id, Similarity: result.score}
+	}
+	return hits, nil
+}
+
+// Close is a no-op because the index shares the Store's database handle.
+func (ix *vectorIndex) Close() error { return nil }

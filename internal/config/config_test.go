@@ -18,6 +18,16 @@ func TestDefault(t *testing.T) {
 	if cfg.Gateway.Model != "auto/hy4flash-free" {
 		t.Errorf("gateway model = %q", cfg.Gateway.Model)
 	}
+	if cfg.Gateway.Token != "" {
+		t.Errorf("default gateway token must be empty, got %q", cfg.Gateway.Token)
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := filepath.Join(home, ".hippora", "hippora.db"); cfg.Storage.DBPath != want {
+		t.Errorf("database path = %q, want %q", cfg.Storage.DBPath, want)
+	}
 	if cfg.LLM.Timeout != 30*time.Second {
 		t.Errorf("llm timeout = %v", cfg.LLM.Timeout)
 	}
@@ -56,6 +66,27 @@ func TestLoadNoConfigUsesDefaults(t *testing.T) {
 	if cfg.Server.Addr != "127.0.0.1:8787" {
 		t.Errorf("expected default addr, got %q", cfg.Server.Addr)
 	}
+	if want := filepath.Join(dir, ".hippora", "hippora.db"); cfg.Storage.DBPath != want {
+		t.Errorf("default database path = %q, want %q", cfg.Storage.DBPath, want)
+	}
+}
+
+
+func TestGatewayTokenEnvironmentWorksWithoutConfigFile(t *testing.T) {
+	t.Setenv("HIPPORA_CONFIG", "")
+	t.Setenv("HIPPORA_GATEWAY_TOKEN", "token-from-env")
+	t.Setenv("HOME", t.TempDir())
+
+	cfg, path, err := Load("")
+	if err != nil {
+		t.Fatalf("load defaults: %v", err)
+	}
+	if path != "" {
+		t.Fatalf("config path = %q, want empty", path)
+	}
+	if cfg.Gateway.Token != "token-from-env" {
+		t.Fatalf("gateway token = %q, want environment value", cfg.Gateway.Token)
+	}
 }
 
 func TestLoadYAML(t *testing.T) {
@@ -67,13 +98,16 @@ server:
 gateway:
   base_url: "http://example.com:1234"
   token: "secret"
-  protocol: "openai"
   model: "my-model"
 storage:
   db_path: "/tmp/x.db"
 llm:
   timeout: "10s"
   max_retries: 5
+embedding:
+  provider: "ollama"
+  base_url: "http://127.0.0.1:11434"
+  model: "nomic-embed-text"
 `
 	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
 		t.Fatal(err)
@@ -92,14 +126,35 @@ llm:
 	if cfg.Gateway.BaseURL != "http://example.com:1234" {
 		t.Errorf("base url = %q", cfg.Gateway.BaseURL)
 	}
-	if cfg.Gateway.Protocol != "openai" {
-		t.Errorf("protocol = %q", cfg.Gateway.Protocol)
-	}
 	if cfg.LLM.Timeout != 10*time.Second {
 		t.Errorf("timeout = %v", cfg.LLM.Timeout)
 	}
 	if cfg.LLM.MaxRetries != 5 {
 		t.Errorf("max retries = %d", cfg.LLM.MaxRetries)
+	}
+	if cfg.Embedding.Provider != "ollama" {
+		t.Errorf("embedding provider = %q, want ollama", cfg.Embedding.Provider)
+	}
+}
+
+
+func TestLoadRelativeDBPathUsesConfigDirectory(t *testing.T) {
+	configDir := t.TempDir()
+	path := filepath.Join(configDir, "config.yaml")
+	content := `storage:
+  db_path: "./data/hippora.db"
+`
+	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	cfg, _, err := Load(path)
+	if err != nil {
+		t.Fatalf("load config: %v", err)
+	}
+	want := filepath.Join(configDir, "data", "hippora.db")
+	if cfg.Storage.DBPath != want {
+		t.Fatalf("database path = %q, want %q", cfg.Storage.DBPath, want)
 	}
 }
 
@@ -120,6 +175,27 @@ func TestLoadEnvVar(t *testing.T) {
 	}
 	if cfg.Server.Addr != "127.0.0.1:7777" {
 		t.Errorf("addr = %q, want from env config", cfg.Server.Addr)
+	}
+}
+
+
+func TestGatewayTokenEnvironmentOverridesConfig(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config.yaml")
+	content := `gateway:
+  token: "token-from-file"
+`
+	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HIPPORA_GATEWAY_TOKEN", "token-from-env")
+
+	cfg, _, err := Load(path)
+	if err != nil {
+		t.Fatalf("load config: %v", err)
+	}
+	if cfg.Gateway.Token != "token-from-env" {
+		t.Fatalf("gateway token = %q, want environment override", cfg.Gateway.Token)
 	}
 }
 

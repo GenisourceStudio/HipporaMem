@@ -307,22 +307,20 @@ evidence_role 示例：
 - failed
 - cancelled
 
-### 4.11 embeddings — 向量记录表
+### 4.11 memory_vectors — 持久化向量表
 
-| 字段 | 类型建议 | 说明 |
+当前单机版使用 SQLite 保存向量数据，确保独立 HTTP / MCP 进程访问同一份向量索引。
+
+| 字段 | 实际类型 | 说明 |
 |---|---|---|
-| id | TEXT | 主键 |
-| memory_id | TEXT | 记忆 ID |
-| provider | TEXT | Embedding 提供商 |
-| model | TEXT | 模型标识 |
-| dimensions | INTEGER | 向量维度 |
-| vector_ref | TEXT | 向量存储引用 |
-| content_hash | TEXT | 对应内容哈希 |
-| created_at | TEXT | 创建时间 |
+| memory_id | TEXT | 对应的 Memory ID |
+| embedding_model | TEXT | Embedder ID / 模型版本标识 |
+| vector_json | BLOB | 由对应 Embedder Codec 序列化的向量 |
+| updated_at | TEXT | 最近一次写入时间 |
 
-向量具体存储方式由 Vector Adapter 决定。
+主键为 (memory_id, embedding_model)。不同 Embedding Model 的向量分别保存，不能混合比较。删除记忆时清理对应的全部模型向量。
 
-SQLite 首版可以验证 SQLite 扩展、独立向量索引或其他本地实现，但必须通过 Stage 0 实测后决定。
+当前实现使用 SQLite 持久化向量，并在本地执行精确相似度扫描；没有依赖向量数据库服务或 SQLite 向量扩展。向量数据是派生索引，SQLite 中的规范 Memory 记录仍然是权威数据。
 
 ### 4.12 retrieval_traces — 检索追踪表
 
@@ -407,15 +405,18 @@ SQLite 首版可以评估 FTS5，但中文分词效果需要单独测试。
 
 ### 6.3 向量索引
 
-要求：
+当前单机实现将向量序列化后写入 SQLite 的 memory_vectors 表，并由多个本地进程共享。
 
-- 支持按 scope 限定搜索。
-- 支持模型和维度版本管理。
-- 支持索引重建。
-- 支持内容变化后的向量失效。
-- 支持删除后的索引清理。
+检索要求：
 
-不同 embedding 模型生成的向量不能直接混合比较。
+- 向量查询和写入使用相同的 Embedding Model ID。
+- 先从向量索引获取候选，再从规范 Memory 表加载记录并重新执行 Scope / 生命周期过滤。
+- 更新记忆内容时覆盖对应模型的向量。
+- 删除记忆时清理所有模型版本的向量。
+- 进程启动时可从 SQLite 中检查并补建缺失向量。
+- 不同 Embedding Model ID 的向量不混合比较。
+
+当前向量查询采用本地精确扫描，适用于单机初始规模；未来是否需要 ANN 或 SQLite 扩展，应由实测数据决定。
 
 ## 7. 事务与一致性
 
@@ -491,7 +492,8 @@ Background Worker
 - 一台电脑上的多个 Agent 连接同一个 Hippora 实例。
 - 默认共享个人全局记忆；项目和 Agent-private 记忆通过 scope_type、project_id 和 agent_id 表达范围。
 - AgentID 用于来源追踪，不作为默认记忆所有权或隔离条件。
-- 可按实际需要接入本地向量索引，但不能改变 SQLite 中规范记忆数据的权威地位。
+- 向量数据持久化在 SQLite 的 memory_vectors 表，并由多个 HTTP / MCP 进程共享。
+- 当前向量检索采用本地精确扫描；Memory 规范记录始终是权威数据，向量索引可以重建。
 
 ## 10. Schema 版本管理
 

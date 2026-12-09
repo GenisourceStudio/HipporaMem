@@ -9,7 +9,7 @@ import (
 	"log/slog"
 	"os"
 
-	"hippora/internal/adapters/lexvec"
+	"hippora/internal/adapters/embedding"
 	"hippora/internal/adapters/llm"
 	"hippora/internal/adapters/sqlite"
 	"hippora/internal/app"
@@ -30,7 +30,9 @@ func main() {
 		os.Exit(1)
 	}
 
-	ctx := context.Background()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
 	store, err := sqlite.Open(ctx, cfg.Storage.DBPath)
 	if err != nil {
 		logger.Error("open store", "err", err)
@@ -47,13 +49,34 @@ func main() {
 	})
 	model := app.NewModel(modelClient)
 
-	embedder := lexvec.NewEmbedder()
-	vectorIndex := lexvec.NewIndex()
+	embedder, err := embedding.New(cfg.Embedding, cfg.LLM.Timeout)
+	if err != nil {
+		logger.Error("configure embedding provider", "err", err)
+		os.Exit(1)
+	}
+	vectorIndex, err := sqlite.NewVectorIndex(store.DB(), embedder)
+	if err != nil {
+		logger.Error("configure persistent vector index", "err", err)
+		os.Exit(1)
+	}
 	indexer := app.NewVectorIndexer(embedder, vectorIndex)
+	if count, err := indexer.Rebuild(ctx, store); err != nil {
+		logger.Warn("vector index rebuild failed; keyword retrieval remains available", "err", err)
+	} else {
+		logger.Info("vector index ready", "provider", cfg.Embedding.Provider, "indexed_memories", count)
+	}
 
 	ingest := app.NewIngestService(store, model, app.UUID, logger, indexer)
 	retrieval := app.NewRetrievalService(store, embedder, vectorIndex)
 	memories := app.NewMemoryService(store, app.UUID, indexer)
+
+	// MCP ingestion is asynchronous like HTTP ingestion. The MCP process must
+	// run a worker too; otherwise events remain pending when no HTTP server is
+	// running. Share the same SQLite job queue so multiple local Agent clients
+	// can safely claim work through the lease mechanism.
+	summaries := app.NewSummaryService(model, store, app.UUID)
+	worker := app.NewWorker(store, ingest, logger, app.WorkerOptions{}).WithSummaryService(summaries)
+	go worker.Run(ctx)
 
 	server := mcp.New(ingest, retrieval, memories, os.Stdin, os.Stdout)
 	if err := server.Serve(ctx); err != nil {

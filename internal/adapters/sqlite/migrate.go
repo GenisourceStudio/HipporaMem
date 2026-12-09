@@ -6,7 +6,7 @@ import (
 )
 
 // schemaVersion is the current migration version.
-const schemaVersion = 5
+const schemaVersion = 6
 
 // migrations is the ordered list of schema migrations. Each entry upgrades the
 // schema by one version. Migrations must be append-only and repeatable
@@ -213,6 +213,21 @@ var migrations = []struct {
 		},
 	},
 
+	{
+		version: 6,
+		stmts: []string{
+			// Persistent vector payloads are shared by the HTTP service and
+			// independently launched MCP processes using the same SQLite file.
+			`CREATE TABLE IF NOT EXISTS memory_vectors (
+				memory_id       TEXT NOT NULL,
+				embedding_model TEXT NOT NULL,
+				vector_json     BLOB NOT NULL,
+				updated_at      TEXT NOT NULL,
+				PRIMARY KEY (memory_id, embedding_model)
+			)`,
+			`CREATE INDEX IF NOT EXISTS idx_memory_vectors_model ON memory_vectors (embedding_model, memory_id)`,
+		},
+	},
 }
 
 // migrate applies any pending migrations and records the schema version.

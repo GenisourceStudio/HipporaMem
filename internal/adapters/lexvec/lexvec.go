@@ -10,6 +10,8 @@ package lexvec
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
 	"sort"
 	"sync"
 
@@ -54,6 +56,23 @@ func embed(text string) lexVector {
 	}
 	normalize(v)
 	return v
+}
+
+
+func (e *Embedder) MarshalVector(vector storage.Vector) ([]byte, error) {
+	value, ok := vector.(lexVector)
+	if !ok {
+		return nil, fmt.Errorf("lexvec cannot encode vector type %T", vector)
+	}
+	return json.Marshal(value)
+}
+
+func (e *Embedder) UnmarshalVector(data []byte) (storage.Vector, error) {
+	var value lexVector
+	if err := json.Unmarshal(data, &value); err != nil {
+		return nil, fmt.Errorf("decode lexvec vector: %w", err)
+	}
+	return value, nil
 }
 
 // Similarity returns cosine similarity between two vectors from this embedder.

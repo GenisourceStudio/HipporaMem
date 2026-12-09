@@ -98,7 +98,7 @@ func (s *MemoryService) Get(ctx context.Context, id domain.ID) (*domain.Memory, 
 	if err != nil {
 		return nil, err
 	}
-	if m.Status == domain.StatusDeleted {
+	if m.Status == domain.StatusDeleted || m.Status == domain.StatusRejected {
 		return nil, &storage.ErrNotFound{Resource: "memory"}
 	}
 	return m, nil
@@ -211,8 +211,8 @@ func (s *MemoryService) Update(ctx context.Context, id domain.ID, in UpdateInput
 	}
 
 	// Keep the derived vector index aligned with the committed lifecycle and
-	// content. Deletion through Update is also supported, so it must deindex
-	// just like the dedicated Delete path.
+	// content. Deleted and rejected memories are excluded from every retrieval
+	// mode, so they must not retain a derived vector.
 	if s.indexer != nil {
 		if m.Status == domain.StatusDeleted {
 			_ = s.indexer.DeindexMemory(ctx, m.ID)

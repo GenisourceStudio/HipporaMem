@@ -33,7 +33,7 @@ Hippora 不应一开始就建设完整 Cognitive Engine。
 | Stage 2 | Memory Intelligence | 增加冲突、更新和生命周期智能 |
 | Stage 3 | Knowledge Consolidation | 跨会话知识整合和经验抽象 |
 | Stage 4 | Cognitive Intelligence | 动态检索和高级认知能力 |
-| Stage 5 | Cognitive Platform | SaaS、多租户和商业化 |
+| Stage 5 | Personal Cognitive Experience | 完善个人本地记忆管理与多 Agent 接入体验 |
 
 ## 3. Stage 0 — Technical Validation
 
@@ -50,7 +50,7 @@ Stage 0 不是正式产品开发阶段，而是技术验证阶段。
 - LLM Pipeline 的质量、延迟和成本如何？
 - 如何实现后台任务和在线检索隔离？
 - API 与 MCP 如何共享核心逻辑？
-- Desktop 和 SaaS 如何共享领域模型？
+- 如何让同一 Hippora 实例中的多个 Agent 共享 Personal 记忆并遵守 Project / Agent-private 边界？
 
 ### 3.2 Stage 0 输出物
 
@@ -333,18 +333,19 @@ Persistence
 - Scope 校验有效。
 - 错误格式统一。
 
-#### Task 0.10 — Desktop / SaaS Shared Core
+#### Task 0.10 — Local Multi-Agent Memory Sharing
 
 目标：
 
-验证领域逻辑可以独立于部署形态。
+验证多个本地 Agent 可以安全地共享同一份个人记忆空间。
 
 验收：
 
-- Cognitive Core 不依赖 Desktop UI。
-- Cognitive Core 不依赖 SQLite。
-- Tenant Context 不污染领域对象的基本语义。
-- Storage Adapter 可以独立替换。
+- Personal / Global 记忆可以跨 Agent 检索。
+- Project 记忆只对当前 Project 上下文可见。
+- Agent-private 记忆只对指定 Agent 可见。
+- AgentID 作为来源信息保留，不作为默认隔离条件。
+- Cognitive Core 通过 Storage Port 与 SQLite 解耦。
 - Model Adapter 可以独立替换。
 
 #### Task 0.11 — Evaluation Harness
@@ -405,7 +406,7 @@ Persistence
 - Task 0.10
 - Task 0.11
 
-输出：API / MCP PoC、共享核心验证、评测报告。
+输出：API / MCP PoC、跨 Agent Scope 验证、评测报告。
 
 Sprint 是建议的工作组织方式，不代表固定工期。
 
@@ -414,7 +415,6 @@ Sprint 是建议的工作组织方式，不代表固定工期。
 | 项目 | 当前方向 | 最终确认方式 |
 |---|---|---|
 | Desktop 数据库 | SQLite | PoC |
-| SaaS 数据库 | PostgreSQL 候选 | 多租户和性能验证 |
 | 桌面容器 | Wails 或同类方案 | 原型对比 |
 | Backend | 待工程验证 | 开发效率与维护成本 |
 | FTS | SQLite FTS5 候选 | 中文检索测试 |
@@ -451,8 +451,8 @@ Stage 1 的目标是形成可用的第一个产品版本。
 - 复杂多跳关系推理。
 - 高级自适应记忆策略。
 - 完整知识图谱。
-- 企业级团队协作。
-- 完整 SaaS 计费系统。
+- 云端托管和多用户组织协作。
+- 账号、订阅与计费系统。
 
 ## 7. Stage 2 — Memory Intelligence
 
@@ -497,21 +497,19 @@ Stage 1 的目标是形成可用的第一个产品版本。
 - Temporal Reasoning。
 - Advanced Cognitive Evaluation。
 
-## 10. Stage 5 — Cognitive Platform
+## 10. Stage 5 — Personal Cognitive Experience
 
-目标：发展为可商业运营的 Cognitive Infrastructure Platform。
+目标：在核心记忆能力稳定后，完善个人用户对本地记忆空间的管理体验。
 
 主要能力：
 
-- SaaS Multi-tenancy。
-- Team Cognitive Space。
-- Enterprise Permission。
-- Admin Console。
-- API Management。
-- Quota。
-- Billing。
-- Audit。
-- Enterprise Integration。
+- 多 Agent 接入管理。
+- Personal / Project / Agent-private Scope 检查。
+- 更完善的 Memory Inspector。
+- 本地备份与恢复体验。
+- 记忆纠错与批量维护工具。
+
+该阶段仍保持单机、本地、单用户边界，不引入账号中心、组织、租户或计费系统。
 
 ## 11. Vibe Coding 执行规范
 
@@ -634,7 +632,7 @@ Stage 0 只有在以下条件满足后才能结束：
 - [ ] Deduplication 有测试数据。
 - [ ] Background Worker 具备恢复能力。
 - [ ] API / MCP PoC 可用。
-- [ ] Desktop / SaaS 共享边界得到验证。
+- [ ] Personal 记忆跨 Agent 共享，Project 与 Agent-private 边界通过测试。
 - [ ] Evaluation Harness 可运行。
 - [ ] 关键 ADR 已记录。
 - [ ] 重大技术风险已识别并有处理方案。

@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"hippora/internal/adapters/lexvec"
+	"hippora/internal/adapters/ollama"
 	"hippora/internal/domain"
 	"hippora/internal/storage"
 )
@@ -211,5 +212,20 @@ func TestPruneUnsearchableVectorsAcrossModelNamespaces(t *testing.T) {
 		if !exists {
 			t.Errorf("active vector was pruned from model %s", index.modelID)
 		}
+	}
+}
+
+
+func TestNewVectorIndexRejectsUnresolvedOllamaIdentity(t *testing.T) {
+	ctx := context.Background()
+	store, err := Open(ctx, filepath.Join(t.TempDir(), "unresolved-model.db"))
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	defer store.Close()
+
+	embedder := ollama.NewEmbedder(ollama.Options{Model: "nomic-embed-text"})
+	if _, err := NewVectorIndex(store.DB(), embedder); err == nil || !strings.Contains(err.Error(), "identity is unresolved") {
+		t.Fatalf("NewVectorIndex error = %v, want unresolved model identity error", err)
 	}
 }

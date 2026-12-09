@@ -2,12 +2,14 @@ package mcp
 
 import (
 	"context"
+	"time"
 	"encoding/json"
 	"strings"
 	"testing"
 
 	"hippora/internal/adapters/sqlite"
 	"hippora/internal/app"
+	"hippora/internal/domain"
 )
 
 func openTestStore(t *testing.T) *sqlite.Store {
@@ -152,6 +154,86 @@ func TestMCPGetPrivateMemoryEnforcesAgentScope(t *testing.T) {
 	if resp.Error == nil {
 		t.Fatal("expected out-of-scope private memory request to fail")
 	}
+}
+
+
+type mcpTestModel struct{}
+
+func (mcpTestModel) Extract(ctx context.Context, text string) (*domain.ExtractionResult, app.Usage, error) {
+	return &domain.ExtractionResult{Candidates: []domain.Candidate{{
+		Content:         "MCP ingestion is processed asynchronously.",
+		CognitiveType:   "semantic",
+		ContentCategory: "project_fact",
+		Confidence:      0.9,
+		Importance:      0.8,
+		Evidence:        domain.Evidence{SourceRef: "mcp/session/1", Span: "processed asynchronously"},
+	}}}, app.Usage{Model: "test"}, nil
+}
+func (mcpTestModel) Compare(ctx context.Context, candidate, existing string) (domain.ResolutionKind, app.Usage, error) {
+	return domain.ResolutionUnrelated, app.Usage{}, nil
+}
+func (mcpTestModel) ExtractEntities(ctx context.Context, content string) ([]domain.Entity, app.Usage, error) {
+	return nil, app.Usage{}, nil
+}
+func (mcpTestModel) Answer(ctx context.Context, question string, contexts []string) (string, app.Usage, error) {
+	return "", app.Usage{}, nil
+}
+func (mcpTestModel) Judge(ctx context.Context, question, reference, predicted string) (bool, app.Usage, error) {
+	return false, app.Usage{}, nil
+}
+func (mcpTestModel) CompleteSummary(ctx context.Context, system, prompt string) (string, error) {
+	return "", nil
+}
+
+func TestMCPIngestIsProcessedByBackgroundWorker(t *testing.T) {
+	store := openTestStore(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	model := mcpTestModel{}
+	ingest := app.NewIngestService(store, model, app.UUID, nil, nil)
+	retrieval := app.NewRetrievalService(store, nil, nil)
+	memories := app.NewMemoryService(store, app.UUID, nil)
+	worker := app.NewWorker(store, ingest, nil, app.WorkerOptions{
+		PollInterval: 10 * time.Millisecond,
+		LeaseTTL:     time.Second,
+	}).WithSummaryService(app.NewSummaryService(model, store, app.UUID))
+	go worker.Run(ctx)
+
+	server := New(ingest, retrieval, memories, strings.NewReader(""), &strings.Builder{})
+	args, _ := json.Marshal(map[string]any{
+		"event_type": "conversation.completed",
+		"scope":      app.Scope{AgentID: "agent-a", ProjectID: "project-a"},
+		"source":     app.SourceInput{SourceType: "conversation", SourceRef: "mcp/session/1"},
+		"content":    app.ContentInput{Text: "Please remember this MCP event."},
+	})
+	result, err := server.dispatch(ctx, "hippora_ingest_event", args)
+	if err != nil {
+		t.Fatalf("MCP ingest: %v", err)
+	}
+	accepted, ok := result.(*app.IngestResult)
+	if !ok {
+		t.Fatalf("MCP ingest result type = %T", result)
+	}
+
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		event, err := store.Events().Get(ctx, domain.ID(accepted.EventID))
+		if err == nil && event.ProcessingStatus == "processed" {
+			found, searchErr := store.Memories().Search(ctx, "asynchronously", domain.SearchFilter{
+				AgentID: "agent-a", ProjectID: "project-a",
+			}, 10)
+			if searchErr != nil {
+				t.Fatalf("search created memory: %v", searchErr)
+			}
+			if len(found) != 1 {
+				t.Fatalf("created memory count = %d, want 1", len(found))
+			}
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatal("MCP event remained pending; background worker did not process it")
 }
 
 func mustJSON(v any) json.RawMessage {

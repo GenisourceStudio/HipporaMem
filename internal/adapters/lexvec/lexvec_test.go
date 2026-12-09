@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"hippora/internal/domain"
+	"hippora/internal/storage"
 )
 
 func TestEmbedSimilarity(t *testing.T) {
@@ -83,5 +84,27 @@ func TestVectorCodecRoundTrip(t *testing.T) {
 	}
 	if score := original.Similarity(decoded); score < 0.999999 {
 		t.Fatalf("round-trip similarity = %f, want approximately 1", score)
+	}
+}
+
+
+type incompatibleLexVector struct{}
+
+func (incompatibleLexVector) Similarity(storage.Vector) float64 { return 0 }
+
+func TestIndexSearchRejectsIncompatibleQueryVector(t *testing.T) {
+	ctx := context.Background()
+	embedder := NewEmbedder()
+	index := NewIndex()
+	vector, err := embedder.Embed(ctx, "a stored lexical vector")
+	if err != nil {
+		t.Fatalf("embed stored vector: %v", err)
+	}
+	if err := index.Put(ctx, domain.ID("lexical-memory"), vector); err != nil {
+		t.Fatalf("put vector: %v", err)
+	}
+
+	if _, err := index.Search(ctx, incompatibleLexVector{}, 10, 0); err == nil {
+		t.Fatal("search should reject a vector from an incompatible embedding space")
 	}
 }

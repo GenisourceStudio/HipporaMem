@@ -84,7 +84,7 @@ func (r *memoryRepo) searchBigram(ctx context.Context, query string, filter doma
 	args = append(args, limit)
 
 	sqlQuery := `
-		SELECT m.id, m.owner_id, m.tenant_id, m.agent_id, m.project_id,
+		SELECT m.id, m.scope_type, m.agent_id, m.project_id,
 			m.cognitive_type, m.content_category, m.content, m.normalized_content,
 			m.confidence, m.importance, m.status, m.valid_from, m.valid_until,
 			m.created_at, m.updated_at, m.last_accessed_at, m.access_count,

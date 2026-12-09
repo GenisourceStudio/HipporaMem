@@ -6,7 +6,7 @@ import (
 )
 
 // schemaVersion is the current migration version.
-const schemaVersion = 6
+const schemaVersion = 5
 
 // migrations is the ordered list of schema migrations. Each entry upgrades the
 // schema by one version. Migrations must be append-only and repeatable
@@ -22,8 +22,7 @@ var migrations = []struct {
 			// memories, memory_versions, sources, events, jobs.
 			`CREATE TABLE IF NOT EXISTS memories (
 				id                 TEXT PRIMARY KEY,
-				owner_id           TEXT NOT NULL,
-				tenant_id          TEXT NOT NULL DEFAULT '',
+				scope_type         TEXT NOT NULL DEFAULT 'personal',
 				agent_id           TEXT NOT NULL DEFAULT '',
 				project_id         TEXT NOT NULL DEFAULT '',
 				cognitive_type     TEXT NOT NULL DEFAULT '',
@@ -63,8 +62,6 @@ var migrations = []struct {
 
 			`CREATE TABLE IF NOT EXISTS sources (
 				id                   TEXT PRIMARY KEY,
-				owner_id             TEXT NOT NULL DEFAULT '',
-				tenant_id            TEXT NOT NULL DEFAULT '',
 				source_type          TEXT NOT NULL DEFAULT '',
 				source_ref           TEXT NOT NULL DEFAULT '',
 				source_event_id      TEXT NOT NULL DEFAULT '',
@@ -79,8 +76,7 @@ var migrations = []struct {
 
 			`CREATE TABLE IF NOT EXISTS events (
 				id                TEXT PRIMARY KEY,
-				owner_id          TEXT NOT NULL DEFAULT '',
-				tenant_id         TEXT NOT NULL DEFAULT '',
+				scope_type        TEXT NOT NULL DEFAULT 'personal',
 				agent_id          TEXT NOT NULL DEFAULT '',
 				project_id        TEXT NOT NULL DEFAULT '',
 				event_type        TEXT NOT NULL DEFAULT '',
@@ -109,8 +105,8 @@ var migrations = []struct {
 			)`,
 
 			// Base indexes (docs 06 §6.1). Kept to the P0 query patterns.
-			`CREATE INDEX IF NOT EXISTS idx_memories_owner_status ON memories (owner_id, status)`,
-			`CREATE INDEX IF NOT EXISTS idx_memories_agent_project ON memories (agent_id, project_id)`,
+			`CREATE INDEX IF NOT EXISTS idx_memories_scope_project ON memories (scope_type, project_id, status)`,
+			`CREATE INDEX IF NOT EXISTS idx_memories_scope_agent ON memories (scope_type, agent_id, status)`,
 			`CREATE INDEX IF NOT EXISTS idx_memories_type_category ON memories (cognitive_type, content_category)`,
 			`CREATE INDEX IF NOT EXISTS idx_memory_versions_memory ON memory_versions (memory_id, version_no)`,
 			`CREATE INDEX IF NOT EXISTS idx_events_idempotency ON events (idempotency_key)`,
@@ -141,8 +137,6 @@ var migrations = []struct {
 			// Entities + relations + memory-entity links (docs 06 §4.6-4.8).
 			`CREATE TABLE IF NOT EXISTS entities (
 				id              TEXT PRIMARY KEY,
-				owner_id        TEXT NOT NULL DEFAULT '',
-				tenant_id       TEXT NOT NULL DEFAULT '',
 				entity_type     TEXT NOT NULL DEFAULT '',
 				canonical_name  TEXT NOT NULL,
 				normalized_name TEXT NOT NULL DEFAULT '',
@@ -152,12 +146,10 @@ var migrations = []struct {
 				created_at      TEXT NOT NULL,
 				updated_at      TEXT NOT NULL
 			)`,
-			`CREATE INDEX IF NOT EXISTS idx_entities_norm ON entities (owner_id, normalized_name)`,
+			`CREATE INDEX IF NOT EXISTS idx_entities_norm ON entities (normalized_name)`,
 
 			`CREATE TABLE IF NOT EXISTS relations (
 				id               TEXT PRIMARY KEY,
-				owner_id         TEXT NOT NULL DEFAULT '',
-				tenant_id        TEXT NOT NULL DEFAULT '',
 				from_object_id   TEXT NOT NULL,
 				from_object_type TEXT NOT NULL DEFAULT '',
 				to_object_id     TEXT NOT NULL,
@@ -189,7 +181,6 @@ var migrations = []struct {
 			// filler turns into one vector (docs 18 §10; LoCoMo segment experiment).
 			`CREATE TABLE IF NOT EXISTS summaries (
 				id            TEXT PRIMARY KEY,
-				owner_id      TEXT NOT NULL DEFAULT '',
 				agent_id      TEXT NOT NULL DEFAULT '',
 				project_id    TEXT NOT NULL DEFAULT '',
 				content       TEXT NOT NULL,
@@ -222,34 +213,6 @@ var migrations = []struct {
 		},
 	},
 
-	{
-		version: 6,
-		stmts: []string{
-			// Replace tenant/owner partitioning with the personal-memory scope model.
-			// ALTER TABLE DROP COLUMN preserves existing records and all remaining fields.
-			`DROP INDEX IF EXISTS idx_memories_owner_status`,
-			`DROP INDEX IF EXISTS idx_memories_agent_project`,
-			`DROP INDEX IF EXISTS idx_entities_norm`,
-			`ALTER TABLE memories ADD COLUMN scope_type TEXT NOT NULL DEFAULT 'personal'`,
-			`UPDATE memories SET scope_type = CASE WHEN project_id <> '' THEN 'project' ELSE 'personal' END`,
-			`ALTER TABLE events ADD COLUMN scope_type TEXT NOT NULL DEFAULT 'personal'`,
-			`UPDATE events SET scope_type = CASE WHEN project_id <> '' THEN 'project' ELSE 'personal' END`,
-			`ALTER TABLE memories DROP COLUMN owner_id`,
-			`ALTER TABLE memories DROP COLUMN tenant_id`,
-			`ALTER TABLE sources DROP COLUMN owner_id`,
-			`ALTER TABLE sources DROP COLUMN tenant_id`,
-			`ALTER TABLE events DROP COLUMN owner_id`,
-			`ALTER TABLE events DROP COLUMN tenant_id`,
-			`ALTER TABLE entities DROP COLUMN owner_id`,
-			`ALTER TABLE entities DROP COLUMN tenant_id`,
-			`ALTER TABLE relations DROP COLUMN owner_id`,
-			`ALTER TABLE relations DROP COLUMN tenant_id`,
-			`ALTER TABLE summaries DROP COLUMN owner_id`,
-			`CREATE INDEX IF NOT EXISTS idx_memories_scope_project ON memories (scope_type, project_id, status)`,
-			`CREATE INDEX IF NOT EXISTS idx_memories_scope_agent ON memories (scope_type, agent_id, status)`,
-			`CREATE INDEX IF NOT EXISTS idx_entities_norm ON entities (normalized_name)`,
-		},
-	},
 }
 
 // migrate applies any pending migrations and records the schema version.

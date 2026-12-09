@@ -22,6 +22,66 @@ func openTestStore(t *testing.T) *sqlite.Store {
 	return s
 }
 
+func TestMCPNotificationsDoNotReceiveResponses(t *testing.T) {
+	store := openTestStore(t)
+	srv := New(
+		app.NewIngestService(store, nil, app.UUID, nil, nil),
+		app.NewRetrievalService(store, nil, nil),
+		app.NewMemoryService(store, app.UUID, nil),
+		strings.NewReader(""),
+		&strings.Builder{},
+	)
+	var out strings.Builder
+	srv.out = &out
+
+	srv.handle(context.Background(), rpcRequest{
+		JSONRPC: "2.0",
+		Method: "notifications/initialized",
+	})
+	if out.Len() != 0 {
+		t.Fatalf("notification produced a response: %q", out.String())
+	}
+
+	srv.handle(context.Background(), rpcRequest{
+		JSONRPC: "2.0",
+		Method: "notifications/cancelled",
+	})
+	if out.Len() != 0 {
+		t.Fatalf("notification produced a response: %q", out.String())
+	}
+}
+
+func TestMCPPing(t *testing.T) {
+	store := openTestStore(t)
+	var out strings.Builder
+	srv := New(
+		app.NewIngestService(store, nil, app.UUID, nil, nil),
+		app.NewRetrievalService(store, nil, nil),
+		app.NewMemoryService(store, app.UUID, nil),
+		strings.NewReader(""),
+		&out,
+	)
+	srv.handle(context.Background(), rpcRequest{
+		JSONRPC: "2.0",
+		ID: json.RawMessage(`7`),
+		Method: "ping",
+	})
+
+	var resp rpcResponse
+	if err := json.Unmarshal([]byte(strings.TrimSpace(out.String())), &resp); err != nil {
+		t.Fatalf("unmarshal ping response: %v", err)
+	}
+	if resp.Error != nil {
+		t.Fatalf("ping returned error: %+v", resp.Error)
+	}
+	if string(resp.ID) != "7" {
+		t.Fatalf("ping response id = %s, want 7", resp.ID)
+	}
+	if _, ok := resp.Result.(map[string]any); !ok {
+		t.Fatalf("ping result = %#v, want object", resp.Result)
+	}
+}
+
 func TestMCPServerToolsList(t *testing.T) {
 	store := openTestStore(t)
 	ingest := app.NewIngestService(store, nil, app.UUID, nil, nil)

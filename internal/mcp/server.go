@@ -82,6 +82,13 @@ func (s *Server) Serve(ctx context.Context) error {
 }
 
 func (s *Server) handle(ctx context.Context, req rpcRequest) {
+	// JSON-RPC notifications have no ID and must never receive a response.
+	// This also correctly accepts MCP lifecycle notifications such as
+	// notifications/initialized and notifications/cancelled.
+	if len(req.ID) == 0 {
+		return
+	}
+
 	switch req.Method {
 	case "initialize":
 		s.write(rpcResponse{JSONRPC: "2.0", ID: req.ID, Result: map[string]any{
@@ -93,6 +100,8 @@ func (s *Server) handle(ctx context.Context, req rpcRequest) {
 		s.write(rpcResponse{JSONRPC: "2.0", ID: req.ID, Result: map[string]any{"tools": s.tools()}})
 	case "tools/call":
 		s.handleToolCall(ctx, req)
+	case "ping":
+		s.write(rpcResponse{JSONRPC: "2.0", ID: req.ID, Result: map[string]any{}})
 	default:
 		s.write(rpcResponse{JSONRPC: "2.0", ID: req.ID, Error: &rpcError{Code: -32601, Message: "method not found"}})
 	}

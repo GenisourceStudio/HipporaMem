@@ -258,3 +258,58 @@ func TestVectorIndexRejectsIncompatibleQueryVectorWithSameDimension(t *testing.T
 		t.Fatalf("search error = %v, want incompatible query-vector error", err)
 	}
 }
+
+
+func TestVectorIndexTracksCanonicalMemoryVersion(t *testing.T) {
+	ctx := context.Background()
+	store, err := Open(ctx, filepath.Join(t.TempDir(), "vector-version.db"))
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	defer store.Close()
+
+	memory := &domain.Memory{
+		ID: "versioned-vector-memory", ScopeType: domain.ScopePersonal,
+		Content: "versioned memory", NormalizedContent: "versioned memory",
+		Status: domain.StatusActive, CurrentVersion: 3,
+	}
+	if err := store.Memories().Create(ctx, memory); err != nil {
+		t.Fatalf("create memory: %v", err)
+	}
+	embedder := lexvec.NewEmbedder()
+	index, err := NewVectorIndex(store.DB(), embedder)
+	if err != nil {
+		t.Fatalf("create index: %v", err)
+	}
+
+	vector, err := embedder.Embed(ctx, memory.Content)
+	if err != nil {
+		t.Fatalf("embed: %v", err)
+	}
+	if err := index.Put(ctx, memory.ID, vector); err != nil {
+		t.Fatalf("put legacy vector: %v", err)
+	}
+	versionLookup := index.(storage.VectorIndexVersionLookup)
+	if ok, err := versionLookup.HasVersion(ctx, memory.ID, 3); err != nil {
+		t.Fatalf("check legacy vector version: %v", err)
+	} else if ok {
+		t.Fatal("generic Put must not claim a canonical memory version")
+	}
+
+	versioned := index.(storage.VersionedVectorIndex)
+	if ok, err := versioned.PutIfCurrent(ctx, memory.ID, 3, vector); err != nil {
+		t.Fatalf("put versioned vector: %v", err)
+	} else if !ok {
+		t.Fatal("expected versioned vector write to apply")
+	}
+	if ok, err := versionLookup.HasVersion(ctx, memory.ID, 3); err != nil {
+		t.Fatalf("check current vector version: %v", err)
+	} else if !ok {
+		t.Fatal("expected vector to be marked as memory version 3")
+	}
+	if ok, err := versionLookup.HasVersion(ctx, memory.ID, 2); err != nil {
+		t.Fatalf("check old vector version: %v", err)
+	} else if ok {
+		t.Fatal("vector for version 3 must not satisfy version 2")
+	}
+}

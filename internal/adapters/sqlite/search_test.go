@@ -1,7 +1,9 @@
 package sqlite
 
 import (
+	"context"
 	"testing"
+	"time"
 
 	"hippora/internal/domain"
 )
@@ -76,4 +78,60 @@ func containsSub(s, sub string) bool {
 		}
 	}
 	return false
+}
+
+
+// TestExactIDSearchHonorsScopeAndLifecycle verifies that the fast exact-ID
+// route cannot bypass the filters applied by FTS and bigram retrieval.
+func TestExactIDSearchHonorsScopeAndLifecycle(t *testing.T) {
+	store := openTestStore(t)
+	ctx := context.Background()
+	m := &domain.Memory{
+		ID: domain.ID("exact-scope-memory"), OwnerID: "owner",
+		AgentID: "agent-a", ProjectID: "project-a",
+		Content: "scope protected memory", NormalizedContent: "scope protected memory",
+		CognitiveType: "semantic", ContentCategory: "project_fact",
+		Status: domain.StatusActive, CurrentVersion: 1,
+	}
+	if err := store.Memories().Create(ctx, m); err != nil { t.Fatal(err) }
+
+	cases := []struct {
+		name string
+		filter domain.SearchFilter
+		want int
+	}{
+		{"matching scope", domain.SearchFilter{AgentID:"agent-a", ProjectID:"project-a"}, 1},
+		{"wrong agent", domain.SearchFilter{AgentID:"agent-b", ProjectID:"project-a"}, 0},
+		{"wrong project", domain.SearchFilter{AgentID:"agent-a", ProjectID:"project-b"}, 0},
+		{"wrong category", domain.SearchFilter{ContentCategories: []domain.ContentCategory{"user_preference"}}, 0},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := store.Memories().Search(ctx, m.ID.String(), tc.filter, 10)
+			if err != nil { t.Fatal(err) }
+			if len(got) != tc.want { t.Fatalf("got %d results, want %d", len(got), tc.want) }
+		})
+	}
+}
+
+// TestSearchAsOfBindsBothValidityPredicates guards the two timestamp
+// placeholders used by the validity-window filter.
+func TestSearchAsOfBindsBothValidityPredicates(t *testing.T) {
+	store := openTestStore(t)
+	ctx := context.Background()
+	from := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	until := time.Date(2026, 12, 31, 0, 0, 0, 0, time.UTC)
+	m := &domain.Memory{
+		ID: domain.ID("asof-memory"), OwnerID: "owner",
+		AgentID: "agent-a", ProjectID: "project-a",
+		Content: "temporal memory", NormalizedContent: "temporal memory",
+		CognitiveType: "semantic", ContentCategory: "project_fact",
+		Status: domain.StatusActive, CurrentVersion: 1,
+		ValidFrom: &from, ValidUntil: &until,
+	}
+	if err := store.Memories().Create(ctx, m); err != nil { t.Fatal(err) }
+	asOf := time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC)
+	got, err := store.Memories().Search(ctx, "temporal", domain.SearchFilter{AsOf: &asOf}, 10)
+	if err != nil { t.Fatalf("search with AsOf: %v", err) }
+	if len(got) != 1 { t.Fatalf("got %d results, want 1", len(got)) }
 }

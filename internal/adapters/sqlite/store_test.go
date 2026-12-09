@@ -41,7 +41,7 @@ func TestMemoryCRUD(t *testing.T) {
 		Status:          domain.StatusActive,
 		CurrentVersion:  1,
 	}
-	if err := tx.Memories().Create(ctx, m); err != nil {
+	if err := s.Memories().Create(ctx, m); err != nil {
 		t.Fatalf("create memory: %v", err)
 	}
 

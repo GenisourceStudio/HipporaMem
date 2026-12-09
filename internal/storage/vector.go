@@ -35,9 +35,10 @@ type VectorIndex interface {
 	Put(ctx context.Context, memoryID domain.ID, vec Vector) error
 	// Delete removes a memory's vector from the index.
 	Delete(ctx context.Context, memoryID domain.ID) error
-	// Search returns up to limit memory IDs ranked by similarity to the query
-	// vector, highest first. Only results with similarity >= minSimilarity are
-	// returned (to avoid flooding the candidate set with near-zero matches).
+	// Search returns memory IDs ranked by similarity, highest first. A positive
+	// limit caps the result count; a non-positive limit returns all qualifying
+	// hits. Only results with similarity >= minSimilarity are returned (to avoid
+	// flooding the candidate set with near-zero matches).
 	Search(ctx context.Context, query Vector, limit int, minSimilarity float64) ([]VectorHit, error)
 	// Close releases any resources.
 	Close() error

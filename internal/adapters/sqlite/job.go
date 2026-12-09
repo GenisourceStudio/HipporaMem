@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"hippora/internal/domain"
+	"hippora/internal/storage"
 )
 
 type jobRepo struct{ db sqlExecutor }
@@ -42,15 +43,32 @@ func (r *jobRepo) Get(ctx context.Context, id domain.ID) (*domain.Job, error) {
 	return scanJob(row)
 }
 
-// Claim atomically dequeues the next available job. A job is available when it
-// is (a) pending and available_at <= now, or (b) processing but its lease has
-// expired (worker crashed). The winner sets status=processing and locked_at =
-// lease-until, keyed to workerID.
+// Claim atomically dequeues the next available job. Pending and retrying jobs
+// become claimable at available_at; processing jobs are recoverable after
+// lease expiry. An expired final-attempt lease is terminally failed instead
+// of remaining stuck in processing forever.
 func (r *jobRepo) Claim(ctx context.Context, workerID string, until time.Time) (*domain.Job, error) {
 	now := time.Now().UTC().Format(timeRFC3339Nano)
 	leaseUntil := until.UTC().Format(timeRFC3339Nano)
 
-	// Claim the best candidate in a single atomic UPDATE ... RETURNING.
+	if _, err := r.db.ExecContext(ctx, `
+		UPDATE jobs
+		SET status = 'failed',
+			last_error = CASE
+				WHEN last_error = '' THEN 'worker lease expired after final attempt'
+				ELSE last_error || '; worker lease expired after final attempt'
+			END,
+			worker_id = '',
+			locked_at = NULL,
+			updated_at = ?
+		WHERE status = 'processing'
+		  AND locked_at IS NOT NULL
+		  AND locked_at <= ?
+		  AND attempt_count >= max_attempts
+	`, now, now); err != nil {
+		return nil, fmt.Errorf("fail jobs with exhausted expired leases: %w", err)
+	}
+
 	row := r.db.QueryRowContext(ctx, `
 		UPDATE jobs
 		SET status = 'processing',
@@ -60,35 +78,81 @@ func (r *jobRepo) Claim(ctx context.Context, workerID string, until time.Time) (
 			updated_at = ?
 		WHERE id = (
 			SELECT id FROM jobs
-			WHERE (status = 'pending' AND available_at <= ?)
-			   OR (status = 'processing' AND locked_at < ?)
-			ORDER BY available_at ASC
+			WHERE (
+				(status IN ('pending', 'retrying') AND available_at <= ?)
+				OR
+				(status = 'processing' AND locked_at IS NOT NULL AND locked_at <= ? AND attempt_count < max_attempts)
+			)
+			ORDER BY
+				CASE WHEN status = 'processing' THEN locked_at ELSE available_at END ASC,
+				created_at ASC
 			LIMIT 1
 		)
 		RETURNING id, job_type, idempotency_key, status, payload_json,
 			attempt_count, max_attempts, available_at, locked_at,
-			last_error, worker_id, created_at, updated_at`,
-		workerID, leaseUntil, now, now, now,
-	)
+			last_error, worker_id, created_at, updated_at
+	`, workerID, leaseUntil, now, now, now)
 	return scanJob(row)
 }
 
-func (r *jobRepo) Complete(ctx context.Context, id domain.ID) error {
-	_, err := r.db.ExecContext(ctx,
-		`UPDATE jobs SET status='succeeded', locked_at=NULL, updated_at=? WHERE id=?`,
-		nowISO(), id.String())
+func (r *jobRepo) RenewLease(ctx context.Context, id domain.ID, workerID string, until time.Time) error {
+	now := time.Now().UTC().Format(timeRFC3339Nano)
+	res, err := r.db.ExecContext(ctx, `
+		UPDATE jobs
+		SET locked_at = ?, updated_at = ?
+		WHERE id = ? AND status = 'processing' AND worker_id = ?
+		  AND locked_at IS NOT NULL AND locked_at > ?
+	`, until.UTC().Format(timeRFC3339Nano), now, id.String(), workerID, now)
+	if err != nil {
+		return fmt.Errorf("renew job lease: %w", err)
+	}
+	return requireLeaseOwner(res, id, workerID)
+}
+
+func (r *jobRepo) Complete(ctx context.Context, id domain.ID, workerID string) error {
+	now := time.Now().UTC().Format(timeRFC3339Nano)
+	res, err := r.db.ExecContext(ctx, `
+		UPDATE jobs
+		SET status = 'succeeded', locked_at = NULL, worker_id = '', updated_at = ?
+		WHERE id = ? AND status = 'processing' AND worker_id = ?
+		  AND locked_at IS NOT NULL AND locked_at > ?
+	`, now, id.String(), workerID, now)
 	if err != nil {
 		return fmt.Errorf("complete job: %w", err)
 	}
-	return nil
+	return requireLeaseOwner(res, id, workerID)
 }
 
-func (r *jobRepo) Fail(ctx context.Context, id domain.ID, errMsg string, retryAt time.Time) error {
-	_, err := r.db.ExecContext(ctx,
-		`UPDATE jobs SET status='retrying', last_error=?, available_at=?, locked_at=NULL, updated_at=? WHERE id=?`,
-		errMsg, retryAt.UTC().Format(timeRFC3339Nano), nowISO(), id.String())
+func (r *jobRepo) Fail(ctx context.Context, id domain.ID, workerID, errMsg string, retryAt time.Time, terminal bool) error {
+	status := string(domain.JobRetrying)
+	if terminal {
+		status = string(domain.JobFailed)
+	}
+	now := time.Now().UTC().Format(timeRFC3339Nano)
+	availableAt := now
+	if !terminal && !retryAt.IsZero() {
+		availableAt = retryAt.UTC().Format(timeRFC3339Nano)
+	}
+	res, err := r.db.ExecContext(ctx, `
+		UPDATE jobs
+		SET status = ?, last_error = ?, available_at = ?,
+			locked_at = NULL, worker_id = '', updated_at = ?
+		WHERE id = ? AND status = 'processing' AND worker_id = ?
+		  AND locked_at IS NOT NULL AND locked_at > ?
+	`, status, errMsg, availableAt, now, id.String(), workerID, now)
 	if err != nil {
 		return fmt.Errorf("fail job: %w", err)
+	}
+	return requireLeaseOwner(res, id, workerID)
+}
+
+func requireLeaseOwner(res sql.Result, id domain.ID, workerID string) error {
+	n, err := res.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("read job lease update result: %w", err)
+	}
+	if n == 0 {
+		return fmt.Errorf("%w: job %s is not actively leased by worker %q", storage.ErrLeaseLost, id, workerID)
 	}
 	return nil
 }

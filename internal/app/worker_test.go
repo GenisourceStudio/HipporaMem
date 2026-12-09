@@ -2,12 +2,14 @@ package app
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"testing"
 	"time"
 
 	"hippora/internal/adapters/sqlite"
 	"hippora/internal/domain"
+	"hippora/internal/storage"
 )
 
 func TestWorkerRetryOnFailure(t *testing.T) {
@@ -34,12 +36,26 @@ func TestWorkerRetryOnFailure(t *testing.T) {
 		t.Fatal("expected worker to claim a job")
 	}
 
-	// The job should now be in retrying state, not pending.
+	// A retrying job whose available_at is in the future should not be claimable.
 	job, err := store.Jobs().Claim(ctx, "w2", time.Now().Add(time.Minute))
 	if err == nil {
-		// A retrying job whose available_at is in the future should NOT be
-		// claimable yet.
 		t.Errorf("retrying job with future available_at should not be claimable; got job %v", job.ID)
+	}
+	// Once the backoff has expired, retrying must become claimable.
+	if _, err := store.DB().ExecContext(ctx,
+		`UPDATE jobs SET available_at = ? WHERE status = 'retrying'`,
+		time.Now().Add(-time.Second).UTC().Format(time.RFC3339Nano)); err != nil {
+		t.Fatalf("expire retry backoff: %v", err)
+	}
+	retried, err := store.Jobs().Claim(ctx, "w2", time.Now().Add(time.Minute))
+	if err != nil {
+		t.Fatalf("claim due retrying job: %v", err)
+	}
+	if retried.Status != domain.JobProcessing || retried.AttemptCount != 2 {
+		t.Fatalf("retried job = status %q attempt %d; want processing attempt 2", retried.Status, retried.AttemptCount)
+	}
+	if err := store.Jobs().Complete(ctx, retried.ID, "w2"); err != nil {
+		t.Fatalf("complete claimed retry: %v", err)
 	}
 }
 
@@ -74,6 +90,97 @@ func TestWorkerLeaseRecovery(t *testing.T) {
 	}
 	if job2.ID != job.ID {
 		t.Errorf("reclaimed job id = %q, want %q", job2.ID, job.ID)
+	}
+	if err := store.Jobs().Complete(ctx, job.ID, "worker-A"); !errors.Is(err, storage.ErrLeaseLost) {
+		t.Fatalf("stale worker completion error = %v, want ErrLeaseLost", err)
+	}
+	if err := store.Jobs().RenewLease(ctx, job.ID, "worker-A", time.Now().Add(time.Minute)); !errors.Is(err, storage.ErrLeaseLost) {
+		t.Fatalf("stale worker renewal error = %v, want ErrLeaseLost", err)
+	}
+	if err := store.Jobs().Complete(ctx, job2.ID, "worker-B"); err != nil {
+		t.Fatalf("current lease owner could not complete job: %v", err)
+	}
+}
+
+func TestWorkerMarksExhaustedJobsFailed(t *testing.T) {
+	store := openTestStore(t)
+	ctx := context.Background()
+	svc := NewIngestService(store, &fakeModel{err: errShouldNotCall}, UUID, nil, nil)
+	if _, err := svc.Ingest(ctx, IngestInput{
+		EventType: "conversation.completed",
+		Scope: Scope{AgentID: "attempt-limit", ProjectID: "project"},
+		Content: ContentInput{Text: "This event will fail processing."},
+	}); err != nil {
+		t.Fatalf("ingest: %v", err)
+	}
+	worker := NewWorker(store, svc, nil, WorkerOptions{LeaseTTL: time.Minute})
+	for attempt := 1; attempt <= 3; attempt++ {
+		if !worker.step(ctx) {
+			t.Fatalf("worker did not process attempt %d", attempt)
+		}
+		if attempt < 3 {
+			if _, err := store.DB().ExecContext(ctx,
+				`UPDATE jobs SET available_at = ? WHERE status = 'retrying'`,
+				time.Now().Add(-time.Second).UTC().Format(time.RFC3339Nano)); err != nil {
+				t.Fatalf("make retry %d due: %v", attempt+1, err)
+			}
+		}
+	}
+	var status, workerID string
+	if err := store.DB().QueryRowContext(ctx, `SELECT status, worker_id FROM jobs LIMIT 1`).Scan(&status, &workerID); err != nil {
+		t.Fatal(err)
+	}
+	if status != string(domain.JobFailed) {
+		t.Fatalf("terminal job status = %q, want failed", status)
+	}
+	if workerID != "" {
+		t.Fatalf("terminal job still has worker_id %q", workerID)
+	}
+}
+
+func TestWorkerRenewsLongRunningLease(t *testing.T) {
+	store := openTestStore(t)
+	ctx := context.Background()
+	started := make(chan struct{})
+	release := make(chan struct{})
+	model := &fakeModel{result: &domain.ExtractionResult{}, started: started, wait: release}
+	svc := NewIngestService(store, model, UUID, nil, nil)
+	if _, err := svc.Ingest(ctx, IngestInput{
+		EventType: "conversation.completed",
+		Scope: Scope{AgentID: "slow-agent", ProjectID: "project"},
+		Content: ContentInput{Text: "This model call intentionally runs longer than the lease."},
+	}); err != nil {
+		t.Fatalf("ingest: %v", err)
+	}
+
+	worker := NewWorker(store, svc, nil, WorkerOptions{LeaseTTL: 150 * time.Millisecond, PollInterval: time.Millisecond})
+	done := make(chan bool, 1)
+	go func() { done <- worker.step(ctx) }()
+	select {
+	case <-started:
+	case <-time.After(2 * time.Second):
+		t.Fatal("model call did not start")
+	}
+	time.Sleep(400 * time.Millisecond)
+
+	if _, err := store.Jobs().Claim(ctx, "worker-B", time.Now().Add(time.Minute)); err == nil {
+		t.Fatal("another worker reclaimed a job whose lease should have been renewed")
+	}
+	close(release)
+	select {
+	case processed := <-done:
+		if !processed {
+			t.Fatal("worker did not report processing work")
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("worker did not finish after model call was released")
+	}
+	var status string
+	if err := store.DB().QueryRowContext(ctx, `SELECT status FROM jobs LIMIT 1`).Scan(&status); err != nil {
+		t.Fatal(err)
+	}
+	if status != string(domain.JobSucceeded) {
+		t.Fatalf("job status = %q, want succeeded", status)
 	}
 }
 

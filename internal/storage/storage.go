@@ -86,7 +86,7 @@ type EntityRepository interface {
 	Create(ctx context.Context, e *domain.Entity) error
 	Get(ctx context.Context, id domain.ID) (*domain.Entity, error)
 	// GetByNormalizedName finds an entity by its normalized name in scope.
-	GetByNormalizedName(ctx context.Context, ownerID, normalizedName string) (*domain.Entity, error)
+	GetByNormalizedName(ctx context.Context, normalizedName string) (*domain.Entity, error)
 	// List returns entities ordered by name, bounded by limit.
 	List(ctx context.Context, limit int) ([]*domain.Entity, error)
 }

@@ -69,10 +69,15 @@ func (s *IngestService) Ingest(ctx context.Context, in IngestInput) (*IngestResu
 	eventID := s.newID()
 
 	// Normalize + persist the event envelope (docs 05 §2).
+	scopeType, err := in.Scope.ResolveType()
+	if err != nil {
+		return nil, fmt.Errorf("resolve ingest scope: %w", err)
+	}
+
 	now := time.Now().UTC()
 	evt := &domain.Event{
 		ID:               eventID,
-		OwnerID:          "",
+		ScopeType:        scopeType,
 		AgentID:          in.Scope.AgentID,
 		ProjectID:        in.Scope.ProjectID,
 		EventType:        in.EventType,
@@ -154,7 +159,7 @@ func (s *IngestService) ProcessFormation(ctx context.Context, eventID domain.ID,
 		}
 
 		// Dedup + conflict resolution (docs 05 §8, docs 08 §8).
-		scope := Scope{AgentID: evt.AgentID, ProjectID: evt.ProjectID}
+		scope := Scope{Type: evt.ScopeType, AgentID: evt.AgentID, ProjectID: evt.ProjectID}
 		res, err := s.resolver.Resolve(ctx, &cand, scope)
 		if err != nil {
 			return persisted, fmt.Errorf("resolve candidate %d: %w", i, err)

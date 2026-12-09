@@ -4,6 +4,8 @@ import (
 	"context"
 	"testing"
 
+	"hippora/internal/adapters/lexvec"
+	"hippora/internal/adapters/sqlite"
 	"hippora/internal/domain"
 )
 
@@ -93,5 +95,81 @@ func TestResolverRefine(t *testing.T) {
 	all, _ := store.Memories().List(ctx, domain.SearchFilter{AgentID: "a", ProjectID: "p"}, nil, 100)
 	if len(all) != 1 {
 		t.Errorf("memory count = %d, want 1 (refine updates, not creates)", len(all))
+	}
+}
+
+
+func TestResolverRefineRefreshesPersistentVector(t *testing.T) {
+	store := openTestStore(t)
+	ctx := context.Background()
+
+	oldContent := "obsolete banana preference"
+	newContent := "replacement xylophone preference"
+	existing := &domain.Memory{
+		ID:                domain.ID("refine-vector-memory"),
+		ScopeType:         domain.ScopePersonal,
+		AgentID:           "agent-a",
+		CognitiveType:     "semantic",
+		ContentCategory:   "user_preference",
+		Content:           oldContent,
+		NormalizedContent: oldContent,
+		Status:            domain.StatusActive,
+		CurrentVersion:    1,
+	}
+	if err := store.Memories().Create(ctx, existing); err != nil {
+		t.Fatalf("create existing memory: %v", err)
+	}
+
+	embedder := lexvec.NewEmbedder()
+	index, err := sqlite.NewVectorIndex(store.DB(), embedder)
+	if err != nil {
+		t.Fatalf("create persistent vector index: %v", err)
+	}
+	indexer := NewVectorIndexer(embedder, index)
+	if err := indexer.IndexMemory(ctx, existing); err != nil {
+		t.Fatalf("index original memory: %v", err)
+	}
+
+	resolver := NewResolver(store, nil, nil)
+	resolver.SetIndexer(indexer)
+	candidate := &domain.Candidate{
+		Content:         newContent,
+		CognitiveType:   existing.CognitiveType,
+		ContentCategory: existing.ContentCategory,
+		Confidence:      0.9,
+		Importance:      0.8,
+	}
+	event := &domain.Event{
+		ID: "refine-vector-event", ScopeType: domain.ScopePersonal,
+		AgentID: "agent-a", SourceRef: "session/refine",
+	}
+	if err := resolver.ApplyResolution(ctx, event, candidate, Resolution{
+		Kind: domain.ResolutionRefine, Existing: existing,
+	}); err != nil {
+		t.Fatalf("apply refinement: %v", err)
+	}
+
+	newQuery, err := embedder.Embed(ctx, newContent)
+	if err != nil {
+		t.Fatalf("embed new content: %v", err)
+	}
+	newHits, err := index.Search(ctx, newQuery, 10, 0.15)
+	if err != nil {
+		t.Fatalf("search new content: %v", err)
+	}
+	if len(newHits) != 1 || newHits[0].MemoryID != existing.ID {
+		t.Fatalf("new-content vector hits = %+v, want refined memory %s", newHits, existing.ID)
+	}
+
+	oldQuery, err := embedder.Embed(ctx, oldContent)
+	if err != nil {
+		t.Fatalf("embed old content: %v", err)
+	}
+	oldHits, err := index.Search(ctx, oldQuery, 10, 0.15)
+	if err != nil {
+		t.Fatalf("search old content: %v", err)
+	}
+	if len(oldHits) != 0 {
+		t.Fatalf("obsolete vector is still searchable after refinement: %+v", oldHits)
 	}
 }

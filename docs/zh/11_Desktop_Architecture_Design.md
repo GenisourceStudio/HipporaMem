@@ -224,17 +224,17 @@ macOS 应优先使用 Application Support 等标准目录，不应把数据库�
 
 ### 8.3 向量索引
 
-向量索引方案需要 Stage 0 验证。
+当前单机版将向量序列化后保存在 SQLite 的 memory_vectors 表中，多个 HTTP / MCP 进程共享同一份向量索引。
 
 要求：
 
-- 支持本地运行。
-- 支持按 Scope 检索。
-- 支持删除。
-- 支持重建。
-- 支持 Embedding Model 版本管理。
+- 使用 Embedding Model ID 区分不同模型版本。
+- 写入和删除随 Memory 生命周期同步更新。
+- 启动时检查并补建缺失向量。
+- 向量候选必须在规范 Memory 表上重新执行 Scope / 生命周期过滤。
+- 不同 Embedding Model 的向量不能混合比较。
 
-不能因为 SQLite 是主数据库，就假设向量数据必须以某一种形式保存在 SQLite 中。
+当前采用 SQLite 本地精确相似度扫描，不依赖外部向量服务或 SQLite 向量扩展。未来是否需要 ANN，依据实际本地数据规模和性能测试决定。
 
 ## 9. 模型配置
 
@@ -352,7 +352,7 @@ MCP 工具应映射到统一 Application Services。
 需要注意：
 
 - 数据库备份应使用安全的一致性备份方式。
-- 如果向量索引属于派生数据，应允许重建。
+- 向量索引位于 SQLite 的 memory_vectors 表中并随数据库备份；它仍是派生数据，缺失时可以从规范 Memory 数据重建。
 - API Key 不应默认进入普通备份。
 - 恢复后需要检查 Schema 和索引版本。
 

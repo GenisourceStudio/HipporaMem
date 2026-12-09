@@ -6,6 +6,7 @@ package app
 
 import (
 	"context"
+	"fmt"
 
 	"hippora/internal/domain"
 	"hippora/internal/storage"
@@ -71,11 +72,47 @@ type IngestInput struct {
 	IdempotencyKey string
 }
 
-// Scope identifies the agent/project/workspace context (docs 13 §5).
+// Scope identifies the memory visibility for writes and the active context
+// for retrieval. Empty Type preserves backwards compatibility: ProjectID
+// implies project scope; otherwise the memory is personal/global.
 type Scope struct {
-	AgentID     string `json:"agent_id"`
-	ProjectID   string `json:"project_id"`
-	WorkspaceID string `json:"workspace_id"`
+	Type      domain.ScopeType `json:"type,omitempty"`
+	AgentID   string           `json:"agent_id"`
+	ProjectID string           `json:"project_id"`
+}
+
+// ResolveType returns the explicit visibility, or infers the legacy default.
+// AgentID is provenance unless Type is agent_private.
+func (s Scope) ResolveType() (domain.ScopeType, error) {
+	scopeType := s.Type
+	if scopeType == "" {
+		if s.ProjectID != "" {
+			scopeType = domain.ScopeProject
+		} else {
+			scopeType = domain.ScopePersonal
+		}
+	}
+	if !scopeType.Valid() {
+		return "", fmt.Errorf("invalid scope type %q", scopeType)
+	}
+	switch scopeType {
+	case domain.ScopeProject:
+		if s.ProjectID == "" {
+			return "", fmt.Errorf("project scope requires project_id")
+		}
+	case domain.ScopeAgentPrivate:
+		if s.AgentID == "" {
+			return "", fmt.Errorf("agent_private scope requires agent_id")
+		}
+		if s.ProjectID != "" {
+			return "", fmt.Errorf("agent_private scope must not include project_id")
+		}
+	case domain.ScopePersonal:
+		if s.ProjectID != "" {
+			return "", fmt.Errorf("personal scope must not include project_id")
+		}
+	}
+	return scopeType, nil
 }
 
 // SourceInput describes where the event came from.

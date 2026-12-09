@@ -8,7 +8,6 @@ import "time"
 // vector, while DiaIDs keep every fact traceable to its original evidence.
 type Summary struct {
 	ID        ID
-	OwnerID   string
 	AgentID   string
 	ProjectID string
 	Content   string

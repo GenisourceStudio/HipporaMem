@@ -66,6 +66,8 @@ go run ./cmd/hippora-inspector show <id>  # 查看记忆详情
 
 配置文件示例见 [`config.example.yaml`](config.example.yaml)。未提供配置文件时使用内置默认值（Flowrig 网关 `http://127.0.0.1:3425`）。
 
+> **存储格式变更提示：** 当前版本采用新的个人记忆 Scope 模型，不兼容早期原型版本创建的 SQLite 文件。升级时请删除旧数据库文件（默认 `./data/hippora.db`）后重新启动。本阶段不提供旧数据迁移。
+
 ```bash
 # 健康检查
 curl http://127.0.0.1:8787/health
@@ -77,9 +79,9 @@ curl -X POST http://127.0.0.1:8787/api/v1/events \
 
 # 创建/读取/更新/删除记忆
 curl -X POST http://127.0.0.1:8787/api/v1/memories -H "Content-Type: application/json" -d '{"scope":{"agent_id":"a","project_id":"p"},"content":"...","cognitive_type":"semantic","content_category":"project_fact"}'
-curl http://127.0.0.1:8787/api/v1/memories/{id}
-curl -X PATCH http://127.0.0.1:8787/api/v1/memories/{id} -H "Content-Type: application/json" -d '{"content":"..."}'
-curl -X DELETE http://127.0.0.1:8787/api/v1/memories/{id}
+curl "http://127.0.0.1:8787/api/v1/memories/{id}?agent_id=a&project_id=p"
+curl -X PATCH http://127.0.0.1:8787/api/v1/memories/{id} -H "Content-Type: application/json" -d '{"scope":{"agent_id":"a","project_id":"p"},"content":"..."}'
+curl -X DELETE "http://127.0.0.1:8787/api/v1/memories/{id}?agent_id=a&project_id=p"
 
 # 检索 / 构建上下文
 curl -X POST http://127.0.0.1:8787/api/v1/memories/search -H "Content-Type: application/json" -d '{"query":"SQLite","scope":{"agent_id":"a","project_id":"p"}}'

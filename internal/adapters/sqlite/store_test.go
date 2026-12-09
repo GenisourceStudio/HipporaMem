@@ -30,7 +30,6 @@ func TestMemoryCRUD(t *testing.T) {
 
 	m := &domain.Memory{
 		ID:              domain.ID("mem-1"),
-		OwnerID:         "owner-1",
 		AgentID:         "agent-1",
 		ProjectID:       "project-1",
 		CognitiveType:   "semantic",
@@ -120,7 +119,6 @@ func TestEventIdempotency(t *testing.T) {
 
 	e := &domain.Event{
 		ID:               domain.ID("evt-1"),
-		OwnerID:          "owner-1",
 		AgentID:          "agent-1",
 		EventType:        "conversation_message",
 		IdempotencyKey:   "idem-1",
@@ -153,7 +151,7 @@ func TestTransaction(t *testing.T) {
 	ctx := context.Background()
 
 	err := s.Transactions().InTx(ctx, func(tx storage.Tx) error {
-		m := &domain.Memory{ID: domain.ID("mem-tx"), OwnerID: "o", Content: "x", Status: domain.StatusActive}
+		m := &domain.Memory{ID: domain.ID("mem-tx"), Content: "x", Status: domain.StatusActive}
 		if err := tx.Memories().Create(ctx, m); err != nil {
 			return err
 		}
@@ -178,11 +176,11 @@ func TestTransaction(t *testing.T) {
 	// repositories, including their derived FTS updates.
 	rollbackErr := fmt.Errorf("force rollback")
 	err = s.Transactions().InTx(ctx, func(tx storage.Tx) error {
-		m := &domain.Memory{ID: domain.ID("mem-rollback"), OwnerID: "o", Content: "rollback", Status: domain.StatusActive}
+		m := &domain.Memory{ID: domain.ID("mem-rollback"), Content: "rollback", Status: domain.StatusActive}
 		if err := tx.Memories().Create(ctx, m); err != nil {
 			return err
 		}
-		source := &domain.Source{ID: domain.ID("source-rollback"), OwnerID: "o", SourceRef: "session/rollback"}
+		source := &domain.Source{ID: domain.ID("source-rollback"),  SourceRef: "session/rollback"}
 		if err := tx.Sources().Create(ctx, source); err != nil {
 			return err
 		}

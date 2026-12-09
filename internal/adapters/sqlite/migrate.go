@@ -22,8 +22,7 @@ var migrations = []struct {
 			// memories, memory_versions, sources, events, jobs.
 			`CREATE TABLE IF NOT EXISTS memories (
 				id                 TEXT PRIMARY KEY,
-				owner_id           TEXT NOT NULL,
-				tenant_id          TEXT NOT NULL DEFAULT '',
+				scope_type         TEXT NOT NULL DEFAULT 'personal',
 				agent_id           TEXT NOT NULL DEFAULT '',
 				project_id         TEXT NOT NULL DEFAULT '',
 				cognitive_type     TEXT NOT NULL DEFAULT '',
@@ -63,8 +62,6 @@ var migrations = []struct {
 
 			`CREATE TABLE IF NOT EXISTS sources (
 				id                   TEXT PRIMARY KEY,
-				owner_id             TEXT NOT NULL DEFAULT '',
-				tenant_id            TEXT NOT NULL DEFAULT '',
 				source_type          TEXT NOT NULL DEFAULT '',
 				source_ref           TEXT NOT NULL DEFAULT '',
 				source_event_id      TEXT NOT NULL DEFAULT '',
@@ -79,8 +76,7 @@ var migrations = []struct {
 
 			`CREATE TABLE IF NOT EXISTS events (
 				id                TEXT PRIMARY KEY,
-				owner_id          TEXT NOT NULL DEFAULT '',
-				tenant_id         TEXT NOT NULL DEFAULT '',
+				scope_type        TEXT NOT NULL DEFAULT 'personal',
 				agent_id          TEXT NOT NULL DEFAULT '',
 				project_id        TEXT NOT NULL DEFAULT '',
 				event_type        TEXT NOT NULL DEFAULT '',
@@ -109,8 +105,8 @@ var migrations = []struct {
 			)`,
 
 			// Base indexes (docs 06 §6.1). Kept to the P0 query patterns.
-			`CREATE INDEX IF NOT EXISTS idx_memories_owner_status ON memories (owner_id, status)`,
-			`CREATE INDEX IF NOT EXISTS idx_memories_agent_project ON memories (agent_id, project_id)`,
+			`CREATE INDEX IF NOT EXISTS idx_memories_scope_project ON memories (scope_type, project_id, status)`,
+			`CREATE INDEX IF NOT EXISTS idx_memories_scope_agent ON memories (scope_type, agent_id, status)`,
 			`CREATE INDEX IF NOT EXISTS idx_memories_type_category ON memories (cognitive_type, content_category)`,
 			`CREATE INDEX IF NOT EXISTS idx_memory_versions_memory ON memory_versions (memory_id, version_no)`,
 			`CREATE INDEX IF NOT EXISTS idx_events_idempotency ON events (idempotency_key)`,
@@ -141,8 +137,6 @@ var migrations = []struct {
 			// Entities + relations + memory-entity links (docs 06 §4.6-4.8).
 			`CREATE TABLE IF NOT EXISTS entities (
 				id              TEXT PRIMARY KEY,
-				owner_id        TEXT NOT NULL DEFAULT '',
-				tenant_id       TEXT NOT NULL DEFAULT '',
 				entity_type     TEXT NOT NULL DEFAULT '',
 				canonical_name  TEXT NOT NULL,
 				normalized_name TEXT NOT NULL DEFAULT '',
@@ -152,12 +146,10 @@ var migrations = []struct {
 				created_at      TEXT NOT NULL,
 				updated_at      TEXT NOT NULL
 			)`,
-			`CREATE INDEX IF NOT EXISTS idx_entities_norm ON entities (owner_id, normalized_name)`,
+			`CREATE UNIQUE INDEX IF NOT EXISTS idx_entities_norm ON entities (normalized_name)`,
 
 			`CREATE TABLE IF NOT EXISTS relations (
 				id               TEXT PRIMARY KEY,
-				owner_id         TEXT NOT NULL DEFAULT '',
-				tenant_id        TEXT NOT NULL DEFAULT '',
 				from_object_id   TEXT NOT NULL,
 				from_object_type TEXT NOT NULL DEFAULT '',
 				to_object_id     TEXT NOT NULL,
@@ -189,7 +181,6 @@ var migrations = []struct {
 			// filler turns into one vector (docs 18 §10; LoCoMo segment experiment).
 			`CREATE TABLE IF NOT EXISTS summaries (
 				id            TEXT PRIMARY KEY,
-				owner_id      TEXT NOT NULL DEFAULT '',
 				agent_id      TEXT NOT NULL DEFAULT '',
 				project_id    TEXT NOT NULL DEFAULT '',
 				content       TEXT NOT NULL,
@@ -221,6 +212,7 @@ var migrations = []struct {
 			)`,
 		},
 	},
+
 }
 
 // migrate applies any pending migrations and records the schema version.
@@ -257,6 +249,37 @@ func (s *Store) migrate(ctx context.Context) error {
 		}
 		if err := tx.Commit(); err != nil {
 			return fmt.Errorf("commit migration v%d: %w", m.version, err)
+		}
+	}
+	return s.validateLocalSchema(ctx)
+}
+
+func (s *Store) validateLocalSchema(ctx context.Context) error {
+	for _, table := range []string{"memories", "events"} {
+		rows, err := s.db.QueryContext(ctx, "PRAGMA table_info("+table+")")
+		if err != nil {
+			return fmt.Errorf("inspect %s schema: %w", table, err)
+		}
+		hasScopeType := false
+		for rows.Next() {
+			var cid, notNull, primaryKey int
+			var name, columnType string
+			var defaultValue any
+			if err := rows.Scan(&cid, &name, &columnType, &notNull, &defaultValue, &primaryKey); err != nil {
+				rows.Close()
+				return fmt.Errorf("read %s schema: %w", table, err)
+			}
+			if name == "scope_type" {
+				hasScopeType = true
+			}
+		}
+		if err := rows.Err(); err != nil {
+			rows.Close()
+			return fmt.Errorf("read %s schema rows: %w", table, err)
+		}
+		rows.Close()
+		if !hasScopeType {
+			return fmt.Errorf("incompatible SQLite database schema: %s.scope_type is missing; this release requires a fresh database and does not migrate older prototype data", table)
 		}
 	}
 	return nil

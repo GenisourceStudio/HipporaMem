@@ -155,6 +155,22 @@ func (s *RetrievalService) SearchMulti(ctx context.Context, query string, scopes
 		}
 	}
 
+	// A global or project memory is intentionally visible in more than one
+	// requested scope. Merge the fan-out by canonical memory ID so shared
+	// memories are emitted once rather than duplicated per agent.
+	seen := make(map[string]bool, len(merged.Items))
+	uniqueItems := make([]domain.ContextItem, 0, len(merged.Items))
+	estTokens = 0
+	for _, item := range merged.Items {
+		if seen[item.MemoryID] {
+			continue
+		}
+		seen[item.MemoryID] = true
+		uniqueItems = append(uniqueItems, item)
+		estTokens += estimateTokens(item.Content)
+	}
+	merged.Items = uniqueItems
+
 	merged.Meta = domain.ContextMeta{
 		EstimatedTokens: estTokens,
 		RetrievalRoutes: routes,
@@ -223,11 +239,41 @@ func matchesFilter(m *domain.Memory, f domain.SearchFilter) bool {
 			return false
 		}
 	}
-	if f.AgentID != "" && m.AgentID != f.AgentID {
+	scopeType := m.EffectiveScopeType()
+	if len(f.ScopeTypes) > 0 {
+		allowed := false
+		for _, candidate := range f.ScopeTypes {
+			if candidate == scopeType {
+				allowed = true
+				break
+			}
+		}
+		if !allowed {
+			return false
+		}
+	}
+	switch scopeType {
+	case domain.ScopePersonal:
+		// Personal/global memories are shared across connected agents.
+	case domain.ScopeProject:
+		if f.ProjectID == "" || m.ProjectID != f.ProjectID {
+			return false
+		}
+	case domain.ScopeAgentPrivate:
+		if f.AgentID == "" || m.AgentID != f.AgentID {
+			return false
+		}
+	default:
 		return false
 	}
-	if f.ProjectID != "" && m.ProjectID != f.ProjectID {
-		return false
+	if f.AsOf != nil {
+		at := f.AsOf.UTC()
+		if m.ValidUntil != nil && m.ValidUntil.Before(at) {
+			return false
+		}
+		if m.ValidFrom != nil && m.ValidFrom.After(at) {
+			return false
+		}
 	}
 	if len(f.CognitiveTypes) > 0 && !containsCT(f.CognitiveTypes, m.CognitiveType) {
 		return false
@@ -390,18 +436,19 @@ func (s *RetrievalService) assemble(query string, results []domain.SearchResult,
 func newRequestID() string { return UUID().String() }
 
 // SearchByEntity returns memories linked to a given entity (docs 07 §6.4).
-func (s *RetrievalService) SearchByEntity(ctx context.Context, entityID domain.ID, limit int) ([]domain.SearchResult, error) {
+func (s *RetrievalService) SearchByEntity(ctx context.Context, entityID domain.ID, scope Scope, limit int) ([]domain.SearchResult, error) {
 	ids, err := s.store.Relations().ListEntityMemories(ctx, entityID, limit)
 	if err != nil {
 		return nil, err
 	}
+	filter := domain.SearchFilter{AgentID: scope.AgentID, ProjectID: scope.ProjectID}
 	var out []domain.SearchResult
 	for _, id := range ids {
 		m, err := s.store.Memories().Get(ctx, id)
 		if err != nil {
 			continue
 		}
-		if m.Status == domain.StatusDeleted {
+		if !matchesFilter(m, filter) {
 			continue
 		}
 		out = append(out, domain.SearchResult{

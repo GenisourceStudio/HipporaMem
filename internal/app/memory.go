@@ -35,9 +35,14 @@ type CreateMemoryInput struct {
 
 // Create persists a memory explicitly (bypassing the formation pipeline).
 func (s *MemoryService) Create(ctx context.Context, in CreateMemoryInput) (*domain.Memory, error) {
+	scopeType, err := in.Scope.ResolveType()
+	if err != nil {
+		return nil, fmt.Errorf("resolve memory scope: %w", err)
+	}
 	now := time.Now().UTC()
 	m := &domain.Memory{
 		ID:                s.newID(),
+		ScopeType:         scopeType,
 		AgentID:           in.Scope.AgentID,
 		ProjectID:         in.Scope.ProjectID,
 		CognitiveType:     in.CognitiveType,
@@ -97,6 +102,38 @@ func (s *MemoryService) Get(ctx context.Context, id domain.ID) (*domain.Memory, 
 		return nil, &storage.ErrNotFound{Resource: "memory"}
 	}
 	return m, nil
+}
+
+// GetScoped returns a memory only when it is visible in the requesting
+// agent/project context. It returns not-found for out-of-scope memories so
+// callers cannot use the endpoint to probe private memory IDs.
+func (s *MemoryService) GetScoped(ctx context.Context, id domain.ID, scope Scope) (*domain.Memory, error) {
+	m, err := s.Get(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if !memoryVisibleToScope(m, scope) {
+		return nil, &storage.ErrNotFound{Resource: "memory"}
+	}
+	return m, nil
+}
+
+// memoryVisibleToScope applies the same logical visibility rules used by
+// retrieval to direct memory access paths.
+func memoryVisibleToScope(m *domain.Memory, scope Scope) bool {
+	if m == nil {
+		return false
+	}
+	switch m.EffectiveScopeType() {
+	case domain.ScopePersonal:
+		return true
+	case domain.ScopeProject:
+		return scope.ProjectID != "" && scope.ProjectID == m.ProjectID
+	case domain.ScopeAgentPrivate:
+		return scope.AgentID != "" && scope.AgentID == m.AgentID
+	default:
+		return false
+	}
 }
 
 // UpdateInput is a memory update request (docs 13 §7.5).
@@ -181,6 +218,15 @@ func (s *MemoryService) Update(ctx context.Context, id domain.ID, in UpdateInput
 	return m, nil
 }
 
+// UpdateScoped applies an update only when the target memory is visible to
+// the requesting agent/project context.
+func (s *MemoryService) UpdateScoped(ctx context.Context, id domain.ID, scope Scope, in UpdateInput) (*domain.Memory, error) {
+	if _, err := s.GetScoped(ctx, id, scope); err != nil {
+		return nil, err
+	}
+	return s.Update(ctx, id, in)
+}
+
 // Delete performs a logical delete (docs 08 §12).
 func (s *MemoryService) Delete(ctx context.Context, id domain.ID) error {
 	if err := s.store.Memories().Delete(ctx, id); err != nil {
@@ -190,6 +236,15 @@ func (s *MemoryService) Delete(ctx context.Context, id domain.ID) error {
 		_ = s.indexer.DeindexMemory(ctx, id)
 	}
 	return nil
+}
+
+// DeleteScoped deletes a memory only when it is visible to the requesting
+// agent/project context.
+func (s *MemoryService) DeleteScoped(ctx context.Context, id domain.ID, scope Scope) error {
+	if _, err := s.GetScoped(ctx, id, scope); err != nil {
+		return err
+	}
+	return s.Delete(ctx, id)
 }
 
 // List returns memories by status (all non-deleted when statuses is empty),

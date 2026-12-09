@@ -22,11 +22,11 @@ func (r *sourceRepo) Create(ctx context.Context, s *domain.Source) error {
 	}
 	_, err = r.db.ExecContext(ctx, `
 		INSERT INTO sources (
-			id, owner_id, tenant_id, source_type, source_ref, source_event_id,
+			id, source_type, source_ref, source_event_id,
 			actor, event_at, evidence_pointer, trust_level, raw_content_retained,
 			metadata_json, created_at
-		) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-		s.ID.String(), s.OwnerID, s.TenantID, string(s.SourceType), s.SourceRef, s.SourceEventID.String(),
+		) VALUES (?,?,?,?,?,?,?,?,?,?,?)`,
+		s.ID.String(), string(s.SourceType), s.SourceRef, s.SourceEventID.String(),
 		s.Actor, fmtTime(s.EventAt), s.EvidencePointer, s.TrustLevel, rawRetained,
 		meta, nowISO(),
 	)
@@ -38,7 +38,7 @@ func (r *sourceRepo) Create(ctx context.Context, s *domain.Source) error {
 
 func (r *sourceRepo) Get(ctx context.Context, id domain.ID) (*domain.Source, error) {
 	row := r.db.QueryRowContext(ctx, `
-		SELECT id, owner_id, tenant_id, source_type, source_ref, source_event_id,
+		SELECT id, source_type, source_ref, source_event_id,
 			actor, event_at, evidence_pointer, trust_level, raw_content_retained,
 			metadata_json, created_at
 		FROM sources WHERE id = ?`, id.String())
@@ -47,14 +47,14 @@ func (r *sourceRepo) Get(ctx context.Context, id domain.ID) (*domain.Source, err
 
 func scanSource(row *sql.Row) (*domain.Source, error) {
 	var s domain.Source
-	var id, ownerID, tenantID, sourceType, sourceEventID string
+	var id, sourceType, sourceEventID string
 	var eventAt sql.NullString
 	var rawRetained int
 	var metaJSON []byte
 	var createdAt string
 
 	err := row.Scan(
-		&id, &ownerID, &tenantID, &sourceType, &s.SourceRef, &sourceEventID,
+		&id, &sourceType, &s.SourceRef, &sourceEventID,
 		&s.Actor, &eventAt, &s.EvidencePointer, &s.TrustLevel, &rawRetained,
 		&metaJSON, &createdAt,
 	)
@@ -65,8 +65,6 @@ func scanSource(row *sql.Row) (*domain.Source, error) {
 		return nil, fmt.Errorf("scan source: %w", err)
 	}
 	s.ID = domain.ID(id)
-	s.OwnerID = ownerID
-	s.TenantID = tenantID
 	s.SourceType = domain.SourceType(sourceType)
 	s.SourceEventID = domain.ID(sourceEventID)
 	s.EventAt = parseTime(eventAt.String)

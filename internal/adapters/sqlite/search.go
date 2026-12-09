@@ -49,7 +49,7 @@ func (r *memoryRepo) searchFTS(ctx context.Context, ftsQuery string, filter doma
 	args = append(args, limit)
 
 	query := `
-		SELECT m.id, m.owner_id, m.tenant_id, m.agent_id, m.project_id,
+		SELECT m.id, m.scope_type, m.agent_id, m.project_id,
 			m.cognitive_type, m.content_category, m.content, m.normalized_content,
 			m.confidence, m.importance, m.status, m.valid_from, m.valid_until,
 			m.created_at, m.updated_at, m.last_accessed_at, m.access_count,
@@ -84,7 +84,7 @@ func (r *memoryRepo) searchBigram(ctx context.Context, query string, filter doma
 	args = append(args, limit)
 
 	sqlQuery := `
-		SELECT m.id, m.owner_id, m.tenant_id, m.agent_id, m.project_id,
+		SELECT m.id, m.scope_type, m.agent_id, m.project_id,
 			m.cognitive_type, m.content_category, m.content, m.normalized_content,
 			m.confidence, m.importance, m.status, m.valid_from, m.valid_until,
 			m.created_at, m.updated_at, m.last_accessed_at, m.access_count,
@@ -134,14 +134,9 @@ func buildFilter(filter domain.SearchFilter) (string, []any) {
 		)
 	}
 
-	if filter.AgentID != "" {
-		clauses = append(clauses, "m.agent_id = ?")
-		args = append(args, filter.AgentID)
-	}
-	if filter.ProjectID != "" {
-		clauses = append(clauses, "m.project_id = ?")
-		args = append(args, filter.ProjectID)
-	}
+	visibility, visibilityArgs := buildVisibilityFilter(filter)
+	clauses = append(clauses, visibility)
+	args = append(args, visibilityArgs...)
 
 	// Temporal validity: exclude memories whose factual validity window has
 	// expired relative to as_of (or now) (docs 07 §6.5).
@@ -183,7 +178,7 @@ func collectResults(rows *sql.Rows, route string) ([]domain.SearchResult, error)
 	var out []domain.SearchResult
 	for rows.Next() {
 		var m domain.Memory
-		var id, ownerID, tenantID, agentID, projectID string
+		var id, scopeType, agentID, projectID string
 		var ct, cc, status string
 		var validFrom, validUntil, lastAccessed sql.NullString
 		var createdAt, updatedAt string
@@ -191,7 +186,7 @@ func collectResults(rows *sql.Rows, route string) ([]domain.SearchResult, error)
 		var score float64
 
 		if err := rows.Scan(
-			&id, &ownerID, &tenantID, &agentID, &projectID,
+			&id, &scopeType, &agentID, &projectID,
 			&ct, &cc, &m.Content, &m.NormalizedContent,
 			&m.Confidence, &m.Importance, &status, &validFrom, &validUntil,
 			&createdAt, &updatedAt, &lastAccessed, &m.AccessCount,
@@ -201,8 +196,7 @@ func collectResults(rows *sql.Rows, route string) ([]domain.SearchResult, error)
 		}
 
 		m.ID = domain.ID(id)
-		m.OwnerID = ownerID
-		m.TenantID = tenantID
+		m.ScopeType = domain.ScopeType(scopeType)
 		m.AgentID = agentID
 		m.ProjectID = projectID
 		m.CognitiveType = domain.CognitiveType(ct)
@@ -309,6 +303,78 @@ func quoteFTS(s string) string {
 }
 
 
+
+func buildVisibilityFilter(filter domain.SearchFilter) (string, []any) {
+	parts := make([]string, 0, 3)
+	args := make([]any, 0, 5)
+
+	if len(filter.ScopeTypes) > 0 {
+		for _, scopeType := range filter.ScopeTypes {
+			switch scopeType {
+			case domain.ScopePersonal:
+				parts = append(parts, "m.scope_type = ?")
+				args = append(args, string(domain.ScopePersonal))
+			case domain.ScopeProject:
+				if filter.ProjectID != "" {
+					parts = append(parts, "(m.scope_type = ? AND m.project_id = ?)")
+					args = append(args, string(domain.ScopeProject), filter.ProjectID)
+				}
+			case domain.ScopeAgentPrivate:
+				if filter.AgentID != "" {
+					parts = append(parts, "(m.scope_type = ? AND m.agent_id = ?)")
+					args = append(args, string(domain.ScopeAgentPrivate), filter.AgentID)
+				}
+			}
+		}
+		if len(parts) == 0 {
+			return "(1 = 0)", nil
+		}
+		return "(" + strings.Join(parts, " OR ") + ")", args
+	}
+
+	// Normal retrieval visibility: global, current project, and caller's private scope.
+	parts = append(parts, "m.scope_type = ?")
+	args = append(args, string(domain.ScopePersonal))
+	if filter.ProjectID != "" {
+		parts = append(parts, "(m.scope_type = ? AND m.project_id = ?)")
+		args = append(args, string(domain.ScopeProject), filter.ProjectID)
+	}
+	if filter.AgentID != "" {
+		parts = append(parts, "(m.scope_type = ? AND m.agent_id = ?)")
+		args = append(args, string(domain.ScopeAgentPrivate), filter.AgentID)
+	}
+	return "(" + strings.Join(parts, " OR ") + ")", args
+}
+
+func visibleToContext(m *domain.Memory, filter domain.SearchFilter) bool {
+	if m == nil {
+		return false
+	}
+	scopeType := memoryScopeType(m.ScopeType, m.ProjectID)
+	if len(filter.ScopeTypes) > 0 {
+		allowed := false
+		for _, candidate := range filter.ScopeTypes {
+			if candidate == scopeType {
+				allowed = true
+				break
+			}
+		}
+		if !allowed {
+			return false
+		}
+	}
+	switch scopeType {
+	case domain.ScopePersonal:
+		return true
+	case domain.ScopeProject:
+		return filter.ProjectID != "" && m.ProjectID == filter.ProjectID
+	case domain.ScopeAgentPrivate:
+		return filter.AgentID != "" && m.AgentID == filter.AgentID
+	default:
+		return false
+	}
+}
+
 // matchesSearchFilter applies the same scope, lifecycle, classification and
 // temporal constraints as buildFilter to the exact-ID retrieval route.
 func matchesSearchFilter(m *domain.Memory, filter domain.SearchFilter) bool {
@@ -325,10 +391,7 @@ func matchesSearchFilter(m *domain.Memory, filter domain.SearchFilter) bool {
 		m.Status != domain.StatusPendingReview {
 		return false
 	}
-	if filter.AgentID != "" && m.AgentID != filter.AgentID {
-		return false
-	}
-	if filter.ProjectID != "" && m.ProjectID != filter.ProjectID {
+	if !visibleToContext(m, filter) {
 		return false
 	}
 	if filter.AsOf != nil {

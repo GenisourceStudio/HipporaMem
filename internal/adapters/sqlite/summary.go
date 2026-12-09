@@ -36,9 +36,9 @@ func (r *summaryRepo) Create(ctx context.Context, sum *domain.Summary) error {
 	}
 
 	if _, err := tx.ExecContext(ctx, `
-		INSERT INTO summaries (id, owner_id, agent_id, project_id, content, dia_ids_json, created_at, updated_at)
-		VALUES (?,?,?,?,?,?,?,?)`,
-		sum.ID.String(), sum.OwnerID, sum.AgentID, sum.ProjectID, sum.Content, dia, created, updated); err != nil {
+		INSERT INTO summaries (id, agent_id, project_id, content, dia_ids_json, created_at, updated_at)
+		VALUES (?,?,?,?,?,?,?)`,
+		sum.ID.String(), sum.AgentID, sum.ProjectID, sum.Content, dia, created, updated); err != nil {
 		return fmt.Errorf("insert summary: %w", err)
 	}
 	if _, err := tx.ExecContext(ctx,
@@ -60,7 +60,7 @@ func (r *summaryRepo) Search(ctx context.Context, query, agentID, projectID stri
 	}
 
 	rows, err := r.db.QueryContext(ctx, `
-		SELECT s.id, s.owner_id, s.agent_id, s.project_id, s.content, s.dia_ids_json, s.created_at, s.updated_at
+		SELECT s.id, s.agent_id, s.project_id, s.content, s.dia_ids_json, s.created_at, s.updated_at
 		FROM summaries_fts f
 		JOIN summaries s ON s.id = f.summary_id
 		WHERE summaries_fts MATCH ? AND s.agent_id = ? AND s.project_id = ?
@@ -75,7 +75,7 @@ func (r *summaryRepo) Search(ctx context.Context, query, agentID, projectID stri
 	for rows.Next() {
 		var s domain.Summary
 		var id, diaJSON, created, updated string
-		if err := rows.Scan(&id, &s.OwnerID, &s.AgentID, &s.ProjectID, &s.Content, &diaJSON, &created, &updated); err != nil {
+		if err := rows.Scan(&id, &s.AgentID, &s.ProjectID, &s.Content, &diaJSON, &created, &updated); err != nil {
 			return nil, err
 		}
 		s.ID = domain.ID(id)
@@ -95,7 +95,7 @@ func (r *summaryRepo) Search(ctx context.Context, query, agentID, projectID stri
 
 // List returns all summaries, optionally scoped by agent/project.
 func (r *summaryRepo) List(ctx context.Context, agentID, projectID string) ([]*domain.Summary, error) {
-	query := `SELECT id, owner_id, agent_id, project_id, content, dia_ids_json, created_at, updated_at FROM summaries`
+	query := `SELECT id, agent_id, project_id, content, dia_ids_json, created_at, updated_at FROM summaries`
 	var args []any
 	if agentID != "" || projectID != "" {
 		query += ` WHERE agent_id = ? AND project_id = ?`
@@ -109,7 +109,7 @@ func (r *summaryRepo) List(ctx context.Context, agentID, projectID string) ([]*d
 	for rows.Next() {
 		var s domain.Summary
 		var id, diaJSON, created, updated string
-		if err := rows.Scan(&id, &s.OwnerID, &s.AgentID, &s.ProjectID, &s.Content, &diaJSON, &created, &updated); err != nil {
+		if err := rows.Scan(&id, &s.AgentID, &s.ProjectID, &s.Content, &diaJSON, &created, &updated); err != nil {
 			return nil, err
 		}
 		s.ID = domain.ID(id)

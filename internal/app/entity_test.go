@@ -60,7 +60,7 @@ func TestEntityLinking(t *testing.T) {
 	}
 
 	// Entities should be created and linked to the new memory.
-	sqlite, err := store.Entities().GetByNormalizedName(ctx, "", "sqlite")
+	sqlite, err := store.Entities().GetByNormalizedName(ctx, "sqlite" )
 	if err != nil {
 		t.Fatalf("entity sqlite not found: %v", err)
 	}
@@ -112,7 +112,7 @@ func TestEntityUpsert(t *testing.T) {
 	}
 
 	// There should be exactly one "sqlite" entity (upserted, not duplicated).
-	e1, _ := store.Entities().GetByNormalizedName(ctx, "", "sqlite")
+	e1, _ := store.Entities().GetByNormalizedName(ctx, "sqlite")
 	if e1 == nil {
 		t.Fatal("entity not found")
 	}

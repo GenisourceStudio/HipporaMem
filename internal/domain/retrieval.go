@@ -8,8 +8,14 @@ type SearchFilter struct {
 	ContentCategories []ContentCategory
 	IncludeArchived   bool
 	AsOf              *time.Time
+	// AgentID and ProjectID describe the requesting agent context. They do not
+	// identify the memory owner: matching global, project, and agent-private
+	// memories are combined by the storage adapter.
 	AgentID           string
 	ProjectID         string
+	// ScopeTypes optionally narrows recall to specific memory visibility types.
+	// Empty means normal agent-context visibility (personal + project + private).
+	ScopeTypes        []ScopeType
 }
 
 // SearchResult is a single retrieved memory with its match metadata.

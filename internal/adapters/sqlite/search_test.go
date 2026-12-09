@@ -87,7 +87,7 @@ func TestExactIDSearchHonorsScopeAndLifecycle(t *testing.T) {
 	store := openTestStore(t)
 	ctx := context.Background()
 	m := &domain.Memory{
-		ID: domain.ID("exact-scope-memory"), OwnerID: "owner",
+		ID: domain.ID("exact-scope-memory"),
 		AgentID: "agent-a", ProjectID: "project-a",
 		Content: "scope protected memory", NormalizedContent: "scope protected memory",
 		CognitiveType: "semantic", ContentCategory: "project_fact",
@@ -101,7 +101,7 @@ func TestExactIDSearchHonorsScopeAndLifecycle(t *testing.T) {
 		want int
 	}{
 		{"matching scope", domain.SearchFilter{AgentID:"agent-a", ProjectID:"project-a"}, 1},
-		{"wrong agent", domain.SearchFilter{AgentID:"agent-b", ProjectID:"project-a"}, 0},
+		{"another agent in shared project", domain.SearchFilter{AgentID:"agent-b", ProjectID:"project-a"}, 1},
 		{"wrong project", domain.SearchFilter{AgentID:"agent-a", ProjectID:"project-b"}, 0},
 		{"wrong category", domain.SearchFilter{ContentCategories: []domain.ContentCategory{"user_preference"}}, 0},
 	}
@@ -122,7 +122,7 @@ func TestSearchAsOfBindsBothValidityPredicates(t *testing.T) {
 	from := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	until := time.Date(2026, 12, 31, 0, 0, 0, 0, time.UTC)
 	m := &domain.Memory{
-		ID: domain.ID("asof-memory"), OwnerID: "owner",
+		ID: domain.ID("asof-memory"),
 		AgentID: "agent-a", ProjectID: "project-a",
 		Content: "temporal memory", NormalizedContent: "temporal memory",
 		CognitiveType: "semantic", ContentCategory: "project_fact",
@@ -131,7 +131,7 @@ func TestSearchAsOfBindsBothValidityPredicates(t *testing.T) {
 	}
 	if err := store.Memories().Create(ctx, m); err != nil { t.Fatal(err) }
 	asOf := time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC)
-	got, err := store.Memories().Search(ctx, "temporal", domain.SearchFilter{AsOf: &asOf}, 10)
+	got, err := store.Memories().Search(ctx, "temporal", domain.SearchFilter{AgentID: "agent-a", ProjectID: "project-a", AsOf: &asOf}, 10)
 	if err != nil { t.Fatalf("search with AsOf: %v", err) }
 	if len(got) != 1 { t.Fatalf("got %d results, want 1", len(got)) }
 }

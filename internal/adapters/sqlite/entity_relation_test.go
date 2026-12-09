@@ -18,7 +18,6 @@ func TestEntityRepo(t *testing.T) {
 
 	e := &domain.Entity{
 		ID:             domain.ID("e1"),
-		OwnerID:        "o1",
 		EntityType:     "technology",
 		CanonicalName:  "SQLite",
 		NormalizedName: "sqlite",
@@ -40,7 +39,7 @@ func TestEntityRepo(t *testing.T) {
 	}
 
 	// GetByNormalizedName.
-	byName, err := s.Entities().GetByNormalizedName(ctx, "o1", "sqlite")
+	byName, err := s.Entities().GetByNormalizedName(ctx, "sqlite")
 	if err != nil {
 		t.Fatalf("get by name: %v", err)
 	}
@@ -49,7 +48,7 @@ func TestEntityRepo(t *testing.T) {
 	}
 
 	// Not found.
-	if _, err := s.Entities().GetByNormalizedName(ctx, "o1", "nope"); err == nil {
+	if _, err := s.Entities().GetByNormalizedName(ctx, "nope"); err == nil {
 		t.Error("expected not found")
 	} else if _, ok := err.(*storage.ErrNotFound); !ok {
 		t.Errorf("expected ErrNotFound, got %T", err)
@@ -62,7 +61,6 @@ func TestRelationRepo(t *testing.T) {
 
 	rel := &domain.Relation{
 		ID:             domain.ID("r1"),
-		OwnerID:        "o1",
 		FromObjectID:   domain.ID("m1"),
 		FromObjectType: "memory",
 		ToObjectID:     domain.ID("e1"),

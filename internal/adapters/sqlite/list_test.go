@@ -48,3 +48,27 @@ func TestMemoryListByStatus(t *testing.T) {
 		t.Errorf("scoped list = %d, want 0", len(scoped))
 	}
 }
+
+
+func TestMemoryInspectorListIncludesAllVisibilityTypes(t *testing.T) {
+	s := openTestStore(t)
+	ctx := context.Background()
+	memories := []*domain.Memory{
+		{ID: "global", ScopeType: domain.ScopePersonal, Content: "global", Status: domain.StatusActive},
+		{ID: "project", ScopeType: domain.ScopeProject, ProjectID: "p", Content: "project", Status: domain.StatusActive},
+		{ID: "private", ScopeType: domain.ScopeAgentPrivate, AgentID: "a", Content: "private", Status: domain.StatusActive},
+	}
+	for _, m := range memories {
+		if err := s.Memories().Create(ctx, m); err != nil {
+			t.Fatalf("create %s: %v", m.ID, err)
+		}
+	}
+	all, err := s.Memories().List(ctx, domain.SearchFilter{}, nil, 100)
+	if err != nil {
+		t.Fatalf("inspector list: %v", err)
+	}
+	if len(all) != 3 {
+		t.Fatalf("inspector returned %d records, want all 3 visibility types", len(all))
+	}
+}
+

@@ -18,11 +18,11 @@ func (r *eventRepo) Create(ctx context.Context, e *domain.Event) error {
 	}
 	_, err = r.db.ExecContext(ctx, `
 		INSERT INTO events (
-			id, owner_id, tenant_id, agent_id, project_id, event_type,
+			id, scope_type, agent_id, project_id, event_type,
 			source_ref, idempotency_key, payload_hash, occurred_at, received_at,
 			processing_status, metadata_json
-		) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-		e.ID.String(), e.OwnerID, e.TenantID, e.AgentID, e.ProjectID, e.EventType,
+		) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`,
+		e.ID.String(), string(memoryScopeType(e.ScopeType, e.ProjectID)), e.AgentID, e.ProjectID, e.EventType,
 		e.SourceRef, e.IdempotencyKey, e.PayloadHash, e.OccurredAt.UTC().Format(timeRFC3339Nano),
 		e.ReceivedAt.UTC().Format(timeRFC3339Nano), string(e.ProcessingStatus), meta,
 	)
@@ -60,7 +60,7 @@ func (r *eventRepo) UpdateStatus(ctx context.Context, id domain.ID, status domai
 }
 
 const selectEvent = `
-	SELECT id, owner_id, tenant_id, agent_id, project_id, event_type,
+	SELECT id, scope_type, agent_id, project_id, event_type,
 		source_ref, idempotency_key, payload_hash, occurred_at, received_at,
 		processing_status, metadata_json
 	FROM events`
@@ -71,7 +71,7 @@ func scanEvent(row *sql.Row) (*domain.Event, error) {
 	var metaJSON []byte
 
 	err := row.Scan(
-		&id, &e.OwnerID, &e.TenantID, &e.AgentID, &e.ProjectID, &e.EventType,
+		&id, &e.ScopeType, &e.AgentID, &e.ProjectID, &e.EventType,
 		&e.SourceRef, &e.IdempotencyKey, &e.PayloadHash, &occurredAt, &receivedAt,
 		&e.ProcessingStatus, &metaJSON,
 	)

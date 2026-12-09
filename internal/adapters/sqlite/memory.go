@@ -19,13 +19,13 @@ func (r *memoryRepo) Create(ctx context.Context, m *domain.Memory) error {
 	}
 	_, err = r.db.ExecContext(ctx, `
 		INSERT INTO memories (
-			id, owner_id, tenant_id, agent_id, project_id,
+			id, scope_type, agent_id, project_id,
 			cognitive_type, content_category, content, normalized_content,
 			confidence, importance, status, valid_from, valid_until,
 			created_at, updated_at, last_accessed_at, access_count,
 			current_version, metadata_json
-		) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-		m.ID.String(), m.OwnerID, m.TenantID, m.AgentID, m.ProjectID,
+		) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		m.ID.String(), string(memoryScopeType(m.ScopeType, m.ProjectID)), m.AgentID, m.ProjectID,
 		string(m.CognitiveType), string(m.ContentCategory), m.Content, m.NormalizedContent,
 		m.Confidence, m.Importance, string(m.Status), fmtTime(m.ValidFrom), fmtTime(m.ValidUntil),
 		nowISO(), nowISO(), fmtTime(m.LastAccessedAt), m.AccessCount,
@@ -46,7 +46,7 @@ func (r *memoryRepo) Create(ctx context.Context, m *domain.Memory) error {
 
 func (r *memoryRepo) Get(ctx context.Context, id domain.ID) (*domain.Memory, error) {
 	row := r.db.QueryRowContext(ctx, `
-		SELECT id, owner_id, tenant_id, agent_id, project_id,
+		SELECT id, scope_type, agent_id, project_id,
 			cognitive_type, content_category, content, normalized_content,
 			confidence, importance, status, valid_from, valid_until,
 			created_at, updated_at, last_accessed_at, access_count,
@@ -62,13 +62,13 @@ func (r *memoryRepo) Update(ctx context.Context, m *domain.Memory) error {
 	}
 	res, err := r.db.ExecContext(ctx, `
 		UPDATE memories SET
-			owner_id=?, tenant_id=?, agent_id=?, project_id=?,
+			scope_type=?, agent_id=?, project_id=?,
 			cognitive_type=?, content_category=?, content=?, normalized_content=?,
 			confidence=?, importance=?, status=?, valid_from=?, valid_until=?,
 			updated_at=?, last_accessed_at=?, access_count=?,
 			current_version=?, metadata_json=?
 		WHERE id = ?`,
-		m.OwnerID, m.TenantID, m.AgentID, m.ProjectID,
+		string(memoryScopeType(m.ScopeType, m.ProjectID)), m.AgentID, m.ProjectID,
 		string(m.CognitiveType), string(m.ContentCategory), m.Content, m.NormalizedContent,
 		m.Confidence, m.Importance, string(m.Status), fmtTime(m.ValidFrom), fmtTime(m.ValidUntil),
 		nowISO(), fmtTime(m.LastAccessedAt), m.AccessCount,
@@ -140,7 +140,7 @@ func (r *memoryRepo) ListActive(ctx context.Context, filter domain.SearchFilter,
 	args = append(args, limit)
 
 	query := `
-		SELECT m.id, m.owner_id, m.tenant_id, m.agent_id, m.project_id,
+		SELECT m.id, m.scope_type, m.agent_id, m.project_id,
 			m.cognitive_type, m.content_category, m.content, m.normalized_content,
 			m.confidence, m.importance, m.status, m.valid_from, m.valid_until,
 			m.created_at, m.updated_at, m.last_accessed_at, m.access_count,
@@ -184,23 +184,16 @@ func (r *memoryRepo) List(ctx context.Context, filter domain.SearchFilter, statu
 
 	// Scope-only filter (no lifecycle exclusion, so explicit statuses like
 	// "deleted" still work for the inspector).
-	var scopeClauses []string
-	var scopeArgs []any
-	if filter.AgentID != "" {
-		scopeClauses = append(scopeClauses, "m.agent_id = ?")
-		scopeArgs = append(scopeArgs, filter.AgentID)
-	}
-	if filter.ProjectID != "" {
-		scopeClauses = append(scopeClauses, "m.project_id = ?")
-		scopeArgs = append(scopeArgs, filter.ProjectID)
-	}
 	scope := ""
-	if len(scopeClauses) > 0 {
-		scope = " AND " + strings.Join(scopeClauses, " AND ")
+	var scopeArgs []any
+	if filter.AgentID != "" || filter.ProjectID != "" || len(filter.ScopeTypes) > 0 {
+		visibility, args := buildVisibilityFilter(filter)
+		scope = " AND " + visibility
+		scopeArgs = args
 	}
 
 	query := `
-		SELECT m.id, m.owner_id, m.tenant_id, m.agent_id, m.project_id,
+		SELECT m.id, m.scope_type, m.agent_id, m.project_id,
 			m.cognitive_type, m.content_category, m.content, m.normalized_content,
 			m.confidence, m.importance, m.status, m.valid_from, m.valid_until,
 			m.created_at, m.updated_at, m.last_accessed_at, m.access_count,
@@ -225,14 +218,14 @@ func (r *memoryRepo) List(ctx context.Context, filter domain.SearchFilter, statu
 // scanMemory scans a single memory row.
 func scanMemory(row *sql.Row) (*domain.Memory, error) {
 	var m domain.Memory
-	var id, ownerID, tenantID, agentID, projectID string
+	var id, scopeType, agentID, projectID string
 	var ct, cc, status string
 	var validFrom, validUntil, lastAccessed sql.NullString
 	var createdAt, updatedAt string
 	var metaJSON []byte
 
 	err := row.Scan(
-		&id, &ownerID, &tenantID, &agentID, &projectID,
+		&id, &scopeType, &agentID, &projectID,
 		&ct, &cc, &m.Content, &m.NormalizedContent,
 		&m.Confidence, &m.Importance, &status, &validFrom, &validUntil,
 		&createdAt, &updatedAt, &lastAccessed, &m.AccessCount,
@@ -246,8 +239,7 @@ func scanMemory(row *sql.Row) (*domain.Memory, error) {
 	}
 
 	m.ID = domain.ID(id)
-	m.OwnerID = ownerID
-	m.TenantID = tenantID
+	m.ScopeType = domain.ScopeType(scopeType)
 	m.AgentID = agentID
 	m.ProjectID = projectID
 	m.CognitiveType = domain.CognitiveType(ct)
@@ -267,4 +259,16 @@ func scanMemory(row *sql.Row) (*domain.Memory, error) {
 		return nil, fmt.Errorf("unmarshal memory metadata: %w", err)
 	}
 	return &m, nil
+}
+
+ 
+// memoryScopeType normalizes legacy zero values to the single-user default.
+func memoryScopeType(scopeType domain.ScopeType, projectID string) domain.ScopeType {
+	if scopeType.Valid() {
+		return scopeType
+	}
+	if projectID != "" {
+		return domain.ScopeProject
+	}
+	return domain.ScopePersonal
 }

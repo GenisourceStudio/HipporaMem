@@ -162,6 +162,62 @@ func TestWorkerProcessesFormation(t *testing.T) {
 	}
 }
 
+
+func TestWorkerPreservesAgentPrivateMemoryScope(t *testing.T) {
+	store := openTestStore(t)
+	ctx := context.Background()
+
+	model := &fakeModel{result: &domain.ExtractionResult{
+		Candidates: []domain.Candidate{
+			{
+				Content:         "Agent A keeps this private note.",
+				CognitiveType:   "semantic",
+				ContentCategory: "note",
+				Confidence:      0.9,
+				Importance:      0.7,
+				Evidence:        domain.Evidence{SourceRef: "session/private-1", Span: "private note"},
+			},
+		},
+	}}
+
+	svc := NewIngestService(store, model, UUID, nil, nil)
+	res, err := svc.Ingest(ctx, IngestInput{
+		EventType: "conversation.completed",
+		Scope: Scope{
+			Type:    domain.ScopeAgentPrivate,
+			AgentID: "agent-a",
+		},
+		Source:  SourceInput{SourceType: "conversation", SourceRef: "session/private-1"},
+		Content: ContentInput{Text: "Agent A keeps this private note."},
+	})
+	if err != nil {
+		t.Fatalf("ingest: %v", err)
+	}
+
+	worker := NewWorker(store, svc, nil, WorkerOptions{PollInterval: time.Second, LeaseTTL: time.Minute})
+	if !worker.step(ctx) {
+		t.Fatal("expected worker to process a job")
+	}
+
+	found, err := store.Memories().ListActive(ctx, domain.SearchFilter{
+		AgentID:   "agent-a",
+		ScopeTypes: []domain.ScopeType{domain.ScopeAgentPrivate},
+	}, 10)
+	if err != nil {
+		t.Fatalf("list agent-private memories: %v", err)
+	}
+	if len(found) != 1 {
+		t.Fatalf("agent-private memory count = %d, want 1", len(found))
+	}
+	if found[0].Memory.ScopeType != domain.ScopeAgentPrivate {
+		t.Fatalf("memory scope type = %q, want %q", found[0].Memory.ScopeType, domain.ScopeAgentPrivate)
+	}
+	if found[0].Memory.AgentID != "agent-a" {
+		t.Fatalf("memory agent id = %q, want agent-a", found[0].Memory.AgentID)
+	}
+	_ = res
+}
+
 func TestIngestFiltersLowValue(t *testing.T) {
 	store := openTestStore(t)
 	ctx := context.Background()

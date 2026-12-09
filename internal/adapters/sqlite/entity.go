@@ -24,10 +24,10 @@ func (r *entityRepo) Create(ctx context.Context, e *domain.Entity) error {
 	}
 	_, err = r.db.ExecContext(ctx, `
 		INSERT INTO entities (
-			id, owner_id, tenant_id, entity_type, canonical_name, normalized_name,
+			id, entity_type, canonical_name, normalized_name,
 			aliases_json, description, metadata_json, created_at, updated_at
-		) VALUES (?,?,?,?,?,?,?,?,?,?,?)`,
-		e.ID.String(), e.OwnerID, e.TenantID, e.EntityType, e.CanonicalName, e.NormalizedName,
+		) VALUES (?,?,?,?,?,?,?,?,?)`,
+		e.ID.String(), e.EntityType, e.CanonicalName, e.NormalizedName,
 		aliases, e.Description, meta, nowISO(), nowISO(),
 	)
 	if err != nil {
@@ -38,18 +38,18 @@ func (r *entityRepo) Create(ctx context.Context, e *domain.Entity) error {
 
 func (r *entityRepo) Get(ctx context.Context, id domain.ID) (*domain.Entity, error) {
 	row := r.db.QueryRowContext(ctx, `
-		SELECT id, owner_id, tenant_id, entity_type, canonical_name, normalized_name,
+		SELECT id, entity_type, canonical_name, normalized_name,
 			aliases_json, description, metadata_json, created_at, updated_at
 		FROM entities WHERE id = ?`, id.String())
 	return scanEntity(row)
 }
 
-func (r *entityRepo) GetByNormalizedName(ctx context.Context, ownerID, normalizedName string) (*domain.Entity, error) {
+func (r *entityRepo) GetByNormalizedName(ctx context.Context, normalizedName string) (*domain.Entity, error) {
 	row := r.db.QueryRowContext(ctx, `
-		SELECT id, owner_id, tenant_id, entity_type, canonical_name, normalized_name,
+		SELECT id, entity_type, canonical_name, normalized_name,
 			aliases_json, description, metadata_json, created_at, updated_at
-		FROM entities WHERE owner_id = ? AND normalized_name = ?`,
-		ownerID, normalizedName)
+		FROM entities WHERE normalized_name = ?`,
+		normalizedName)
 	return scanEntity(row)
 }
 
@@ -59,7 +59,7 @@ func (r *entityRepo) List(ctx context.Context, limit int) ([]*domain.Entity, err
 		limit = 100
 	}
 	rows, err := r.db.QueryContext(ctx, `
-		SELECT id, owner_id, tenant_id, entity_type, canonical_name, normalized_name,
+		SELECT id, entity_type, canonical_name, normalized_name,
 			aliases_json, description, metadata_json, created_at, updated_at
 		FROM entities ORDER BY canonical_name ASC LIMIT ?`, limit)
 	if err != nil {
@@ -70,20 +70,18 @@ func (r *entityRepo) List(ctx context.Context, limit int) ([]*domain.Entity, err
 	var out []*domain.Entity
 	for rows.Next() {
 		var e domain.Entity
-		var id, ownerID, tenantID, entityType, normalizedName string
+		var id, entityType, normalizedName string
 		var aliasesJSON []byte
 		var metaJSON []byte
 		var createdAt, updatedAt string
 
 		if err := rows.Scan(
-			&id, &ownerID, &tenantID, &entityType, &e.CanonicalName, &normalizedName,
+			&id, &entityType, &e.CanonicalName, &normalizedName,
 			&aliasesJSON, &e.Description, &metaJSON, &createdAt, &updatedAt,
 		); err != nil {
 			return nil, fmt.Errorf("scan entity: %w", err)
 		}
 		e.ID = domain.ID(id)
-		e.OwnerID = ownerID
-		e.TenantID = tenantID
 		e.EntityType = entityType
 		e.NormalizedName = normalizedName
 		if len(aliasesJSON) > 0 {
@@ -103,13 +101,13 @@ func (r *entityRepo) List(ctx context.Context, limit int) ([]*domain.Entity, err
 
 func scanEntity(row *sql.Row) (*domain.Entity, error) {
 	var e domain.Entity
-	var id, ownerID, tenantID, entityType, normalizedName string
+	var id, entityType, normalizedName string
 	var aliasesJSON []byte
 	var metaJSON []byte
 	var createdAt, updatedAt string
 
 	err := row.Scan(
-		&id, &ownerID, &tenantID, &entityType, &e.CanonicalName, &normalizedName,
+		&id, &entityType, &e.CanonicalName, &normalizedName,
 		&aliasesJSON, &e.Description, &metaJSON, &createdAt, &updatedAt,
 	)
 	if err != nil {
@@ -119,8 +117,6 @@ func scanEntity(row *sql.Row) (*domain.Entity, error) {
 		return nil, fmt.Errorf("scan entity: %w", err)
 	}
 	e.ID = domain.ID(id)
-	e.OwnerID = ownerID
-	e.TenantID = tenantID
 	e.EntityType = entityType
 	e.NormalizedName = normalizedName
 	if len(aliasesJSON) > 0 {

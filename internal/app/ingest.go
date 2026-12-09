@@ -151,7 +151,6 @@ func (s *IngestService) ProcessFormation(ctx context.Context, eventID domain.ID,
 
 	extracted, usage, err := s.model.Extract(ctx, text)
 	if err != nil {
-		_ = s.store.Events().UpdateStatus(ctx, eventID, "failed")
 		return 0, fmt.Errorf("extract: %w", err)
 	}
 	s.logger.Info("extraction complete",
@@ -184,7 +183,6 @@ func (s *IngestService) ProcessFormation(ctx context.Context, eventID domain.ID,
 		persisted++
 	}
 
-	_ = s.store.Events().UpdateStatus(ctx, eventID, "processed")
 	return persisted, nil
 }
 

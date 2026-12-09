@@ -210,9 +210,15 @@ func (s *MemoryService) Update(ctx context.Context, id domain.ID, in UpdateInput
 		return nil, fmt.Errorf("update memory: %w", err)
 	}
 
-	// Re-index on content change (best effort).
-	if s.indexer != nil && in.Content != nil {
-		_ = s.indexer.IndexMemory(ctx, m)
+	// Keep the derived vector index aligned with the committed lifecycle and
+	// content. Deletion through Update is also supported, so it must deindex
+	// just like the dedicated Delete path.
+	if s.indexer != nil {
+		if m.Status == domain.StatusDeleted {
+			_ = s.indexer.DeindexMemory(ctx, m.ID)
+		} else if in.Content != nil {
+			_ = s.indexer.IndexMemory(ctx, m)
+		}
 	}
 
 	return m, nil

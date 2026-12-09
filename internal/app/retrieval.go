@@ -223,10 +223,18 @@ func matchesFilter(m *domain.Memory, f domain.SearchFilter) bool {
 			return false
 		}
 	}
-	if f.AgentID != "" && m.AgentID != f.AgentID {
-		return false
-	}
-	if f.ProjectID != "" && m.ProjectID != f.ProjectID {
+	switch m.ScopeType {
+	case domain.ScopePersonal:
+		// Personal/global memories are shared across connected agents.
+	case domain.ScopeProject:
+		if f.ProjectID == "" || m.ProjectID != f.ProjectID {
+			return false
+		}
+	case domain.ScopeAgentPrivate:
+		if f.AgentID == "" || m.AgentID != f.AgentID {
+			return false
+		}
+	default:
 		return false
 	}
 	if len(f.CognitiveTypes) > 0 && !containsCT(f.CognitiveTypes, m.CognitiveType) {

@@ -223,10 +223,12 @@ If the source file has been deleted or is inaccessible, the source must be expli
 Users should be able to delete:
 
 - A single memory.
-- All memories of a given Agent.
+- Source records explicitly selected and confirmed by the user.
 - All memories of a given Project.
 - Memories in a given Agent-private scope.
 - The entire local personal memory space.
+
+AgentID is provenance, not memory ownership. By default, an agent-scoped cleanup may only target that agent's private scope. Deleting personal-global or project memories created by an agent requires the user to explicitly select and confirm those records.
 
 The deletion process must:
 

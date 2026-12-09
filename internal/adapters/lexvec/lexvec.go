@@ -146,7 +146,7 @@ func (ix *Index) Delete(_ context.Context, memoryID domain.ID) error {
 func (ix *Index) Search(_ context.Context, query storage.Vector, limit int, minSimilarity float64) ([]storage.VectorHit, error) {
 	q, ok := query.(lexVector)
 	if !ok {
-		return nil, nil
+		return nil, fmt.Errorf("lexvec index cannot search with vector type %T", query)
 	}
 
 	ix.mu.RLock()

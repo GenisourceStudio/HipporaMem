@@ -21,7 +21,7 @@ func (r *eventRepo) Create(ctx context.Context, e *domain.Event) error {
 			id, scope_type, agent_id, project_id, event_type,
 			source_ref, idempotency_key, payload_hash, occurred_at, received_at,
 			processing_status, metadata_json
-		) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`,
 		e.ID.String(), string(memoryScopeType(e.ScopeType, e.ProjectID)), e.AgentID, e.ProjectID, e.EventType,
 		e.SourceRef, e.IdempotencyKey, e.PayloadHash, e.OccurredAt.UTC().Format(timeRFC3339Nano),
 		e.ReceivedAt.UTC().Format(timeRFC3339Nano), string(e.ProcessingStatus), meta,

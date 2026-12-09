@@ -90,9 +90,7 @@ flowchart TD
 }
 ```
 
-经过身份验证的身份决定了有效的归属者和租户。
-
-调用方提供的作用域应被验证，而非盲目信任。
+单机版只有一个本地用户和一份个人记忆空间，不解析 Owner 或 Tenant。Hippora 应校验 ScopeType、ProjectID 与 AgentID 的组合是否合法；AgentID 作为来源追踪信息，不作为 Personal 记忆的默认隔离条件。
 
 ## 4. 阶段 2 — 规范化
 

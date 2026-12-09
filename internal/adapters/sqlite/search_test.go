@@ -131,7 +131,7 @@ func TestSearchAsOfBindsBothValidityPredicates(t *testing.T) {
 	}
 	if err := store.Memories().Create(ctx, m); err != nil { t.Fatal(err) }
 	asOf := time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC)
-	got, err := store.Memories().Search(ctx, "temporal", domain.SearchFilter{AsOf: &asOf}, 10)
+	got, err := store.Memories().Search(ctx, "temporal", domain.SearchFilter{AgentID: "agent-a", ProjectID: "project-a", AsOf: &asOf}, 10)
 	if err != nil { t.Fatalf("search with AsOf: %v", err) }
 	if len(got) != 1 { t.Fatalf("got %d results, want 1", len(got)) }
 }

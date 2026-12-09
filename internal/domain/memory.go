@@ -92,12 +92,25 @@ func (s LifecycleStatus) TransitionAllowed(target LifecycleStatus) bool {
 	return false
 }
 
+// ScopeType defines where a memory is visible within one personal memory space.
+type ScopeType string
+
+const (
+	ScopePersonal     ScopeType = "personal"
+	ScopeProject      ScopeType = "project"
+	ScopeAgentPrivate ScopeType = "agent_private"
+)
+
+// Valid reports whether the scope type is recognized.
+func (s ScopeType) Valid() bool {
+	return s == ScopePersonal || s == ScopeProject || s == ScopeAgentPrivate
+}
+
 // Memory is the canonical memory record (docs 04 §3.1, docs 06 §4.1).
 // JSON tags match the API contract in docs 13 §6.
 type Memory struct {
 	ID                ID              `json:"id"`
-	OwnerID           string          `json:"owner_id"`
-	TenantID          string          `json:"tenant_id,omitempty"` // empty for Desktop
+	ScopeType         ScopeType       `json:"scope_type"`
 	AgentID           string          `json:"agent_id"`
 	ProjectID         string          `json:"project_id"`
 	CognitiveType     CognitiveType   `json:"cognitive_type"`
@@ -147,8 +160,6 @@ type SourceType string
 // points at the originating location.
 type Source struct {
 	ID                 ID
-	OwnerID            string
-	TenantID           string
 	SourceType         SourceType
 	SourceRef          string
 	SourceEventID      ID
@@ -169,8 +180,7 @@ type ProcessingStatus string
 // support duplicate detection and provenance.
 type Event struct {
 	ID               ID
-	OwnerID          string
-	TenantID         string
+	ScopeType        ScopeType
 	AgentID          string
 	ProjectID        string
 	EventType        string

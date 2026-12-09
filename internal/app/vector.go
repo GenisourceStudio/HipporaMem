@@ -45,6 +45,15 @@ func (vi *VectorIndexer) Rebuild(ctx context.Context, store storage.Store) (int,
 		if result.Memory == nil || result.Memory.Status == domain.StatusDeleted {
 			continue
 		}
+		if lookup, ok := vi.index.(storage.VectorIndexLookup); ok {
+			exists, err := lookup.Has(ctx, result.Memory.ID)
+			if err != nil {
+				return indexed, fmt.Errorf("check vector for memory %s: %w", result.Memory.ID, err)
+			}
+			if exists {
+				continue
+			}
+		}
 		if err := vi.IndexMemory(ctx, result.Memory); err != nil {
 			return indexed, fmt.Errorf("index memory %s: %w", result.Memory.ID, err)
 		}

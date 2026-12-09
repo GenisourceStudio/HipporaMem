@@ -30,7 +30,9 @@ func main() {
 		os.Exit(1)
 	}
 
-	ctx := context.Background()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
 	store, err := sqlite.Open(ctx, cfg.Storage.DBPath)
 	if err != nil {
 		logger.Error("open store", "err", err)
@@ -54,6 +56,14 @@ func main() {
 	ingest := app.NewIngestService(store, model, app.UUID, logger, indexer)
 	retrieval := app.NewRetrievalService(store, embedder, vectorIndex)
 	memories := app.NewMemoryService(store, app.UUID, indexer)
+
+	// MCP ingestion is asynchronous like HTTP ingestion. The MCP process must
+	// run a worker too; otherwise events remain pending when no HTTP server is
+	// running. Share the same SQLite job queue so multiple local Agent clients
+	// can safely claim work through the lease mechanism.
+	summaries := app.NewSummaryService(model, store, app.UUID)
+	worker := app.NewWorker(store, ingest, logger, app.WorkerOptions{}).WithSummaryService(summaries)
+	go worker.Run(ctx)
 
 	server := mcp.New(ingest, retrieval, memories, os.Stdin, os.Stdout)
 	if err := server.Serve(ctx); err != nil {

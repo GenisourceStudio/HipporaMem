@@ -108,3 +108,11 @@ func TestIndexSearchRejectsIncompatibleQueryVector(t *testing.T) {
 		t.Fatal("search should reject a vector from an incompatible embedding space")
 	}
 }
+
+
+func TestIndexPutRejectsIncompatibleVector(t *testing.T) {
+	index := NewIndex()
+	if err := index.Put(context.Background(), domain.ID("bad-vector"), incompatibleLexVector{}); err == nil {
+		t.Fatal("put should reject a vector from an incompatible embedding space")
+	}
+}

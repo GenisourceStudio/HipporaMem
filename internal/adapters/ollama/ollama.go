@@ -32,10 +32,6 @@ const DefaultModel = "nomic-embed-text"
 // DefaultBaseURL is Ollama's default listen address.
 const DefaultBaseURL = "http://127.0.0.1:11434"
 
-// identityCheckInterval bounds how long a running process may use a cached
-// model digest before checking whether an Ollama tag has been repointed.
-const identityCheckInterval = 10 * time.Second
-
 // Embedder calls an Ollama server to produce dense semantic embeddings.
 type Embedder struct {
 	baseURL string
@@ -43,10 +39,9 @@ type Embedder struct {
 	client  *http.Client
 	// dimensions caches the observed vector length so the index can validate
 	// that all vectors come from the same model version.
-	mu                sync.RWMutex
-	dimLen            int
-	modelDigest       string
-	identityCheckedAt time.Time
+	mu          sync.RWMutex
+	dimLen      int
+	modelDigest string
 }
 
 // Options configures an Embedder.
@@ -105,26 +100,21 @@ func (e *Embedder) Initialize(ctx context.Context) error {
 	}
 	e.mu.Lock()
 	e.modelDigest = digest
-	e.identityCheckedAt = time.Now()
 	e.mu.Unlock()
 	return nil
 }
 
-// verifyModelIdentity checks periodically that a mutable model tag still
-// points to the manifest namespace used by this process. A changed digest
-// requires a process restart so the new process can rebuild under a new ID.
+// verifyModelIdentity checks that the model tag still points to the
+// manifest namespace used by this process. It runs after every embedding so
+// a tag replacement during inference cannot leak a new-model vector into the
+// old persistent namespace.
 func (e *Embedder) verifyModelIdentity(ctx context.Context) error {
 	e.mu.RLock()
 	digest := e.modelDigest
-	checkedAt := e.identityCheckedAt
 	e.mu.RUnlock()
 	if digest == "" {
 		return fmt.Errorf("Ollama model identity is unresolved; initialize the embedder before use")
 	}
-	if time.Since(checkedAt) < identityCheckInterval {
-		return nil
-	}
-
 	current, err := e.fetchModelDigest(ctx)
 	if err != nil {
 		return fmt.Errorf("verify Ollama embedding model identity: %w", err)
@@ -138,7 +128,6 @@ func (e *Embedder) verifyModelIdentity(ctx context.Context) error {
 			e.model, e.modelDigest, current,
 		)
 	}
-	e.identityCheckedAt = time.Now()
 	return nil
 }
 
@@ -226,8 +215,8 @@ type embedResponse struct {
 
 // Embed converts text into a dense semantic vector.
 func (e *Embedder) Embed(ctx context.Context, text string) (storage.Vector, error) {
-	if err := e.verifyModelIdentity(ctx); err != nil {
-		return nil, err
+	if !e.IdentityReady() {
+		return nil, fmt.Errorf("Ollama model identity is unresolved; initialize the embedder before use")
 	}
 	body, err := json.Marshal(embedRequest{Model: e.model, Input: text})
 	if err != nil {
@@ -263,6 +252,10 @@ func (e *Embedder) Embed(ctx context.Context, text string) (storage.Vector, erro
 	}
 	if len(parsed.Data) == 0 || len(parsed.Data[0].Embedding) == 0 {
 		return nil, fmt.Errorf("ollama returned no embedding")
+	}
+
+	if err := e.verifyModelIdentity(ctx); err != nil {
+		return nil, err
 	}
 
 	vec := denseVector(parsed.Data[0].Embedding)

@@ -60,7 +60,7 @@ cp config.example.yaml ~/.hippora/config.yaml
 Edit ~/.hippora/config.yaml for your environment:
 
 - gateway.base_url: Flowrig or another Anthropic Messages-compatible endpoint.
-- gateway.token: access token for that gateway.
+- gateway.token: access token for that gateway. You can also set HIPPORA_GATEWAY_TOKEN; the environment variable takes precedence over the YAML value.
 - gateway.model: a model ID available through the gateway.
 - storage.db_path: defaults to ./hippora.db, resolved relative to the configuration file. HTTP and MCP processes using this configuration file open the same database.
 - embedding.provider: defaults to lexvec. Set it to ollama to use local Ollama, and configure base_url and model.

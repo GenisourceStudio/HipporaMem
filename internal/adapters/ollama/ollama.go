@@ -32,6 +32,10 @@ const DefaultModel = "nomic-embed-text"
 // DefaultBaseURL is Ollama's default listen address.
 const DefaultBaseURL = "http://127.0.0.1:11434"
 
+// identityCheckInterval bounds how long a running process may use a cached
+// model digest before checking whether an Ollama tag has been repointed.
+const identityCheckInterval = 10 * time.Second
+
 // Embedder calls an Ollama server to produce dense semantic embeddings.
 type Embedder struct {
 	baseURL string
@@ -39,8 +43,10 @@ type Embedder struct {
 	client  *http.Client
 	// dimensions caches the observed vector length so the index can validate
 	// that all vectors come from the same model version.
-	mu     sync.RWMutex
-	dimLen int
+	mu                sync.RWMutex
+	dimLen            int
+	modelDigest       string
+	identityCheckedAt time.Time
 }
 
 // Options configures an Embedder.
@@ -68,9 +74,134 @@ func NewEmbedder(opts Options) *Embedder {
 	}
 }
 
-// ID identifies the embedding model so callers can detect incompatible
-// vectors.
-func (e *Embedder) ID() string { return "ollama:" + e.model }
+// ID identifies the exact Ollama model manifest used by this Embedder.
+// Initialize must succeed before this ID is used to construct a persistent
+// vector index. Including the manifest digest prevents different weights
+// behind the same mutable tag from sharing one vector namespace.
+func (e *Embedder) ID() string {
+	e.mu.RLock()
+	defer e.mu.RUnlock()
+	if e.modelDigest == "" {
+		return "ollama:" + normalizeModelName(e.model)
+	}
+	return "ollama:" + normalizeModelName(e.model) + "@" + e.modelDigest
+}
+
+// IdentityReady reports whether the exact model digest has been resolved.
+func (e *Embedder) IdentityReady() bool {
+	e.mu.RLock()
+	defer e.mu.RUnlock()
+	return e.modelDigest != ""
+}
+
+// Initialize resolves the configured model tag to its exact manifest digest.
+// Call it once during application startup, before creating a persistent
+// vector index. If the configured model is not installed or Ollama is
+// unavailable, initialization fails and vector retrieval should stay disabled.
+func (e *Embedder) Initialize(ctx context.Context) error {
+	digest, err := e.fetchModelDigest(ctx)
+	if err != nil {
+		return fmt.Errorf("resolve Ollama embedding model identity: %w", err)
+	}
+	e.mu.Lock()
+	e.modelDigest = digest
+	e.identityCheckedAt = time.Now()
+	e.mu.Unlock()
+	return nil
+}
+
+// verifyModelIdentity checks periodically that a mutable model tag still
+// points to the manifest namespace used by this process. A changed digest
+// requires a process restart so the new process can rebuild under a new ID.
+func (e *Embedder) verifyModelIdentity(ctx context.Context) error {
+	e.mu.RLock()
+	digest := e.modelDigest
+	checkedAt := e.identityCheckedAt
+	e.mu.RUnlock()
+	if digest == "" {
+		return fmt.Errorf("Ollama model identity is unresolved; initialize the embedder before use")
+	}
+	if time.Since(checkedAt) < identityCheckInterval {
+		return nil
+	}
+
+	current, err := e.fetchModelDigest(ctx)
+	if err != nil {
+		return fmt.Errorf("verify Ollama embedding model identity: %w", err)
+	}
+
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if current != e.modelDigest {
+		return fmt.Errorf(
+			"Ollama model %q digest changed from %s to %s; restart Hippora to rebuild vectors in the new model namespace",
+			e.model, e.modelDigest, current,
+		)
+	}
+	e.identityCheckedAt = time.Now()
+	return nil
+}
+
+type modelTagsResponse struct {
+	Models []struct {
+		Name   string `json:"name"`
+		Model  string `json:"model"`
+		Digest string `json:"digest"`
+	} `json:"models"`
+}
+
+// fetchModelDigest reads the manifest digest from Ollama's model tags API.
+func (e *Embedder) fetchModelDigest(ctx context.Context) (string, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, e.baseURL+"/api/tags", nil)
+	if err != nil {
+		return "", fmt.Errorf("build model tags request: %w", err)
+	}
+	resp, err := e.client.Do(req)
+	if err != nil {
+		return "", fmt.Errorf("request model tags: %w", err)
+	}
+	defer resp.Body.Close()
+
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, 16<<20))
+	if err != nil {
+		return "", fmt.Errorf("read model tags response: %w", err)
+	}
+	if resp.StatusCode != http.StatusOK {
+		return "", fmt.Errorf("model tags status %d: %s", resp.StatusCode, truncate(string(raw), 300))
+	}
+
+	var parsed modelTagsResponse
+	if err := json.Unmarshal(raw, &parsed); err != nil {
+		return "", fmt.Errorf("decode model tags response: %w", err)
+	}
+	configured := normalizeModelName(e.model)
+	for _, model := range parsed.Models {
+		name := model.Name
+		if name == "" {
+			name = model.Model
+		}
+		if normalizeModelName(name) != configured {
+			continue
+		}
+		if strings.TrimSpace(model.Digest) == "" {
+			return "", fmt.Errorf("Ollama model %q has no manifest digest", configured)
+		}
+		return model.Digest, nil
+	}
+	return "", fmt.Errorf("Ollama model %q is not installed; install it or choose an available model", configured)
+}
+
+// normalizeModelName applies Ollama's default latest tag when the configured
+// model reference omits an explicit tag.
+func normalizeModelName(name string) string {
+	name = strings.TrimSpace(name)
+	lastSlash := strings.LastIndex(name, "/")
+	lastColon := strings.LastIndex(name, ":")
+	if lastColon <= lastSlash {
+		return name + ":latest"
+	}
+	return name
+}
 
 // Dim returns the vector dimension observed so far (0 before the first call).
 func (e *Embedder) Dim() int {
@@ -95,6 +226,9 @@ type embedResponse struct {
 
 // Embed converts text into a dense semantic vector.
 func (e *Embedder) Embed(ctx context.Context, text string) (storage.Vector, error) {
+	if err := e.verifyModelIdentity(ctx); err != nil {
+		return nil, err
+	}
 	body, err := json.Marshal(embedRequest{Model: e.model, Input: text})
 	if err != nil {
 		return nil, fmt.Errorf("marshal embed request: %w", err)

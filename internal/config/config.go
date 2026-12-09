@@ -42,7 +42,7 @@ type SummaryConfig struct {
 type EmbeddingConfig struct {
 	Provider string `yaml:"provider"` // "lexvec" or "ollama"
 	BaseURL  string `yaml:"base_url"` // Ollama address, provider=ollama
-	Model    string `yaml:"model"`    // e.g. nomic-embed-text
+	Model    string `yaml:"model"`    // e.g. nomic-embed-text; Ollama manifest digest is part of the vector namespace
 }
 
 // ServerConfig controls the local Hippora HTTP API.

@@ -112,7 +112,7 @@ Personal / Global、Project 与 Agent-private 是记忆可见范围。AgentID �
 2. Project 记忆只对处于相同 Project 上下文的请求可见。
 3. Agent-private 记忆只对 AgentID 匹配的请求可见。
 4. AgentID 仅作为来源元数据时，不得作为默认过滤条件。
-5. 关键词、精确 ID、向量、实体和多路融合检索必须执行同样的可见性规则。
+5. 关键词、精确 ID、向量、实体检索，以及按 ID 直接读取、更新和删除的 Agent-facing API，必须执行同样的可见性规则。
 6. 项目或 Agent-private 记忆不能跨 Scope 覆写 Personal / Global 记忆。
 
 **安全边界说明：** 当前 AgentID 是本地请求元数据，不具备防伪造能力。Scope 检查用于避免正常接入流程中的越界读取和误操作，不构成对同一台电脑上恶意本地进程的强隔离。若未来需要抵御恶意本地进程，必须增加可信的 Agent 凭据或独立进程身份验证。

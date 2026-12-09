@@ -100,13 +100,12 @@ func (r *Resolver) ApplyResolution(ctx context.Context, evt *domain.Event, cand 
 		return nil
 
 	case domain.ResolutionSupersede:
-		// Mark the existing memory superseded, then create the new memory.
-		if res.Existing != nil {
-			if err := r.store.Memories().UpdateStatus(ctx, res.Existing.ID, domain.StatusSuperseded); err != nil {
-				return err
-			}
+		// Superseding the old fact and persisting its replacement are one
+		// atomic state transition. Never leave both active or neither active.
+		if res.Existing == nil {
+			return r.createMemory(ctx, evt, cand)
 		}
-		return r.createMemory(ctx, evt, cand)
+		return r.createMemoryWithStatusAndSupersede(ctx, evt, cand, domain.StatusActive, res.Existing.ID)
 
 	case domain.ResolutionConflict:
 		// Keep both: create the new memory with pending_review status so a
@@ -165,16 +164,22 @@ func (r *Resolver) refineMemory(ctx context.Context, existing *domain.Memory, ca
 	}
 
 	return r.store.Transactions().InTx(ctx, func(tx storage.Tx) error {
-		if err := r.store.Memories().Update(ctx, existing); err != nil {
+		if err := tx.Memories().Update(ctx, existing); err != nil {
 			return err
 		}
-		return r.store.Versions().Create(ctx, version)
+		return tx.Versions().Create(ctx, version)
 	})
 }
 
 // createMemoryWithStatus persists a new memory (plus version + source) in one
 // transaction, mirroring persistCandidate but honoring an explicit status.
 func (r *Resolver) createMemoryWithStatus(ctx context.Context, evt *domain.Event, cand *domain.Candidate, status domain.LifecycleStatus) error {
+	return r.createMemoryWithStatusAndSupersede(ctx, evt, cand, status, "")
+}
+
+// createMemoryWithStatusAndSupersede persists source + replacement memory +
+// version and optionally supersedes the previous memory in one transaction.
+func (r *Resolver) createMemoryWithStatusAndSupersede(ctx context.Context, evt *domain.Event, cand *domain.Candidate, status domain.LifecycleStatus, supersededID domain.ID) error {
 	sourceID := UUID()
 	source := &domain.Source{
 		ID:              sourceID,
@@ -222,6 +227,11 @@ func (r *Resolver) createMemoryWithStatus(ctx context.Context, evt *domain.Event
 	}
 
 	if err := r.store.Transactions().InTx(ctx, func(tx storage.Tx) error {
+		if supersededID != "" {
+			if err := tx.Memories().UpdateStatus(ctx, supersededID, domain.StatusSuperseded); err != nil {
+				return err
+			}
+		}
 		if err := tx.Sources().Create(ctx, source); err != nil {
 			return err
 		}

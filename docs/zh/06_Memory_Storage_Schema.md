@@ -100,9 +100,8 @@ Local SQLite Database
 | 字段 | 类型建议 | 说明 |
 |---|---|---|
 | id | TEXT | 主键 |
-| owner_id | TEXT | 所属用户 |
-| tenant_id | TEXT | 租户 ID，Desktop 可为空 |
-| agent_id | TEXT | Agent 标识 |
+| scope_type | TEXT | personal / project / agent_private |
+| agent_id | TEXT | 来源 Agent 标识 |
 | project_id | TEXT | 项目标识 |
 | cognitive_type | TEXT | 认知类型 |
 | content_category | TEXT | 内容类别 |
@@ -331,7 +330,6 @@ SQLite 首版可以验证 SQLite 扩展、独立向量索引或其他本地实�
 |---|---|---|
 | id | TEXT | 主键 |
 | request_id | TEXT | 请求 ID |
-| owner_id | TEXT | 所属用户 |
 | scope_json | TEXT | 检索范围 |
 | query_hash | TEXT | 查询哈希 |
 | routes_json | TEXT | 使用的检索路由 |
@@ -495,15 +493,12 @@ Background Worker
 - AgentID 用于来源追踪，不作为默认记忆所有权或隔离条件。
 - 可按实际需要接入本地向量索引，但不能改变 SQLite 中规范记忆数据的权威地位。
 
-## 10. 数据迁移
+## 10. Schema 版本管理
 
-要求：
-
-- 所有 Schema 变更使用版本化 Migration。
-- Migration 必须可重复验证。
-- 对关键数据变更提供备份或回滚方案。
-- 派生索引允许重建。
-- 领域模型升级必须有兼容性策略。
+- 当前单机版使用版本化 Schema 初始化。
+- 未来版本的结构调整应使用可验证的版本化 Migration。
+- 早期原型数据库不属于兼容范围，不提供旧库数据迁移；升级到当前单机版前需重新创建本地数据库。
+- FTS 与向量索引等派生数据应支持重建。
 
 ## 11. Stage 0 待验证事项
 

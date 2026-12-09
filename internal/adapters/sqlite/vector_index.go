@@ -49,6 +49,21 @@ func (ix *vectorIndex) Has(ctx context.Context, memoryID domain.ID) (bool, error
 	return exists == 1, nil
 }
 
+// HasVersion reports whether this model's stored vector was generated from
+// the supplied canonical memory version.
+func (ix *vectorIndex) HasVersion(ctx context.Context, memoryID domain.ID, version int) (bool, error) {
+	var exists int
+	err := ix.db.QueryRowContext(ctx, `
+		SELECT EXISTS(
+			SELECT 1 FROM memory_vectors
+			WHERE memory_id = ? AND embedding_model = ? AND memory_version = ?
+		)`, memoryID.String(), ix.modelID, version).Scan(&exists)
+	if err != nil {
+		return false, fmt.Errorf("check stored vector version for memory %s: %w", memoryID, err)
+	}
+	return exists == 1, nil
+}
+
 // Put writes or replaces a memory vector for the configured embedding model.
 func (ix *vectorIndex) Put(ctx context.Context, memoryID domain.ID, vector storage.Vector) error {
 	encoded, err := ix.codec.MarshalVector(vector)
@@ -56,10 +71,11 @@ func (ix *vectorIndex) Put(ctx context.Context, memoryID domain.ID, vector stora
 		return fmt.Errorf("encode vector for memory %s: %w", memoryID, err)
 	}
 	_, err = ix.db.ExecContext(ctx, `
-		INSERT INTO memory_vectors (memory_id, embedding_model, vector_json, updated_at)
-		VALUES (?, ?, ?, ?)
+		INSERT INTO memory_vectors (memory_id, embedding_model, vector_json, memory_version, updated_at)
+		VALUES (?, ?, ?, 0, ?)
 		ON CONFLICT(memory_id, embedding_model) DO UPDATE SET
 			vector_json = excluded.vector_json,
+			memory_version = 0,
 			updated_at = excluded.updated_at`,
 		memoryID.String(), ix.modelID, encoded, nowISO())
 	if err != nil {
@@ -78,16 +94,17 @@ func (ix *vectorIndex) PutIfCurrent(ctx context.Context, memoryID domain.ID, ver
 		return false, fmt.Errorf("encode vector for memory %s: %w", memoryID, err)
 	}
 	res, err := ix.db.ExecContext(ctx, `
-		INSERT INTO memory_vectors (memory_id, embedding_model, vector_json, updated_at)
-		SELECT ?, ?, ?, ?
+		INSERT INTO memory_vectors (memory_id, embedding_model, vector_json, memory_version, updated_at)
+		SELECT ?, ?, ?, ?, ?
 		WHERE EXISTS (
 			SELECT 1 FROM memories
 			WHERE id = ? AND current_version = ? AND status NOT IN (?, ?)
 		)
 		ON CONFLICT(memory_id, embedding_model) DO UPDATE SET
 			vector_json = excluded.vector_json,
+			memory_version = excluded.memory_version,
 			updated_at = excluded.updated_at`,
-		memoryID.String(), ix.modelID, encoded, nowISO(),
+		memoryID.String(), ix.modelID, encoded, version, nowISO(),
 		memoryID.String(), version, string(domain.StatusDeleted), string(domain.StatusRejected))
 	if err != nil {
 		return false, fmt.Errorf("store versioned vector for memory %s: %w", memoryID, err)

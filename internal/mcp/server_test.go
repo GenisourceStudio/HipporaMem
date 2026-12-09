@@ -100,7 +100,7 @@ func TestMCPDeleteExcludesFromSearch(t *testing.T) {
 	var out strings.Builder
 	srv := New(ingest, retrieval, memories, strings.NewReader(""), &out)
 
-	args, _ := json.Marshal(map[string]string{"memory_id": m.ID.String()})
+	args, _ := json.Marshal(map[string]any{"memory_id": m.ID.String(), "scope": app.Scope{AgentID: "a", ProjectID: "p"}})
 	req := rpcRequest{JSONRPC: "2.0", ID: json.RawMessage(`1`), Method: "tools/call",
 		Params: mustJSON(toolCallParams{Name: "hippora_delete_memory", Arguments: args})}
 	srv.handle(ctx, req)
@@ -114,6 +114,43 @@ func TestMCPDeleteExcludesFromSearch(t *testing.T) {
 		if item.MemoryID == m.ID.String() {
 			t.Errorf("deleted memory still returned in search")
 		}
+	}
+}
+
+
+func TestMCPGetPrivateMemoryEnforcesAgentScope(t *testing.T) {
+	store := openTestStore(t)
+	ctx := context.Background()
+	ingest := app.NewIngestService(store, nil, app.UUID, nil, nil)
+	retrieval := app.NewRetrievalService(store, nil, nil)
+	memories := app.NewMemoryService(store, app.UUID, nil)
+
+	m, err := memories.Create(ctx, app.CreateMemoryInput{
+		Scope:           app.Scope{Type: "agent_private", AgentID: "agent-a"},
+		CognitiveType:   "semantic",
+		ContentCategory: "note",
+		Content:         "private for agent a",
+	})
+	if err != nil {
+		t.Fatalf("create memory: %v", err)
+	}
+
+	var out strings.Builder
+	srv := New(ingest, retrieval, memories, strings.NewReader(""), &out)
+	args, _ := json.Marshal(map[string]any{
+		"memory_id": m.ID.String(),
+		"scope":     app.Scope{AgentID: "agent-b"},
+	})
+	req := rpcRequest{JSONRPC: "2.0", ID: json.RawMessage(`1`), Method: "tools/call",
+		Params: mustJSON(toolCallParams{Name: "hippora_get_memory", Arguments: args})}
+	srv.handle(ctx, req)
+
+	var resp rpcResponse
+	if err := json.Unmarshal([]byte(strings.TrimSpace(out.String())), &resp); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	if resp.Error == nil {
+		t.Fatal("expected out-of-scope private memory request to fail")
 	}
 }
 

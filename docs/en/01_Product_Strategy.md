@@ -125,19 +125,17 @@ Their needs include:
 
 ### 5.2 Secondary Users
 
-**AI SaaS Developers**
+**Local AI Power Users**
 
-Teams building commercial AI products that need managed memory infrastructure.
+Individuals who use multiple AI agents on one personal computer and want those agents to share long-term personal memories while preserving project and agent-private boundaries.
 
-**Enterprise AI Platform Teams**
+Their needs include:
 
-Organizations building internal AI agents that require:
-
-- Data isolation
-- Access control
-- Auditability
-- Governance
-- Operational monitoring
+- One unified local personal memory space
+- Multi-agent integration
+- Cross-agent sharing of personal global memories
+- Project and agent-private scope controls
+- Local data inspection, backup, and deletion
 
 ## 6. Core Product Principles
 
@@ -254,60 +252,41 @@ The core domain model should not depend on:
 
 These capabilities may be integrated with Hippora, but they are not part of its core product responsibility.
 
-## 8. Product Editions
+## 8. Product Form and Boundaries
 
-### 8.1 Desktop Edition
+### 8.1 Single-Machine Open-Source Edition
 
-Positioning: Local Cognitive Infrastructure.
+Positioning: Personal Memory Infrastructure.
 
-Characteristics:
+Runtime model:
 
-- Single-machine deployment
-- Open source
-- SQLite as the initial storage adapter
-- Local data ownership
-- Local API / MCP access
-- Configurable model providers
+- One Hippora local service runs on one personal computer.
+- One local user has one personal memory space.
+- SQLite is the only built-in supported database for this edition.
+- Multiple local AI agents connect to the same Hippora instance through the HTTP API or MCP.
+- Local data remains under the user's control; no Hippora cloud account or hosted service is required.
 
-The Cognitive Core must not directly depend on SQLite.
+### 8.2 Cross-Agent Sharing
 
-### 8.2 SaaS Edition
+Personal global memories are visible by default to every agent connected to the same instance. AgentID records the creator or requesting agent for provenance; it is not a default isolation condition.
 
-Positioning: Managed Cognitive Infrastructure.
+Scope preserves the necessary boundaries:
 
-Characteristics:
+| Scope | Visibility |
+|---|---|
+| Personal / Global | All agents connected to the same Hippora instance |
+| Project | Agents operating in the same Project context |
+| Agent-private | Only the designated agent |
 
-- Independently operated commercial service
-- Multi-tenant architecture
-- Team and workspace management
-- Managed storage and processing
-- Usage quotas
-- Subscription and billing
-- Enterprise governance
+Cross-agent sharing does not mean indiscriminately mixing every memory. Project context and agent-private information must remain distinct.
 
-PostgreSQL is a candidate for the SaaS edition, but the database choice remains open pending architecture validation.
+### 8.3 Architecture Constraints
 
-### 8.3 Shared Architecture
-
-Desktop and SaaS should share:
-
-- Domain models
-- Cognitive policies
-- Formation logic
-- Retrieval logic
-- Lifecycle semantics
-- Context Bundle contracts
-- Evaluation interfaces
-
-They may differ in:
-
-- Storage adapters
-- Authentication
-- Tenant management
-- Infrastructure
-- Job execution
-- Operations
-- Billing
+- Cognitive Core is decoupled from SQLite through the Storage Port and SQLite Adapter.
+- Model calls use configurable model interfaces.
+- API and MCP reuse the same Application Services.
+- Do not introduce tenants, organizations, Workspaces, subscription billing, or a cloud management plane.
+- Do not pre-build multiple database adapters for cloud deployment outside the current scope.
 
 ## 9. Competitive Differentiation
 
@@ -369,7 +348,7 @@ The goal is to retain and retrieve the most useful knowledge with reliable lifec
 | Incorrect memories | Provenance, confidence, versioning, and conflict handling |
 | Poor retrieval quality | Build evaluation datasets early |
 | Database coupling | Use a minimal Storage Port |
-| Premature SaaS complexity | Validate Desktop first |
+| Premature abstraction and feature bloat | Solve the core single-machine multi-agent memory scenario first |
 | Data leakage | Enforce scope at every access path |
 
 ## 12. Product Roadmap

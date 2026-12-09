@@ -31,7 +31,7 @@
 | Memory | Structured cognitive information managed by Hippora |
 | Memory Record | A single concrete persisted memory |
 | Memory Model | A model that describes memory structure, types, and attributes |
-| Unified Memory Model | The memory domain model shared by Desktop and SaaS |
+| Unified Memory Model | The unified domain model used by multiple local agents within one personal memory space |
 | Working Memory | Information needed for the current task or short-term interaction |
 | Episodic Memory | Information describing specific events, experiences, and interactions |
 | Semantic Memory | Information describing facts, concepts, and stable knowledge |
@@ -169,18 +169,21 @@
 | Agent Adapter | A component that adapts to a specific Agent's events and integration method |
 | HTTP REST | HTTP-based resource interfaces |
 | API Key | A credential used for API authentication |
-| Service Account | An identity used for inter-system calls |
+| Service Account | An independent identity used for inter-system calls; not part of the current single-machine product model |
 | API Versioning | A mechanism that controls interface compatibility and evolution |
 
-## 10. Multi-tenancy and Security Terms
+## 10. Personal Memory Space and Scope Terms
 
 | Term | Definition |
 |---|---|
-| Tenant | A mutually isolated customer organization or account in SaaS |
-| Workspace | A collaboration space within a tenant |
+| Personal Memory Space | The unified memory space belonging to one local user within one Hippora instance |
 | Project | The business or task scope that organizes memories |
-| Scope | The boundary that constrains memory access and operations |
-| Tenant Isolation | Preventing data access across different tenants |
+| Scope | The boundary that expresses where a memory applies and where it is visible during retrieval |
+| ScopeType | The visibility type: personal, project, or agent_private |
+| Personal / Global | Personal memory shared by default with all agents connected to the same Hippora instance |
+| Project Scope | Memory visible only in the active Project context |
+| Agent-private | Memory visible only to the designated agent |
+| AgentID Provenance | The agent identifier recorded as the source of a memory or request; it does not imply default access isolation |
 | Authentication | Confirming the caller's identity |
 | Authorization | Confirming whether the caller is entitled to perform an operation |
 | RBAC | Assigning permissions through roles |

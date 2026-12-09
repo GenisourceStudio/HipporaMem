@@ -3,7 +3,7 @@
 **文档版本：** v1.0  
 **文档状态：** 架构基线草案  
 **架构方向：** Modular Cognitive Engine  
-**适用版本：** Desktop / SaaS
+**适用版本：** 单机开源版
 
 ---
 
@@ -19,10 +19,10 @@
 - 模型抽象。
 - 存储抽象。
 - 异步处理。
-- Desktop 与 SaaS 的架构边界。
+- 本地服务与多 Agent 接入边界。
 - 演进策略。
 
-目标是建立一套可以从单机版本演进到 SaaS 的架构基础，同时避免过早引入分布式系统复杂度。
+目标是建立一套轻量、可维护的个人本地记忆服务，让多个 Agent 共享同一记忆空间，同时避免引入当前不需要的分布式系统复杂度。
 
 ## 2. 架构设计原则
 
@@ -45,18 +45,11 @@ Cognitive Core 不依赖：
 - 某个 Agent Runtime。
 - 某个前端框架。
 
-### 2.3 Shared Core, Different Deployment
+### 2.3 One Local Core, Multiple Agent Clients
 
-Desktop 和 SaaS 共享核心认知逻辑。
+多个本地 Agent 连接同一个 Hippora 服务，共享一份个人记忆空间。
 
-但它们可以使用不同的：
-
-- 存储适配器。
-- 身份认证系统。
-- 权限体系。
-- 任务执行机制。
-- 部署基础设施。
-- 运营管理能力。
+Agent 适配器负责协议与输入格式转换；记忆可见范围由 Scope 决定，而不是由 AgentID 自动隔离。
 
 ### 2.4 Online and Background Separation
 
@@ -88,9 +81,8 @@ Desktop 和 SaaS 共享核心认知逻辑。
 +------------------------------------------------------+
 |                 Deployment Layer                     |
 |                                                      |
-|       Desktop Runtime        SaaS Runtime             |
-|       SQLite Adapter         Server DB Adapter       |
-|       Local Workers          Distributed Workers     |
+|       Local Hippora Runtime                        |
+|       SQLite Adapter / Local Workers               |
 +------------------------------------------------------+
 ```
 
@@ -106,7 +98,7 @@ Desktop 和 SaaS 共享核心认知逻辑。
 - MCP Server
 - SDK
 - Agent Adapter
-- Authentication Middleware
+- Request / Scope Validation
 
 职责：
 
@@ -174,25 +166,16 @@ Hippora 的核心领域层。
 
 Infrastructure 不应反向定义 Cognitive Core 的领域语义。
 
-### 4.4 Deployment Layer
+### 4.4 Local Runtime Layer
 
-提供具体运行环境。
+提供个人电脑上的运行环境：
 
-Desktop：
-
-- 本地 API 服务。
-- SQLite。
-- 本地后台任务。
-- 本地模型或远程模型适配器。
-
-SaaS：
-
-- 多租户服务。
-- 服务端数据库。
-- 后台任务系统。
-- 身份认证和授权。
-- 运营监控。
-- 配额和计费。
+- 本地 HTTP API。
+- MCP stdio Server。
+- SQLite 数据库。
+- 本地 Worker 与后台任务表。
+- 可配置的本地或外部模型适配器。
+- 本地日志、健康检查和备份恢复。
 
 ## 5. 依赖关系
 
@@ -226,7 +209,7 @@ flowchart TD
 
     N --> Q[LLM / Embedding Providers]
     O --> R[FTS / Vector Index]
-    P --> S[SQLite / SaaS Database]
+    P --> S[SQLite Database]
 ```
 
 架构约束：
@@ -329,15 +312,9 @@ Application Layer 负责：
 
 不必引入 Redis、Kafka 或独立消息中间件。
 
-### SaaS
+### Local Worker
 
-根据吞吐量和任务隔离需求选择：
-
-- 数据库任务表。
-- 专用消息队列。
-- 独立 Worker 服务。
-
-任务接口应保持一致，但实现可以不同。
+使用 SQLite 任务表与本地 Worker。只有在真实吞吐量和可靠性需求证明必要时，才评估增加额外的本地任务基础设施。
 
 ## 10. 在线与后台处理边界
 
@@ -407,22 +384,14 @@ API 与 MCP 应共享相同的 Application Services。
 
 安全能力应覆盖所有层。
 
-包括：
+本地版安全边界以个人电脑和本地服务为中心：
 
-- Authentication
-- Authorization
-- Scope Isolation
-- Tenant Isolation
-- Data Encryption
-- Audit Logging
-- Secret Management
-- Deletion Enforcement
-- Rate Limiting
-- Input Validation
-
-Scope 不应仅由客户端请求决定。
-
-服务端必须根据认证身份和权限计算有效访问范围。
+- HTTP API 默认只绑定回环地址，不作为公共网络服务暴露。
+- MCP 通过 stdio 由本地 Agent 启动和连接。
+- 所有检索路径都必须执行 Scope 过滤。
+- 删除后的记忆不得通过关键词、向量、精确 ID 或实体检索重新出现。
+- API Key、模型密钥等本地配置不得写入日志。
+- AgentID 是来源元数据，不是安全认证凭据；Agent-private 是逻辑可见范围，不应被误认为抵御本机恶意进程的安全沙箱。
 
 ## 13. Observability
 
@@ -452,28 +421,23 @@ Scope 不应仅由客户端请求决定。
 - Model Latency
 - Model Cost
 
-### Security Metrics
+### Local Safety Metrics
 
-- Authorization Failure
 - Scope Violation Attempts
-- Tenant Isolation Errors
+- Invalid Scope Requests
 - Deletion Processing Status
 
 日志默认不记录完整私密对话。
 
-## 14. Desktop 与 SaaS 架构差异
+## 14. 个人记忆空间与 Scope 边界
 
-| 维度 | Desktop | SaaS |
+| 范围 | 语义 | 检索可见范围 |
 |---|---|---|
-| 部署 | 本地单机 | 服务端 |
-| 用户隔离 | 本地用户 / Scope | 多租户 |
-| 数据库 | SQLite | 待定 |
-| 后台任务 | 本地 Worker | 服务端 Worker |
-| 模型 | 用户配置 | 用户配置或平台策略 |
-| API | 本地服务 | 云端 API |
-| 计费 | 不需要 | 需要 |
-| 管理控制台 | 本地 Inspector | SaaS Console |
-| 数据治理 | 本地数据控制 | 租户治理与审计 |
+| Personal / Global | 用户长期事实、偏好与习惯 | 同一实例中的所有已接入 Agent |
+| Project | 特定项目的知识和决策 | 当前 Project 上下文中的 Agent |
+| Agent-private | 明确限定给一个 Agent 的信息 | 指定 Agent |
+
+AgentID 用于追溯记忆来源和标识检索请求的 Agent，不自动形成数据隔离。所有检索 Adapter 必须对 Personal、Project 和 Agent-private 采用一致的可见性规则。
 
 ## 15. 技术选型原则
 
@@ -484,7 +448,7 @@ Scope 不应仅由客户端请求决定。
 1. 优先考虑 Mac 本地开发体验。
 2. 优先选择成熟、易维护的组件。
 3. 优先模块化单体。
-4. 不因未来 SaaS 需求提前建设分布式系统。
+4. 不因尚未存在的云端部署需求提前建设分布式系统。
 5. 不让数据库技术决定领域模型。
 6. 不让某个 LLM Provider 决定认知流程。
 7. 使用 Stage 0 实验数据支持关键技术决策。
@@ -503,7 +467,7 @@ Scope 不应仅由客户端请求决定。
 - LLM Pipeline。
 - Background Worker。
 - API / MCP。
-- Desktop / SaaS 共享边界。
+- 多 Agent 共享同一份本地个人记忆空间。
 
 ### Stage 1 — Memory Foundation
 
@@ -545,16 +509,9 @@ Scope 不应仅由客户端请求决定。
 - 自适应策略。
 - 高级认知评测。
 
-### Stage 5 — Cognitive Platform
+### Stage 5 — Personal Cognitive Experience
 
-增加：
-
-- SaaS 多租户。
-- 团队认知空间。
-- 企业权限。
-- 管理控制台。
-- 配额和计费。
-- 商业 API。
+在核心记忆能力稳定后，再评估面向个人用户的本地体验增强，例如更完善的 Inspector、Agent 接入管理、数据备份和记忆维护工具。该阶段不引入账号、组织、租户或计费系统。
 
 ## 17. 架构风险
 
@@ -578,8 +535,4 @@ Hippora 应采用：
 
 其核心是一个与数据库、模型提供商和 Agent Runtime 解耦的 Cognitive Core。
 
-Desktop 是首个落地形态，SaaS 是独立商业化形态。
-
-二者共享核心领域模型与认知逻辑，但不强求共享全部基础设施。
-
-首版架构的目标不是追求复杂度，而是确保 Hippora 能够以低成本建立可靠的 Memory Foundation，并为后续 Cognitive Engine 能力演进保留清晰边界。
+单机开源版是当前唯一产品形态：一个本地用户、一份个人记忆空间、多个 Agent 客户端。首版架构的目标不是追求复杂度，而是以低成本建立可靠的 Memory Foundation，并为后续个人认知能力演进保留清晰边界。

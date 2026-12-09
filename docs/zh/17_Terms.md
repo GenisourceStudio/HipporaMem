@@ -31,7 +31,7 @@
 | Memory | 记忆 | Hippora 管理的结构化认知信息 |
 | Memory Record | 记忆记录 | 一条具体的持久化记忆 |
 | Memory Model | 记忆模型 | 描述记忆结构、类型和属性的模型 |
-| Unified Memory Model | 统一记忆模型 | Desktop 与 SaaS 共用的记忆领域模型 |
+| Unified Memory Model | 统一记忆模型 | 在同一份个人记忆空间中供多个本地 Agent 使用的统一领域模型 |
 | Working Memory | 工作记忆 | 当前任务或短期交互中需要使用的信息 |
 | Episodic Memory | 情景记忆 | 描述具体事件、经历和交互的信息 |
 | Semantic Memory | 语义记忆 | 描述事实、概念和稳定知识的信息 |
@@ -169,18 +169,21 @@
 | Agent Adapter | Agent 适配器 | 适配具体 Agent 事件和接入方式的组件 |
 | HTTP REST | HTTP REST 接口 | 基于 HTTP 的资源接口 |
 | API Key | 接口密钥 | 用于 API 身份认证的凭证 |
-| Service Account | 服务账号 | 用于系统间调用的身份 |
+| Service Account | 服务账号 | 用于系统间调用的独立身份；不属于当前单机版产品模型 |
 | API Versioning | API 版本管理 | 控制接口兼容性和演进的机制 |
 
-## 10. 多租户与安全术语
+## 10. 个人记忆空间与 Scope 术语
 
 | 英文术语 | 中文术语 | 定义 |
 |---|---|---|
-| Tenant | 租户 | SaaS 中相互隔离的客户组织或账户 |
-| Workspace | 工作空间 | 租户内部的协作空间 |
+| Personal Memory Space | 个人记忆空间 | 单个本地用户在一个 Hippora 实例中的统一记忆空间 |
 | Project | 项目 | 组织记忆的业务或任务范围 |
-| Scope | 作用范围 | 限定记忆访问和操作的边界 |
-| Tenant Isolation | 租户隔离 | 防止不同租户之间数据互访 |
+| Scope | 作用范围 | 表达记忆适用范围和检索可见边界 |
+| ScopeType | 作用域类型 | personal、project 或 agent_private |
+| Personal / Global | 个人全局记忆 | 同一 Hippora 实例中的所有已接入 Agent 默认共享的记忆 |
+| Project Scope | 项目作用域 | 仅对当前 Project 上下文可见的记忆 |
+| Agent-private | Agent 专属记忆 | 仅对指定 Agent 可见的记忆 |
+| AgentID Provenance | Agent 来源追踪 | 记录记忆创建或请求来源的 Agent 标识，不表示默认访问隔离 |
 | Authentication | 身份认证 | 确认调用者身份 |
 | Authorization | 访问授权 | 确认调用者是否有权执行操作 |
 | RBAC | 基于角色的访问控制 | 通过角色分配权限 |

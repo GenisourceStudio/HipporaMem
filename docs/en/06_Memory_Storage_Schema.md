@@ -3,8 +3,8 @@
 **Document Version:** v1.0  
 **Document Status:** Architecture Design Draft  
 **Module:** Memory Storage  
-**Applicable Versions:** Desktop / SaaS  
-**Database Strategy:** Storage Abstraction + Database Adapters
+**Applicable Version:** Single-machine open-source edition  
+**Database Strategy:** Storage Port + SQLite Adapter
 
 ---
 
@@ -18,7 +18,7 @@ Design goals:
 2. Support the formation, retrieval, update, association, and lifecycle management of memories.
 3. Support memory versioning and source tracking.
 4. Support keyword search and vector search.
-5. Support different database implementations for Desktop and SaaS.
+5. Support multiple agents on one personal computer sharing a single local memory space.
 6. Avoid binding the Cognitive Core to a specific database.
 7. Guarantee that derived indexes can be rebuilt without affecting authoritative memory data.
 
@@ -35,15 +35,13 @@ Cognitive Core
 Domain Repository Interfaces
       |
       v
-Storage Abstraction
+Storage Port
       |
-      +-------------------+
-      |                   |
-      v                   v
-SQLite Adapter       SaaS DB Adapter
-      |                   |
-      v                   v
-SQLite Database      Server Database
+      v
+SQLite Adapter
+      |
+      v
+Local SQLite Database
 ```
 
 The domain layer must not directly use SQLite-specific data types, SQL functions, or transaction implementations.
@@ -71,14 +69,12 @@ The domain layer must not directly use SQLite-specific data types, SQL functions
 
 Canonical data determines the true state of the system. Derived data can be regenerated from canonical data.
 
-### 2.3 The First Version Does Not Pursue Simultaneous Multi-Database Support
+### 2.3 Single-Machine Storage Boundary
 
-Phase One:
-
-- Desktop uses SQLite.
-- Storage Abstraction provides the minimum necessary interfaces.
-- It is not required to implement multiple adapters such as PostgreSQL, MySQL, and MongoDB simultaneously.
-- The SaaS database is determined only after Stage 0 validates capacity, concurrency, transactions, and vector search.
+- The single-machine open-source edition uses SQLite as its only built-in supported database.
+- Core is decoupled from SQLite through the Storage Port and SQLite Adapter.
+- Do not pre-build adapters for cloud databases outside the current product scope.
+- All canonical data belongs to the local personal memory space.
 
 ## 3. Database Logical Layering
 
@@ -104,9 +100,8 @@ Stores authoritative memory records.
 | Field | Suggested Type | Description |
 |---|---|---|
 | id | TEXT | Primary key |
-| owner_id | TEXT | Owning user |
-| tenant_id | TEXT | Tenant ID, may be empty on Desktop |
-| agent_id | TEXT | Agent identifier |
+| scope_type | TEXT | personal / project / agent_private |
+| agent_id | TEXT | Source agent identifier |
 | project_id | TEXT | Project identifier |
 | cognitive_type | TEXT | Cognitive type |
 | content_category | TEXT | Content category |
@@ -162,8 +157,6 @@ Records the source of a memory and the location of its evidence.
 | Field | Suggested Type | Description |
 |---|---|---|
 | id | TEXT | Primary key |
-| owner_id | TEXT | Owning user |
-| tenant_id | TEXT | Tenant |
 | source_type | TEXT | Source type |
 | source_ref | TEXT | Source reference |
 | source_event_id | TEXT | Associated event |
@@ -204,9 +197,8 @@ Records the received Agent events.
 | Field | Suggested Type | Description |
 |---|---|---|
 | id | TEXT | Primary key |
-| owner_id | TEXT | Owning user |
-| tenant_id | TEXT | Tenant |
-| agent_id | TEXT | Agent |
+| scope_type | TEXT | personal / project / agent_private |
+| agent_id | TEXT | Source agent |
 | project_id | TEXT | Project |
 | event_type | TEXT | Event type |
 | source_ref | TEXT | Source reference |
@@ -226,8 +218,6 @@ Stores entities in the knowledge.
 | Field | Suggested Type | Description |
 |---|---|---|
 | id | TEXT | Primary key |
-| owner_id | TEXT | Owning user |
-| tenant_id | TEXT | Tenant |
 | entity_type | TEXT | Entity type |
 | canonical_name | TEXT | Canonical name |
 | normalized_name | TEXT | Normalized name |
@@ -244,8 +234,6 @@ Connects memories, entities, and other knowledge objects.
 | Field | Suggested Type | Description |
 |---|---|---|
 | id | TEXT | Primary key |
-| owner_id | TEXT | Owning user |
-| tenant_id | TEXT | Tenant |
 | from_object_id | TEXT | Source object ID |
 | from_object_type | TEXT | Source type |
 | to_object_id | TEXT | Target object ID |
@@ -342,7 +330,6 @@ For SQLite, the first version may evaluate SQLite extensions, standalone vector 
 |---|---|---|
 | id | TEXT | Primary key |
 | request_id | TEXT | Request ID |
-| owner_id | TEXT | Owning user |
 | scope_json | TEXT | Retrieval scope |
 | query_hash | TEXT | Query hash |
 | routes_json | TEXT | Retrieval routes used |
@@ -391,9 +378,8 @@ Note: This diagram expresses logical relationships. The specific foreign keys an
 
 Recommendations:
 
-- memories(owner_id, status)
-- memories(tenant_id, owner_id)
-- memories(agent_id, project_id)
+- memories(scope_type, project_id, status)
+- memories(scope_type, agent_id, status)
 - memories(cognitive_type, content_category)
 - memories(valid_from, valid_until)
 - memory_versions(memory_id, version_no)
@@ -498,32 +484,21 @@ Do not build a complex abstraction for every possible database capability in the
 
 Interfaces should be centered on the domain operations Hippora actually needs, rather than simply copying the API of a particular database.
 
-## 9. Desktop and SaaS Storage Strategies
+## 9. Single-Machine Storage Strategy
 
-### Desktop
+- Built-in database: SQLite.
+- Runtime: a local service on the user's personal computer.
+- Multiple agents on one computer connect to the same Hippora instance.
+- Personal global memories are shared by default; project and agent-private memories use scope_type, project_id, and agent_id to express visibility.
+- AgentID is provenance, not default memory ownership or an isolation condition.
+- A local vector index may be added as needed, without changing SQLite's authority over canonical memory data.
 
-- Initial database: SQLite.
-- Operating mode: local single-machine.
-- Data is stored by default in a user-controlled local environment.
-- Uses the SQLite Adapter.
-- A standalone vector index adapter can be added later.
+## 10. Schema Versioning
 
-### SaaS
-
-- Server database: to be frozen after Stage 0 and capacity evaluation.
-- PostgreSQL: current candidate.
-- Must consider multi-tenant isolation, concurrent writes, job scheduling, and index strategy.
-- The Desktop database should not simply be moved to run in SaaS unchanged.
-
-## 10. Data Migration
-
-Requirements:
-
-- All schema changes use versioned migrations.
-- Migrations must be repeatably verifiable.
-- Provide backup or rollback plans for critical data changes.
-- Derived indexes must be rebuildable.
-- Domain model upgrades must have a compatibility strategy.
+- The current single-machine edition initializes a versioned local schema.
+- Structural changes in future releases should use verifiable, versioned migrations.
+- Early prototype databases are outside the compatibility scope; no old-database data migration is provided. Recreate the local database before using the current edition.
+- Derived data such as FTS and vector indexes should be rebuildable.
 
 ## 11. Stage 0 Items to Validate
 
@@ -534,12 +509,12 @@ Requirements:
 5. Index growth with a large number of memories.
 6. SQLite data migration and backup mechanisms.
 7. Minimum interface boundary of the Storage Port.
-8. Multi-tenant implementation approach for the SaaS database.
+8. Local SQLite data volume, indexing, and backup strategy.
 
 ## 12. Architecture Conclusion
 
 Hippora's storage architecture should be based on a unified domain model, with Storage Adapters achieving database decoupling.
 
-SQLite is the initial implementation choice for Desktop, not an architectural constraint for the entire product.
+SQLite is the only built-in supported database for the current single-machine open-source edition.
 
 The first version should prioritize a correct data model, clear transaction boundaries, rebuildable derived indexes, and reliable deletion and scope isolation.

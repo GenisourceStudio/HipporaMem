@@ -88,33 +88,31 @@ flowchart TD
 
 说明：
 
-- request 中的 Scope 不能替代服务端授权。
+- request 中的 Scope 描述当前检索上下文，不是身份认证凭据。
 - as_of 表示希望查询的事实时间点。
 - include_archived 默认 false。
 - top_k 是候选数量限制，不等同于最终上下文数量。
 
-## 5. Scope 与权限过滤
+## 5. Scope 可见性过滤
 
-Scope 过滤必须在检索过程中生效。
+Scope 过滤必须在检索过程中生效，并在所有检索路由采用一致规则。
 
-主要维度：
+主要字段：
 
-- owner_id
-- tenant_id
-- agent_id
-- project_id
-- workspace_id（未来可选）
+- scope_type：personal / project / agent_private
+- agent_id：当前请求 Agent；仅用于识别 Agent-private 可见范围
+- project_id：当前 Project 上下文
 
-过滤要求：
+过滤规则：
 
-1. 由认证身份确定访问主体。
-2. 验证主体是否有权访问目标 Scope。
-3. 各检索路由必须执行相同的权限约束。
-4. 候选融合后再次执行 Scope 校验。
-5. 最终返回前进行二次校验。
-6. 不允许通过改变请求参数绕过权限。
+1. Personal / Global 记忆对同一 Hippora 实例中的所有 Agent 可见，不按 AgentID 过滤。
+2. Project 记忆仅对 project_id 匹配的请求可见。
+3. Agent-private 记忆仅对 agent_id 匹配的请求可见。
+4. 关键词、精确 ID、向量和实体检索执行相同的可见性过滤。
+5. 多路候选融合后再次执行 Scope 校验。
+6. 缓存键必须包含适用的 Scope 上下文，避免项目或 Agent-private 结果串用。
 
-不能只在最终结果阶段过滤，因为这会造成无权限数据进入中间处理过程。
+不能只在最终结果阶段过滤，因为这会造成不可见数据进入中间处理过程。
 
 ## 6. 多路检索
 

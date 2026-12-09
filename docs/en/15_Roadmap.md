@@ -33,7 +33,7 @@ The correct implementation strategy is:
 | Stage 2 | Memory Intelligence | Add conflict, update, and lifecycle intelligence |
 | Stage 3 | Knowledge Consolidation | Cross-session knowledge consolidation and experience abstraction |
 | Stage 4 | Cognitive Intelligence | Dynamic retrieval and advanced cognitive capabilities |
-| Stage 5 | Cognitive Platform | SaaS, multi-tenancy, and commercialization |
+| Stage 5 | Personal Cognitive Experience | Improve local memory management and multi-agent integration |
 
 ## 3. Stage 0 — Technical Validation
 
@@ -50,7 +50,7 @@ It needs to answer:
 - What is the quality, latency, and cost of the LLM Pipeline?
 - How to isolate background jobs from online retrieval?
 - How do the API and MCP share core logic?
-- How do Desktop and SaaS share the domain model?
+- How can multiple agents connected to one Hippora instance share Personal memories while respecting Project and Agent-private boundaries?
 
 ### 3.2 Stage 0 Deliverables
 
@@ -333,18 +333,19 @@ Acceptance:
 - Scope verification is effective.
 - Error formats are unified.
 
-#### Task 0.10 — Desktop / SaaS Shared Core
+#### Task 0.10 — Local Multi-Agent Memory Sharing
 
 Goal:
 
-Validate that domain logic is independent of the deployment form.
+Validate that multiple local agents can safely share one personal memory space.
 
 Acceptance:
 
-- The Cognitive Core does not depend on the Desktop UI.
-- The Cognitive Core does not depend on SQLite.
-- Tenant Context does not pollute the basic semantics of domain objects.
-- The Storage Adapter can be independently replaced.
+- Personal / Global memories can be retrieved across agents.
+- Project memories are visible only in the active Project context.
+- Agent-private memories are visible only to the designated agent.
+- AgentID remains provenance and is not a default isolation condition.
+- The Cognitive Core is decoupled from SQLite through the Storage Port.
 - The Model Adapter can be independently replaced.
 
 #### Task 0.11 — Evaluation Harness
@@ -405,7 +406,7 @@ Output: Formation Pipeline and asynchronous task prototype.
 - Task 0.10
 - Task 0.11
 
-Output: API / MCP PoC, shared core validation, evaluation report.
+Output: API / MCP PoC, cross-agent Scope validation, and evaluation report.
 
 Sprints are a suggested way of organizing work, not a fixed schedule.
 
@@ -414,7 +415,6 @@ Sprints are a suggested way of organizing work, not a fixed schedule.
 | Item | Current direction | Final confirmation method |
 |---|---|---|
 | Desktop database | SQLite | PoC |
-| SaaS database | PostgreSQL candidate | Multi-tenancy and performance validation |
 | Desktop container | Wails or equivalent | Prototype comparison |
 | Backend | To be validated by engineering | Development efficiency and maintenance cost |
 | FTS | SQLite FTS5 candidate | Chinese retrieval test |
@@ -451,8 +451,8 @@ The goal of Stage 1 is to produce the first usable product version.
 - Complex multi-hop relational reasoning.
 - Advanced adaptive memory strategies.
 - Complete knowledge graph.
-- Enterprise-grade team collaboration.
-- Complete SaaS billing system.
+- Hosted cloud services and multi-user organization collaboration.
+- Account centers, subscriptions, and billing systems.
 
 ## 7. Stage 2 — Memory Intelligence
 
@@ -497,21 +497,19 @@ Key capabilities:
 - Temporal Reasoning.
 - Advanced Cognitive Evaluation.
 
-## 10. Stage 5 — Cognitive Platform
+## 10. Stage 5 — Personal Cognitive Experience
 
-Goal: evolve into a commercially operable Cognitive Infrastructure Platform.
+Goal: improve the management experience for a local personal memory space after core memory capabilities are stable.
 
 Key capabilities:
 
-- SaaS Multi-tenancy.
-- Team Cognitive Space.
-- Enterprise Permission.
-- Admin Console.
-- API Management.
-- Quota.
-- Billing.
-- Audit.
-- Enterprise Integration.
+- Multi-agent connection management.
+- Scope inspection for Personal / Project / Agent-private memories.
+- A more complete Memory Inspector.
+- Local backup and restore experience.
+- Memory correction and batch maintenance tools.
+
+This stage retains the single-machine, local, single-user boundary and does not introduce account centers, organizations, tenants, or billing.
 
 ## 11. Vibe Coding Execution Standards
 
@@ -634,7 +632,7 @@ Stage 0 can end only after the following conditions are met:
 - [ ] Deduplication has test data.
 - [ ] The Background Worker has recovery capability.
 - [ ] The API / MCP PoC is usable.
-- [ ] The Desktop / SaaS shared boundary has been validated.
+- [ ] Personal memories are shared across agents, and Project / Agent-private boundaries pass tests.
 - [ ] The Evaluation Harness is runnable.
 - [ ] Key ADRs have been recorded.
 - [ ] Major technical risks have been identified with handling plans.

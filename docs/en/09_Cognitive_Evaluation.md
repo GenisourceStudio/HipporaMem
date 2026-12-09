@@ -267,10 +267,10 @@ This is a key evaluation for security and correctness.
 
 Tests:
 
-- Data isolation between different users.
-- Data isolation between different Tenants.
-- Data isolation between different Agents.
-- Data isolation between different Projects.
+- Personal / Global memories must be shared across agents.
+- Agent-private memories must not be retrieved by other agents.
+- Project memories must not leak across projects.
+- The same agent must not retrieve memories from another project context.
 - Scope filtering in vector retrieval.
 - Scope isolation in caches.
 - Scope re-validation in background jobs.

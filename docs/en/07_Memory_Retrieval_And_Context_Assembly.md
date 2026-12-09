@@ -88,33 +88,31 @@ Suggested request structure:
 
 Notes:
 
-- The Scope in the request cannot replace server-side authorization.
+- Scope in the request describes the current retrieval context; it is not an authentication credential.
 - as_of indicates the desired point in time for the queried fact.
 - include_archived defaults to false.
 - top_k is a limit on candidate count, not equivalent to the final context count.
 
-## 5. Scope and Permission Filtering
+## 5. Scope Visibility Filtering
 
-Scope filtering must take effect during the retrieval process.
+Scope filtering must take effect during retrieval and use consistent rules across all retrieval routes.
 
-Main dimensions:
+Main fields:
 
-- owner_id
-- tenant_id
-- agent_id
-- project_id
-- workspace_id (optional in the future)
+- scope_type: personal / project / agent_private
+- agent_id: the requesting Agent; used to identify Agent-private visibility only
+- project_id: the active Project context
 
-Filtering requirements:
+Filtering rules:
 
-1. Determine the access subject from the authenticated identity.
-2. Verify that the subject has the right to access the target Scope.
-3. Each retrieval route must enforce the same permission constraints.
-4. Perform Scope validation again after candidate fusion.
-5. Perform a second validation before the final return.
-6. Do not allow bypassing permissions by changing request parameters.
+1. Personal / Global memories are visible to all agents connected to the same Hippora instance and are not filtered by AgentID.
+2. Project memories are visible only when project_id matches the request context.
+3. Agent-private memories are visible only when agent_id matches the request context.
+4. Keyword, exact-ID, vector, and entity retrieval apply the same visibility filters.
+5. Scope is validated again after multi-route candidate fusion.
+6. Cache keys include the applicable Scope context to prevent project or agent-private results from being reused across scopes.
 
-Filtering cannot happen only at the final result stage, because that would allow unauthorized data to enter the intermediate processing.
+Filtering cannot happen only at the final result stage, because that would allow invisible data to enter intermediate processing.
 
 ## 6. Multi-Route Retrieval
 

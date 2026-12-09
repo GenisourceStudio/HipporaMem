@@ -90,9 +90,7 @@ Example:
 }
 ```
 
-The authenticated identity determines the effective owner and tenant.
-
-Caller-supplied scope is validated, not blindly trusted.
+The single-machine edition has one local user and one personal memory space; it does not resolve Owner or Tenant identities. Hippora validates that ScopeType, ProjectID, and AgentID form a valid combination. AgentID is provenance, not a default isolation condition for Personal memories.
 
 ## 4. Stage 2 — Normalization
 

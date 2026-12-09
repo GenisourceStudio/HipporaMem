@@ -3,8 +3,8 @@
 **文档版本：** v1.0  
 **文档状态：** 架构设计草案  
 **所属模块：** Memory Storage  
-**适用版本：** Desktop / SaaS  
-**数据库策略：** 存储抽象 + 数据库适配器
+**适用版本：** 单机开源版  
+**数据库策略：** Storage Port + SQLite Adapter
 
 ---
 
@@ -18,7 +18,7 @@
 2. 支持记忆的形成、检索、更新、关联和生命周期管理。
 3. 支持记忆版本与来源追踪。
 4. 支持关键词检索和向量检索。
-5. 支持 Desktop 与 SaaS 使用不同数据库实现。
+5. 支持同一台个人电脑上的多个 Agent 共享一份本地记忆空间。
 6. 避免 Cognitive Core 与特定数据库绑定。
 7. 保证派生索引可以重建，不影响权威记忆数据。
 
@@ -35,15 +35,13 @@ Cognitive Core
 Domain Repository Interfaces
       |
       v
-Storage Abstraction
+Storage Port
       |
-      +-------------------+
-      |                   |
-      v                   v
-SQLite Adapter       SaaS DB Adapter
-      |                   |
-      v                   v
-SQLite Database      Server Database
+      v
+SQLite Adapter
+      |
+      v
+Local SQLite Database
 ```
 
 领域层不得直接使用 SQLite 特有的数据类型、SQL 函数或事务实现。
@@ -71,14 +69,12 @@ SQLite Database      Server Database
 
 权威数据决定系统中的真实状态。派生数据可以通过权威数据重新生成。
 
-### 2.3 首版不追求多数据库同时支持
+### 2.3 单机版存储边界
 
-第一阶段：
-
-- Desktop 使用 SQLite。
-- Storage Abstraction 提供最小必要接口。
-- 不要求同时实现 PostgreSQL、MySQL、MongoDB 等多个适配器。
-- SaaS 数据库在 Stage 0 完成容量、并发、事务和向量检索验证后再确定。
+- 单机开源版使用 SQLite，作为唯一内置支持的数据库。
+- Core 通过 Storage Port 与 SQLite Adapter 解耦。
+- 不为当前产品范围之外的云端数据库预建适配器。
+- 所有核心数据保存在本地个人记忆空间中。
 
 ## 3. 数据库逻辑分层
 
@@ -104,9 +100,8 @@ SQLite Database      Server Database
 | 字段 | 类型建议 | 说明 |
 |---|---|---|
 | id | TEXT | 主键 |
-| owner_id | TEXT | 所属用户 |
-| tenant_id | TEXT | 租户 ID，Desktop 可为空 |
-| agent_id | TEXT | Agent 标识 |
+| scope_type | TEXT | personal / project / agent_private |
+| agent_id | TEXT | 来源 Agent 标识 |
 | project_id | TEXT | 项目标识 |
 | cognitive_type | TEXT | 认知类型 |
 | content_category | TEXT | 内容类别 |
@@ -162,8 +157,6 @@ SQLite Database      Server Database
 | 字段 | 类型建议 | 说明 |
 |---|---|---|
 | id | TEXT | 主键 |
-| owner_id | TEXT | 所属用户 |
-| tenant_id | TEXT | 租户 |
 | source_type | TEXT | 来源类型 |
 | source_ref | TEXT | 来源引用 |
 | source_event_id | TEXT | 关联事件 |
@@ -204,9 +197,8 @@ evidence_role 示例：
 | 字段 | 类型建议 | 说明 |
 |---|---|---|
 | id | TEXT | 主键 |
-| owner_id | TEXT | 所属用户 |
-| tenant_id | TEXT | 租户 |
-| agent_id | TEXT | Agent |
+| scope_type | TEXT | personal / project / agent_private |
+| agent_id | TEXT | 来源 Agent |
 | project_id | TEXT | 项目 |
 | event_type | TEXT | 事件类型 |
 | source_ref | TEXT | 来源引用 |
@@ -226,8 +218,6 @@ evidence_role 示例：
 | 字段 | 类型建议 | 说明 |
 |---|---|---|
 | id | TEXT | 主键 |
-| owner_id | TEXT | 所属用户 |
-| tenant_id | TEXT | 租户 |
 | entity_type | TEXT | 实体类型 |
 | canonical_name | TEXT | 标准名称 |
 | normalized_name | TEXT | 规范化名称 |
@@ -244,8 +234,6 @@ evidence_role 示例：
 | 字段 | 类型建议 | 说明 |
 |---|---|---|
 | id | TEXT | 主键 |
-| owner_id | TEXT | 所属用户 |
-| tenant_id | TEXT | 租户 |
 | from_object_id | TEXT | 起点对象 ID |
 | from_object_type | TEXT | 起点类型 |
 | to_object_id | TEXT | 终点对象 ID |
@@ -342,7 +330,6 @@ SQLite 首版可以验证 SQLite 扩展、独立向量索引或其他本地实�
 |---|---|---|
 | id | TEXT | 主键 |
 | request_id | TEXT | 请求 ID |
-| owner_id | TEXT | 所属用户 |
 | scope_json | TEXT | 检索范围 |
 | query_hash | TEXT | 查询哈希 |
 | routes_json | TEXT | 使用的检索路由 |
@@ -391,9 +378,8 @@ erDiagram
 
 建议：
 
-- memories(owner_id, status)
-- memories(tenant_id, owner_id)
-- memories(agent_id, project_id)
+- memories(scope_type, project_id, status)
+- memories(scope_type, agent_id, status)
 - memories(cognitive_type, content_category)
 - memories(valid_from, valid_until)
 - memory_versions(memory_id, version_no)
@@ -498,32 +484,21 @@ Background Worker
 
 接口应以 Hippora 实际需要的领域操作为中心，而不是简单复制某个数据库的 API。
 
-## 9. Desktop 与 SaaS 存储策略
+## 9. 单机版存储策略
 
-### Desktop
+- 内置数据库：SQLite。
+- 运行方式：个人电脑上的本地服务。
+- 一台电脑上的多个 Agent 连接同一个 Hippora 实例。
+- 默认共享个人全局记忆；项目和 Agent-private 记忆通过 scope_type、project_id 和 agent_id 表达范围。
+- AgentID 用于来源追踪，不作为默认记忆所有权或隔离条件。
+- 可按实际需要接入本地向量索引，但不能改变 SQLite 中规范记忆数据的权威地位。
 
-- 初始数据库：SQLite。
-- 运行方式：本地单机。
-- 数据默认保存在用户控制的本地环境。
-- 使用 SQLite Adapter。
-- 后续可以增加独立向量索引适配器。
+## 10. Schema 版本管理
 
-### SaaS
-
-- 服务端数据库：待 Stage 0 与容量评估后冻结。
-- PostgreSQL：当前候选。
-- 需要考虑多租户隔离、并发写入、任务调度和索引策略。
-- 不应简单地将 Desktop 数据库直接搬到 SaaS 运行。
-
-## 10. 数据迁移
-
-要求：
-
-- 所有 Schema 变更使用版本化 Migration。
-- Migration 必须可重复验证。
-- 对关键数据变更提供备份或回滚方案。
-- 派生索引允许重建。
-- 领域模型升级必须有兼容性策略。
+- 当前单机版使用版本化 Schema 初始化。
+- 未来版本的结构调整应使用可验证的版本化 Migration。
+- 早期原型数据库不属于兼容范围，不提供旧库数据迁移；升级到当前单机版前需重新创建本地数据库。
+- FTS 与向量索引等派生数据应支持重建。
 
 ## 11. Stage 0 待验证事项
 
@@ -534,12 +509,12 @@ Background Worker
 5. 大量 Memory 的索引增长情况。
 6. SQLite 数据迁移和备份机制。
 7. Storage Port 的最小接口边界。
-8. SaaS 数据库的多租户实现方案。
+8. 本地 SQLite 数据规模、索引和备份策略。
 
 ## 12. 架构结论
 
 Hippora 的存储架构应以统一领域模型为基础，以 Storage Adapter 实现数据库解耦。
 
-SQLite 是 Desktop 的初始实现选择，不是整个产品的架构约束。
+SQLite 是当前单机开源版唯一内置支持的数据库。
 
-首版应优先保证数据模型正确、事务边界清晰、派生索引可重建，以及删除和 Scope 隔离可靠。
+首版应优先保证个人记忆数据模型正确、事务边界清晰、派生索引可重建，以及跨 Agent 共享和 Scope 边界可靠。

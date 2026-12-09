@@ -2,7 +2,7 @@
 
 **文档版本：** v1.0  
 **文档状态：** 安全设计基线草案  
-**适用范围：** Desktop / SaaS
+**适用范围：** 单机开源版
 
 ---
 
@@ -18,7 +18,7 @@ Hippora 处理用户的长期记忆、知识、项目事实和交互来源，可
 - 身份认证与授权。
 - Scope 隔离。
 - 本地数据保护。
-- SaaS 租户隔离。
+- 多 Agent 与 Project 的 Scope 可见性。
 - 模型调用安全。
 - 来源与隐私保护。
 - 删除和遗忘。
@@ -30,13 +30,13 @@ Hippora 处理用户的长期记忆、知识、项目事实和交互来源，可
 
 默认不复制不必要的原始对话。
 
-### 2.2 Least Privilege
+### 2.2 Local Access Boundary
 
-每个 Agent、用户和服务账号只获得完成任务所需的最小权限。
+Hippora 默认作为本地服务运行，只监听回环地址。多个本地 Agent 通过 HTTP API 或 MCP 接入同一个个人记忆空间。
 
 ### 2.3 Explicit Scope
 
-所有记忆访问必须限定 Scope。
+Personal / Global、Project 与 Agent-private 是记忆可见范围。AgentID 记录来源和请求主体，不自动形成访问隔离；Agent-private 是逻辑边界，不是抵御本机恶意进程的安全沙箱。
 
 ### 2.4 Secure Deletion
 
@@ -58,7 +58,7 @@ Hippora 处理用户的长期记忆、知识、项目事实和交互来源，可
 |---|---|
 | Unauthorized Access | 未授权访问记忆 |
 | Scope Leakage | 不同 Agent 或项目之间的数据泄露 |
-| Tenant Leakage | SaaS 租户之间的数据泄露 |
+| Scope Leakage | Agent 或 Project 之间的记忆越界可见 |
 | API Key Exposure | 模型密钥泄露 |
 | Prompt Injection | 恶意输入影响记忆形成或检索 |
 | Memory Poisoning | 错误或恶意信息污染长期记忆 |
@@ -82,84 +82,40 @@ Hippora 处理用户的长期记忆、知识、项目事实和交互来源，可
 
 记忆内容不能因为经过 LLM 提取就自动变成普通数据。
 
-## 5. 身份认证
+## 5. 本地接入边界
 
-### Desktop
+### HTTP API
 
-- 本地 API 需要访问令牌或等效认证机制。
-- MCP 客户端使用独立凭证。
-- 用户可撤销 Agent 访问权限。
-- 本地服务默认只监听回环地址。
+- 默认只监听回环地址（127.0.0.1）。
+- 不应默认暴露到局域网或公网。
+- 如用户主动配置远程访问，应由用户自行承担网络访问控制和传输保护。
 
-### SaaS
+### MCP
 
-支持方向：
+- 使用 stdio 与本地 Agent 通信。
+- MCP 客户端由本地用户配置和启动。
+- AgentID 作为请求元数据用于来源追踪，不应被视为可信身份凭据。
 
-- API Key。
-- OAuth 2.0。
-- OIDC。
-- 用户身份认证。
-- Service Account。
+单机版不提供用户注册、账号中心、组织身份或服务端账号认证体系。AgentID 由本地调用方提供，不是经过认证的主体身份。
 
-API Key 应：
+## 6. Scope 可见性模型
 
-- 使用安全随机数生成。
-- 仅保存安全哈希或等效安全表示。
-- 支持轮换。
-- 支持撤销。
-- 支持权限范围。
-- 避免写入日志。
+单机版不使用 RBAC、Tenant 或 Workspace 层级。记忆可见范围由以下字段共同表达：
 
-## 6. 授权模型
+- ScopeType：personal / project / agent_private
+- ProjectID：项目上下文
+- AgentID：来源 Agent，且在 agent_private 范围内用于限定可见对象
 
-建议采用 RBAC 与 Scope 约束结合的方式。
+检索规则：
 
-### 角色示例
+1. Personal / Global 记忆对同一 Hippora 实例中的所有 Agent 可见。
+2. Project 记忆只对处于相同 Project 上下文的请求可见。
+3. Agent-private 记忆只对 AgentID 匹配的请求可见。
+4. AgentID 仅作为来源元数据时，不得作为默认过滤条件。
+5. 关键词、精确 ID、向量、实体检索，以及按 ID 直接读取、更新和删除的 Agent-facing API，必须执行同样的可见性规则。
+6. 项目或 Agent-private 记忆不能跨 Scope 覆写 Personal / Global 记忆。
 
-- Owner
-- Admin
-- Developer
-- Agent
-- Viewer
-
-### 权限动作
-
-- memory.read
-- memory.create
-- memory.update
-- memory.delete
-- memory.export
-- agent.manage
-- project.manage
-- tenant.manage
-
-角色只是权限集合的管理方式。
-
-最终授权应基于：
-
-身份 + 角色 + 资源 Scope + 操作类型。
-
-## 7. Scope 隔离
-
-Scope 维度：
-
-- Owner
-- Tenant
-- Workspace
-- Project
-- Agent
-
-要求：
-
-1. 写入时绑定可信 Scope。
-2. 查询时验证 Scope。
-3. 所有检索路由执行相同的隔离规则。
-4. 缓存 Key 包含完整 Scope。
-5. 后台任务携带 Scope。
-6. 索引重建不绕过 Scope。
-7. 导出操作执行权限验证。
-
-不能把 Scope 过滤仅实现为最终结果过滤。
+**安全边界说明：** 当前 AgentID 是本地请求元数据，不具备防伪造能力。Scope 检查用于避免正常接入流程中的越界读取和误操作，不构成对同一台电脑上恶意本地进程的强隔离。若未来需要抵御恶意本地进程，必须增加可信的 Agent 凭据或独立进程身份验证。
 
 ## 8. 本地数据保护
 
@@ -179,21 +135,13 @@ Desktop 应考虑：
 
 不能声称 SQLite 数据库文件天然具有加密能力。
 
-## 9. SaaS 数据保护
+## 9. 本地数据保护补充
 
-建议：
-
-- TLS 传输加密。
-- 服务端存储加密。
-- 密钥管理系统。
-- 数据库访问权限限制。
-- 备份加密。
-- 租户隔离。
-- 操作审计。
-- 数据导出控制。
-- 数据保留策略。
-
-如果未来支持客户自带密钥或客户管理密钥，应单独设计密钥生命周期和恢复机制。
+- 数据库文件应保存在用户控制的数据目录，并使用操作系统文件权限限制访问。
+- 备份文件应视为与数据库同等敏感的数据。
+- API Key 和模型密钥不得硬编码或写入日志。
+- 日志应避免记录完整记忆正文和原始对话。
+- 是否启用数据库文件加密，应结合操作系统能力、性能和备份兼容性验证；不得假设 SQLite 文件天然加密。
 
 ## 10. LLM Provider 安全
 
@@ -277,10 +225,12 @@ Hippora 的记忆形成、冲突分析和整合可能需要将内容发送给外
 用户应能删除：
 
 - 单条记忆。
-- 某个 Agent 的记忆。
+- 用户显式筛选并确认要删除的来源记录。
 - 某个 Project 的记忆。
-- 某个 Workspace 的记忆。
-- 整个 Tenant 的数据。
+- 某个 Agent-private 范围的记忆。
+- 整个本地个人记忆空间。
+
+AgentID 是来源信息，不代表记忆所有权。按 Agent 清理数据时，只能默认作用于该 Agent-private 范围；删除来自某个 Agent 的个人全局或项目记忆，必须由用户显式筛选并确认。
 
 删除流程必须：
 
@@ -322,19 +272,24 @@ Hippora 的记忆形成、冲突分析和整合可能需要将内容发送给外
 
 首版至少覆盖：
 
-### Authentication
+### Local Access Boundary
 
-- 无效 Token。
-- 已撤销 Token。
-- 过期 Token。
-- 错误权限。
+- 服务默认只监听回环地址。
+- MCP 使用本地 stdio。
+- 远程访问不属于默认配置。
 
-### Scope Isolation
+### Scope Visibility
 
-- 跨 Agent 访问。
-- 跨 Project 访问。
-- 跨 Tenant 访问。
-- 跨 Workspace 访问。
+- Personal 全局记忆可跨 Agent 共享。
+- Project 记忆必须限定当前 Project。
+- Agent-private 记忆必须限定目标 Agent。
+- 精确 ID、关键词、向量、实体和多路融合路径均执行相同过滤。
+
+### Deletion Security
+
+- 删除后立即无法检索。
+- 删除后缓存与索引失效。
+- 删除后后台任务不得重新生成已删除记忆。
 
 ### Retrieval Security
 
@@ -360,7 +315,7 @@ Hippora 的记忆形成、冲突分析和整合可能需要将内容发送给外
 
 ## 16. 安全事件响应
 
-SaaS 需要建立基本响应流程：
+单机版的本地安全事件响应流程：
 
 1. 识别事件。
 2. 评估影响范围。

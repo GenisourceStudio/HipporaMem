@@ -7,10 +7,10 @@
 
 The Unified Memory Model defines the common domain representation used by all Hippora editions and integrations.
 
-It provides a stable abstraction across:
+It provides a stable abstraction for multiple agents and integrations within one single-user local memory space:
 
-- Desktop and SaaS
-- SQLite and future server databases
+- The local Hippora service and multiple agent clients
+- SQLite and local index adapters
 - Different LLM providers
 - Different embedding providers
 - Different AI Agent runtimes
@@ -54,9 +54,9 @@ Derived data should be rebuildable where practical.
 
 ### 2.3 Explicit Scope
 
-Every memory must have a defined ownership and visibility boundary.
+Every memory must have an explicit visibility range. The single-machine edition has one local user and one personal memory space; Scope distinguishes Personal, Project, and Agent-private memories.
 
-Scope is a security property, not simply a search filter.
+AgentID is provenance and requester metadata, not a memory ownership field. Scope is a retrieval visibility constraint, not a security sandbox against malicious processes on the same computer.
 
 ## 3. Core Domain Objects
 
@@ -69,9 +69,8 @@ Suggested fields:
 | Field | Description |
 |---|---|
 | id | Unique memory identifier |
-| owner_id | Owner of the memory |
-| tenant_id | Tenant identifier; nullable in Desktop |
-| agent_id | Associated agent |
+| scope_type | personal / project / agent_private |
+| agent_id | Source agent that created the memory |
 | project_id | Associated project |
 | cognitive_type | Cognitive function classification |
 | content_category | Semantic content classification |
@@ -142,8 +141,7 @@ Represents an input occurrence received by Hippora.
 Suggested fields:
 
 - id
-- owner_id
-- tenant_id
+- scope_type
 - agent_id
 - project_id
 - event_type
@@ -175,8 +173,6 @@ Examples:
 Suggested fields:
 
 - id
-- owner_id
-- tenant_id
 - entity_type
 - canonical_name
 - normalized_name
@@ -343,38 +339,21 @@ The two axes must not be merged.
 
 ## 5. Scope Model
 
-Hippora should support a hierarchical scope model.
+The single-machine edition supports three visibility scopes within one local personal memory space:
 
-Potential dimensions:
+| ScopeType | Meaning | Default visibility |
+|---|---|---|
+| Personal / Global | Long-lived personal facts, preferences, and habits | All agents connected to the same Hippora instance |
+| Project | Knowledge, constraints, and decisions belonging to a project | Agents operating in the same Project context |
+| Agent-private | Information explicitly restricted to one agent | The designated agent |
 
-- Owner
-- Tenant
-- Agent
-- Project
-- Workspace
-- Namespace
+Core fields:
 
-Not every deployment needs every dimension.
+- scope_type: memory visibility type.
+- agent_id: the agent that created the memory or made the request; used for provenance and, only for agent_private memories, visibility.
+- project_id: identifier for the Project scope.
 
-### Desktop
-
-A local installation may primarily use:
-
-- owner_id
-- agent_id
-- project_id
-
-### SaaS
-
-The SaaS edition additionally requires:
-
-- tenant_id
-- organization/workspace identity
-- role-based access policies
-
-The effective scope must be derived from authenticated identity and validated permissions.
-
-A caller must not be able to gain access by simply changing a tenant or owner identifier in a request.
+Personal memories are shared across agents by default. A memory must not be filtered as Agent-private merely because it records an AgentID.
 
 ## 6. Confidence and Importance
 

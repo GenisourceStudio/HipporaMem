@@ -7,10 +7,10 @@
 
 统一记忆模型定义了 Hippora 所有版本和集成所使用的通用领域表示。
 
-它提供了一种稳定的抽象，横跨：
+它提供了一种稳定的抽象，适用于单机个人记忆空间中的多个 Agent 和不同集成：
 
-- 桌面版与 SaaS
-- SQLite 与未来的服务器端数据库
+- 本地 Hippora 服务与多个 Agent 客户端
+- SQLite 与本地索引适配器
 - 不同的 LLM 提供商
 - 不同的嵌入（embedding）提供商
 - 不同的 AI Agent 运行时
@@ -54,9 +54,9 @@ Hippora 不应把每一个概念都表示为一个通用的 Memory 对象。
 
 ### 2.3 显式作用域
 
-每条记忆都必须有明确的归属和可见性边界。
+每条记忆都必须有明确的可见性范围。单机版只有一个本地用户和一份个人记忆空间；Scope 负责区分 Personal、Project 和 Agent-private。
 
-作用域是一项安全属性，而不仅仅是一个搜索过滤器。
+AgentID 是来源和请求主体元数据，不是记忆所有权字段。Scope 是检索可见性约束，不应被描述为抵御本机恶意进程的安全沙箱。
 
 ## 3. 核心领域对象
 
@@ -69,9 +69,8 @@ Hippora 不应把每一个概念都表示为一个通用的 Memory 对象。
 | 字段 | 描述 |
 |---|---|
 | id | 记忆的唯一标识符 |
-| owner_id | 记忆的归属者 |
-| tenant_id | 租户标识符；桌面版可为空 |
-| agent_id | 关联的智能体 |
+| scope_type | personal / project / agent_private |
+| agent_id | 创建记忆的来源 Agent |
 | project_id | 关联的项目 |
 | cognitive_type | 认知功能分类 |
 | content_category | 语义内容分类 |
@@ -142,8 +141,7 @@ Hippora 不应把每一个概念都表示为一个通用的 Memory 对象。
 建议字段：
 
 - id
-- owner_id
-- tenant_id
+- scope_type
 - agent_id
 - project_id
 - event_type
@@ -175,8 +173,6 @@ Hippora 不应把每一个概念都表示为一个通用的 Memory 对象。
 建议字段：
 
 - id
-- owner_id
-- tenant_id
 - entity_type
 - canonical_name
 - normalized_name
@@ -341,40 +337,23 @@ Hippora 使用两个相互独立的分类轴。
 
 这两个轴不得被合并。
 
-## 5. 作用域模型
+## 5. Scope 模型
 
-Hippora 应支持分层的作用域模型。
+单机版在一个本地个人记忆空间中支持三类可见范围：
 
-潜在的维度：
+| ScopeType | 语义 | 默认可见范围 |
+|---|---|---|
+| Personal / Global | 个人长期事实、偏好与习惯 | 同一 Hippora 实例中的所有已接入 Agent |
+| Project | 特定项目的知识、约束与决策 | 处于同一 Project 上下文的 Agent |
+| Agent-private | 明确限定给某个 Agent 的信息 | 指定 Agent |
 
-- Owner（归属者）
-- Tenant（租户）
-- Agent（智能体）
-- Project（项目）
-- Workspace（工作区）
-- Namespace（命名空间）
+核心字段：
 
-并非每种部署都需要每一个维度。
+- scope_type：记忆可见性类型。
+- agent_id：创建或请求该记忆的 Agent，用于溯源；仅在 agent_private 范围内用于限定可见 Agent。
+- project_id：Project 范围的标识。
 
-### 桌面版（Desktop）
-
-本地安装可能主要使用：
-
-- owner_id
-- agent_id
-- project_id
-
-### SaaS
-
-SaaS 版本额外要求：
-
-- tenant_id
-- 组织 / 工作区身份
-- 基于角色的访问策略
-
-有效作用域必须从经过身份验证的身份以及经过校验的权限中推导出来。
-
-调用方不得仅通过在请求中更改租户或归属者标识符来获取访问权限。
+Personal 记忆默认跨 Agent 共享。不能仅因记忆记录了 AgentID 就把它过滤为 Agent-private。
 
 ## 6. 置信度与重要性
 

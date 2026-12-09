@@ -142,7 +142,7 @@ Splitting into microservices directly in the first version.
 
 ### Background
 
-Hippora needs to support both Desktop and SaaS forms, and to allow swapping databases and model providers.
+Hippora is a local memory infrastructure running on a personal computer. It needs to support multiple connected agents and allow model and retrieval providers to be replaced.
 
 ### Decision
 
@@ -166,17 +166,17 @@ Adopt the Ports and Adapters design.
 
 ---
 
-## 6. ADR-005: Desktop first version uses SQLite
+## 6. ADR-005: The single-machine edition uses SQLite
 
 **Status:** Accepted
 
 ### Background
 
-Desktop is the first product form and requires local deployment, low maintenance cost, and simple data management.
+The single-machine edition serves individual users and requires local deployment, low maintenance cost, and simple data management.
 
 ### Decision
 
-The Desktop first version adopts SQLite.
+The single-machine open-source edition adopts SQLite as its only built-in supported database.
 
 ### Rationale
 
@@ -196,73 +196,54 @@ SQLite is only a storage adapter, not a dependency of the Cognitive Core.
 - Vector retrieval.
 - Concurrent writes.
 - Performance at large data volumes.
-- Backup and migration.
+- Local backup and restore.
 
 ---
 
-## 7. ADR-006: SaaS uses an independent server-side database
-
-**Status:** Accepted (architectural principle); database selection Proposed
-
-### Background
-
-SaaS needs to support multi-tenancy, concurrent access, and server-side operations.
-
-### Decision
-
-SaaS does not directly reuse Desktop's database deployment approach, but adopts an independent server-side database architecture.
-
-PostgreSQL is the current candidate.
-
-### Impact
-
-- SaaS uses an independent Storage Adapter.
-- Database selection needs multi-tenancy and performance validation.
-- Desktop and SaaS share the domain model and core cognitive logic.
-
-### Unfrozen items
-
-- Whether to adopt PostgreSQL.
-- Whether to use pgvector.
-- Whether to use a shared Schema.
-- Whether to use Row-Level Security.
-
----
-
-## 8. ADR-007: Desktop and SaaS share the domain model and Cognitive Core
+## 7. ADR-006: SQLite is the only built-in database for the single-machine edition
 
 **Status:** Accepted
 
 ### Background
 
-The cognitive capabilities of the two product forms should remain consistent.
+The Hippora single-machine open-source edition runs on one individual user's computer, with multiple agents connecting to the same local service.
 
 ### Decision
 
-Shared:
-
-- Domain Model.
-- Cognitive Core.
-- Formation Logic.
-- Retrieval Logic.
-- Lifecycle Logic.
-- Context Assembly.
-- Evaluation Logic.
-
-Independent:
-
-- Storage Adapter.
-- Identity.
-- Tenant Management.
-- Billing.
-- Deployment.
-- Admin Console.
+The single-machine edition uses SQLite to store one local personal memory space. SQLite is the only built-in supported database for the current product.
 
 ### Impact
 
-Clear boundaries must be established between the domain layer and the deployment layer.
+- The Cognitive Core is decoupled from SQLite through the Storage Port and SQLite Adapter.
+- Do not pre-build other database adapters for cloud deployment outside the current product scope.
+- Local backup, restore, and schema initialization are foundational capabilities.
+- No data migration from earlier prototype databases is provided.
 
 ---
+
+## 8. ADR-007: A single-user memory space supports multi-agent sharing
+
+**Status:** Accepted
+
+### Background
+
+An individual may use multiple AI agents on the same computer and needs personal memories to be reusable across agents while preserving project and agent-private boundaries.
+
+### Decision
+
+One local user has one personal memory space, and multiple agents connect to the same Hippora instance. Memory visibility is expressed by ScopeType:
+
+- Personal / Global: shared by all agents connected to the same instance.
+- Project: visible to agents operating in the same Project context.
+- Agent-private: visible only to the designated agent.
+
+AgentID is provenance and requester metadata, not a default isolation condition.
+
+### Impact
+
+- Core, Repository, and Retrieval Adapters must enforce consistent Scope visibility.
+- Personal global memories are shared across agents.
+- No Owner, Tenant, Workspace, or organization permission hierarchy is introduced.
 
 ## 9. ADR-008: The storage layer adopts an adaptable architecture
 
@@ -270,7 +251,7 @@ Clear boundaries must be established between the domain layer and the deployment
 
 ### Background
 
-The product needs to adapt to different databases for Desktop and SaaS.
+The single-machine edition uses SQLite, but the domain core should not depend directly on a concrete SQL implementation.
 
 ### Decision
 
@@ -399,7 +380,7 @@ Background Path:
 ### Impact
 
 - Desktop uses a local Worker.
-- SaaS uses a server-side task system.
+- The single-machine edition uses a SQLite job table and local Worker.
 - Tasks need idempotency, retry, and recovery.
 - Retrieval must handle the case where the index has not yet been updated.
 
@@ -647,9 +628,9 @@ Time-consuming operations (LLM extraction, entity extraction) must be isolated f
 | ADR-002 | Hippora naming | Proposed |
 | ADR-003 | Modular monolith | Accepted |
 | ADR-004 | Cognitive Core decoupling | Accepted |
-| ADR-005 | Desktop uses SQLite | Accepted |
-| ADR-006 | SaaS independent server-side database | Principle Accepted, specific selection Proposed |
-| ADR-007 | Desktop / SaaS shared core | Accepted |
+| ADR-005 | Single-machine edition uses SQLite | Accepted |
+| ADR-006 | SQLite is the only built-in database for the single-machine edition | Accepted |
+| ADR-007 | Single-user memory space supports multi-agent sharing | Accepted |
 | ADR-008 | Storage Abstraction | Accepted |
 | ADR-009 | Two-axis memory classification | Accepted |
 | ADR-010 | Rules-first + LLM Pipeline | Accepted |
@@ -671,7 +652,7 @@ ADRs must be updated in the following situations:
 - The database selection changes.
 - The core domain model changes.
 - New infrastructure is introduced.
-- The Desktop / SaaS shared boundary changes.
+- The Personal / Project / Agent-private Scope semantics change.
 - The memory classification system changes.
 - The security and permission model changes.
 - The Agent integration method changes.

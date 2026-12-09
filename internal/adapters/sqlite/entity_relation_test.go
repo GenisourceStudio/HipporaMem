@@ -125,7 +125,7 @@ func TestJobClaimCompleteFail(t *testing.T) {
 	}
 
 	// Complete.
-	if err := s.Jobs().Complete(ctx, j.ID); err != nil {
+	if err := s.Jobs().Complete(ctx, j.ID, "w1"); err != nil {
 		t.Fatalf("complete: %v", err)
 	}
 	got, _ := s.Jobs().Get(ctx, j.ID)
@@ -136,8 +136,14 @@ func TestJobClaimCompleteFail(t *testing.T) {
 	// Fail path: create another job and fail it.
 	j2 := &domain.Job{ID: domain.ID("j2"), JobType: "formation", Status: domain.JobPending, MaxAttempts: 3}
 	_ = s.Jobs().Create(ctx, j2)
-	_, _ = s.Jobs().Claim(ctx, "w1", nowPlus(60))
-	if err := s.Jobs().Fail(ctx, j2.ID, "boom", nowPlus(60)); err != nil {
+	claimed2, err := s.Jobs().Claim(ctx, "w1", nowPlus(60))
+	if err != nil {
+		t.Fatalf("claim second job: %v", err)
+	}
+	if claimed2.ID != j2.ID {
+		t.Fatalf("claimed second job = %s, want %s", claimed2.ID, j2.ID)
+	}
+	if err := s.Jobs().Fail(ctx, j2.ID, "w1", "boom", nowPlus(60), false); err != nil {
 		t.Fatalf("fail: %v", err)
 	}
 	got2, _ := s.Jobs().Get(ctx, j2.ID)

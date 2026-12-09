@@ -130,5 +130,3 @@ func TestVectorCodecRoundTrip(t *testing.T) {
 		t.Fatalf("round-trip similarity = %f, want approximately 1", score)
 	}
 }
-
-}

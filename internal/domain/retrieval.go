@@ -8,6 +8,9 @@ type SearchFilter struct {
 	ContentCategories []ContentCategory
 	IncludeArchived   bool
 	AsOf              *time.Time
+	// AgentID and ProjectID describe the requesting agent context. They do not
+	// identify the memory owner: matching global, project, and agent-private
+	// memories are combined by the storage adapter.
 	AgentID           string
 	ProjectID         string
 }

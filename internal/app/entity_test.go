@@ -112,7 +112,7 @@ func TestEntityUpsert(t *testing.T) {
 	}
 
 	// There should be exactly one "sqlite" entity (upserted, not duplicated).
-	e1, _ := store.Entities().GetByNormalizedName(ctx, "", "sqlite")
+	e1, _ := store.Entities().GetByNormalizedName(ctx, "sqlite")
 	if e1 == nil {
 		t.Fatal("entity not found")
 	}

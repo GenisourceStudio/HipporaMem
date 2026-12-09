@@ -133,15 +133,58 @@ func TestMemoryCRUDRoundTrip(t *testing.T) {
 	}
 
 	// Delete.
-	rec = doRequest(t, s, http.MethodDelete, "/api/v1/memories/"+created.ID.String(), "")
+	rec = doRequest(t, s, http.MethodDelete, "/api/v1/memories/"+created.ID.String()+"?agent_id=a&project_id=p", "")
 	if rec.Code != http.StatusOK {
 		t.Fatalf("delete status = %d", rec.Code)
 	}
 
 	// Get after delete → 404.
-	rec = doRequest(t, s, http.MethodGet, "/api/v1/memories/"+created.ID.String(), "")
+	rec = doRequest(t, s, http.MethodGet, "/api/v1/memories/"+created.ID.String()+"?agent_id=a&project_id=p", "")
 	if rec.Code != http.StatusNotFound {
 		t.Errorf("get after delete status = %d, want 404", rec.Code)
+	}
+}
+
+
+func TestMemoryCRUDEnforcesAgentPrivateScope(t *testing.T) {
+	s, _ := newTestServer(t)
+
+	rec := doRequest(t, s, http.MethodPost, "/api/v1/memories",
+		`{"scope":{"type":"agent_private","agent_id":"agent-a"},"cognitive_type":"semantic","content_category":"note","content":"Agent A private memory","confidence":0.9,"importance":0.8}`)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("create private memory: status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	var created domain.Memory
+	if err := json.Unmarshal(rec.Body.Bytes(), &created); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+
+	// Another agent must not be able to read the private memory by ID.
+	rec = doRequest(t, s, http.MethodGet,
+		"/api/v1/memories/"+created.ID.String()+"?agent_id=agent-b", "")
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("out-of-scope GET status=%d, want 404", rec.Code)
+	}
+
+	// Nor may it update the memory by ID.
+	rec = doRequest(t, s, http.MethodPatch, "/api/v1/memories/"+created.ID.String(),
+		`{"scope":{"agent_id":"agent-b"},"content":"unauthorized overwrite"}`)
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("out-of-scope PATCH status=%d, want 404", rec.Code)
+	}
+
+	// Nor may it delete the memory by ID.
+	rec = doRequest(t, s, http.MethodDelete,
+		"/api/v1/memories/"+created.ID.String()+"?agent_id=agent-b", "")
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("out-of-scope DELETE status=%d, want 404", rec.Code)
+	}
+
+	// The owning agent can still read the memory.
+	rec = doRequest(t, s, http.MethodGet,
+		"/api/v1/memories/"+created.ID.String()+"?agent_id=agent-a", "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("in-scope GET status=%d, want 200 body=%s", rec.Code, rec.Body.String())
 	}
 }
 

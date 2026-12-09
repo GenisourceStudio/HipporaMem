@@ -6,7 +6,7 @@ import (
 )
 
 // schemaVersion is the current migration version.
-const schemaVersion = 5
+const schemaVersion = 6
 
 // migrations is the ordered list of schema migrations. Each entry upgrades the
 // schema by one version. Migrations must be append-only and repeatable
@@ -219,6 +219,35 @@ var migrations = []struct {
 				last_message_at TEXT NOT NULL,
 				PRIMARY KEY (agent_id, project_id)
 			)`,
+		},
+	},
+
+	{
+		version: 6,
+		stmts: []string{
+			// Replace tenant/owner partitioning with the personal-memory scope model.
+			// ALTER TABLE DROP COLUMN preserves existing records and all remaining fields.
+			`DROP INDEX IF EXISTS idx_memories_owner_status`,
+			`DROP INDEX IF EXISTS idx_memories_agent_project`,
+			`DROP INDEX IF EXISTS idx_entities_norm`,
+			`ALTER TABLE memories ADD COLUMN scope_type TEXT NOT NULL DEFAULT 'personal'`,
+			`UPDATE memories SET scope_type = CASE WHEN project_id <> '' THEN 'project' ELSE 'personal' END`,
+			`ALTER TABLE events ADD COLUMN scope_type TEXT NOT NULL DEFAULT 'personal'`,
+			`UPDATE events SET scope_type = CASE WHEN project_id <> '' THEN 'project' ELSE 'personal' END`,
+			`ALTER TABLE memories DROP COLUMN owner_id`,
+			`ALTER TABLE memories DROP COLUMN tenant_id`,
+			`ALTER TABLE sources DROP COLUMN owner_id`,
+			`ALTER TABLE sources DROP COLUMN tenant_id`,
+			`ALTER TABLE events DROP COLUMN owner_id`,
+			`ALTER TABLE events DROP COLUMN tenant_id`,
+			`ALTER TABLE entities DROP COLUMN owner_id`,
+			`ALTER TABLE entities DROP COLUMN tenant_id`,
+			`ALTER TABLE relations DROP COLUMN owner_id`,
+			`ALTER TABLE relations DROP COLUMN tenant_id`,
+			`ALTER TABLE summaries DROP COLUMN owner_id`,
+			`CREATE INDEX IF NOT EXISTS idx_memories_scope_project ON memories (scope_type, project_id, status)`,
+			`CREATE INDEX IF NOT EXISTS idx_memories_scope_agent ON memories (scope_type, agent_id, status)`,
+			`CREATE INDEX IF NOT EXISTS idx_entities_norm ON entities (normalized_name)`,
 		},
 	},
 }

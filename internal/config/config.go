@@ -132,6 +132,9 @@ func Load(explicitPath string) (Config, string, error) {
 	}
 
 	if path == "" {
+		if token := os.Getenv("HIPPORA_GATEWAY_TOKEN"); token != "" {
+			cfg.Gateway.Token = token
+		}
 		return cfg, "", nil
 	}
 

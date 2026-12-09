@@ -43,9 +43,9 @@ func (vi *VectorIndexer) indexMemory(ctx context.Context, m *domain.Memory) (boo
 }
 
 
-// Rebuild reconciles the vector index with canonical memories. Existing vectors
-// are refreshed as well as missing ones because a previous best-effort index
-// write may have failed after the canonical memory was committed.
+// Rebuild reconciles the vector index with canonical memories. Persistent
+// indexes that record the source memory version only re-embed missing or stale
+// vectors; legacy rows without version metadata are refreshed once.
 func (vi *VectorIndexer) Rebuild(ctx context.Context, store storage.Store) (int, error) {
 	results, err := store.Memories().List(ctx, domain.SearchFilter{}, nil, int(^uint(0)>>1))
 	if err != nil {
@@ -59,7 +59,20 @@ func (vi *VectorIndexer) Rebuild(ctx context.Context, store storage.Store) (int,
 		}
 
 		memory := result.Memory
+		versionLookup, canCheckVersion := vi.index.(storage.VectorIndexVersionLookup)
 		for attempt := 0; attempt < 3; attempt++ {
+			// Persistent indexes can skip a vector that already represents this
+			// exact memory version. This avoids repeating all embedding calls
+			// whenever another local Agent process starts against the same DB.
+			if canCheckVersion {
+				current, err := versionLookup.HasVersion(ctx, memory.ID, memory.CurrentVersion)
+				if err != nil {
+					return indexed, fmt.Errorf("check vector version for memory %s: %w", memory.ID, err)
+				}
+				if current {
+					break
+				}
+			}
 			applied, err := vi.indexMemory(ctx, memory)
 			if err != nil {
 				return indexed, fmt.Errorf("index memory %s: %w", memory.ID, err)

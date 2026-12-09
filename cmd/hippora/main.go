@@ -58,9 +58,14 @@ func main() {
 	logger.Info("model adapter ready", "gateway", cfg.Gateway.BaseURL, "model", cfg.Gateway.Model)
 
 	// Vector retrieval baseline (local lexical embedder + in-memory index).
-	embedder, vectorIndex, err := embedding.New(cfg.Embedding, cfg.LLM.Timeout)
+	embedder, err := embedding.New(cfg.Embedding, cfg.LLM.Timeout)
 	if err != nil {
 		logger.Error("configure embedding provider", "err", err)
+		os.Exit(1)
+	}
+	vectorIndex, err := sqlite.NewVectorIndex(store.DB(), embedder)
+	if err != nil {
+		logger.Error("configure persistent vector index", "err", err)
 		os.Exit(1)
 	}
 	indexer := app.NewVectorIndexer(embedder, vectorIndex)

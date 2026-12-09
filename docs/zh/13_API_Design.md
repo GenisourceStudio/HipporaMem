@@ -2,7 +2,7 @@
 
 **文档版本：** v1.0  
 **文档状态：** 接口设计草案  
-**适用范围：** Desktop / SaaS  
+**适用范围：** 单机开源版  
 **接口风格：** HTTP REST + JSON、MCP、SDK
 
 ---
@@ -16,7 +16,7 @@
 1. 为不同 Agent 提供统一的记忆能力。
 2. API 与 MCP 共享相同的业务逻辑。
 3. 为后续 SDK 提供稳定接口。
-4. 支持 Desktop 本地部署和 SaaS 云端部署。
+4. 支持个人电脑上的本地部署，并允许多个 Agent 接入同一实例。
 5. 支持权限、Scope、幂等和版本管理。
 6. 避免 Agent 与 Hippora 内部数据结构直接耦合。
 
@@ -90,15 +90,12 @@ ISO 8601，建议使用 UTC。
 
 | Header | 说明 |
 |---|---|
-| Authorization | 身份认证 |
-| Content-Type | application/json |
 | X-Request-ID | 请求追踪 ID |
+| Content-Type | application/json |
 | Idempotency-Key | 幂等键 |
 | X-Hippora-Version | 可选客户端版本 |
 
-SaaS 通过认证上下文解析 Tenant。
-
-不要允许客户端仅通过请求 Header 自行声明可信 Tenant ID。
+当前版本是本地服务，不解析 Tenant 或 Workspace 身份。
 
 ## 5. Scope 规范
 
@@ -106,21 +103,20 @@ SaaS 通过认证上下文解析 Tenant。
 
 ```json
 {
+  "type": "project",
   "agent_id": "agent_001",
-  "project_id": "project_001",
-  "workspace_id": "workspace_001"
+  "project_id": "project_001"
 }
 ```
 
-字段可以按部署形态和授权范围选填。
-
 规则：
 
-- Desktop 可以没有 Tenant。
-- SaaS 的 Tenant 由服务端认证上下文确定。
-- Project 和 Agent 必须经过授权。
-- 请求 Scope 不是授权凭证。
-- 所有检索和写入操作都必须执行 Scope 校验。
+- type 支持 personal、project、agent_private。
+- 写入时省略 type：有 project_id 则按 project 处理，否则按 personal 处理。
+- project 范围必须提供 project_id；agent_private 必须提供 agent_id。
+- 检索请求中的 agent_id 和 project_id 表示当前 Agent 与项目上下文，默认返回 Personal 全局记忆、当前 Project 记忆和当前 Agent 的 Agent-private 记忆。
+- AgentID 用于来源追踪和 Agent-private 可见性，不是认证凭据。
+- 所有检索路由必须执行相同的 Scope 可见性规则。
 
 ## 6. 核心领域对象
 
@@ -471,15 +467,11 @@ SDK 不应内置一套独立记忆引擎。
 
 ## 13. 接口安全
 
-- HTTPS（SaaS）。
-- 本地服务默认回环地址。
-- API Key 安全存储。
-- Scope 权限验证。
-- 请求大小限制。
-- 速率限制。
-- 敏感字段脱敏。
-- 审计日志。
-- 防止越权访问。
+- 本地服务默认只监听回环地址。
+- 不把本地 API 暴露到公网；用户自行配置远程访问时，必须另行配置网络访问控制与传输保护。
+- 模型密钥和本地凭据不得写入日志。
+- Scope 可见性必须在所有检索路由中执行。
+- AgentID 是调用元数据，不是可信认证身份；本地 Agent 客户端默认属于用户信任边界。
 
 ## 14. 首版接口范围
 

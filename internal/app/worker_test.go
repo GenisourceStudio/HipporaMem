@@ -35,6 +35,13 @@ func TestWorkerRetryOnFailure(t *testing.T) {
 	if !worker.step(ctx) {
 		t.Fatal("expected worker to claim a job")
 	}
+	var retryPayload string
+	if err := store.DB().QueryRowContext(ctx, `SELECT payload_json FROM jobs LIMIT 1`).Scan(&retryPayload); err != nil {
+		t.Fatal(err)
+	}
+	if retryPayload == "{}" || retryPayload == "" {
+		t.Fatal("retryable job payload was cleared before retry")
+	}
 
 	// A retrying job whose available_at is in the future should not be claimable.
 	job, err := store.Jobs().Claim(ctx, "w2", time.Now().Add(time.Minute))
@@ -56,6 +63,13 @@ func TestWorkerRetryOnFailure(t *testing.T) {
 	}
 	if err := store.Jobs().Complete(ctx, retried.ID, "w2"); err != nil {
 		t.Fatalf("complete claimed retry: %v", err)
+	}
+	var completedPayload string
+	if err := store.DB().QueryRowContext(ctx, `SELECT payload_json FROM jobs WHERE id = ?`, retried.ID.String()).Scan(&completedPayload); err != nil {
+		t.Fatal(err)
+	}
+	if completedPayload != "{}" {
+		t.Fatalf("completed job payload = %q, want empty JSON object", completedPayload)
 	}
 }
 
@@ -126,8 +140,8 @@ func TestWorkerMarksExhaustedJobsFailed(t *testing.T) {
 			}
 		}
 	}
-	var status, workerID string
-	if err := store.DB().QueryRowContext(ctx, `SELECT status, worker_id FROM jobs LIMIT 1`).Scan(&status, &workerID); err != nil {
+	var status, workerID, payload string
+	if err := store.DB().QueryRowContext(ctx, `SELECT status, worker_id, payload_json FROM jobs LIMIT 1`).Scan(&status, &workerID, &payload); err != nil {
 		t.Fatal(err)
 	}
 	if status != string(domain.JobFailed) {
@@ -135,6 +149,9 @@ func TestWorkerMarksExhaustedJobsFailed(t *testing.T) {
 	}
 	if workerID != "" {
 		t.Fatalf("terminal job still has worker_id %q", workerID)
+	}
+	if payload != "{}" {
+		t.Fatalf("terminal failed job payload = %q, want empty JSON object", payload)
 	}
 }
 
@@ -175,12 +192,15 @@ func TestWorkerRenewsLongRunningLease(t *testing.T) {
 	case <-time.After(2 * time.Second):
 		t.Fatal("worker did not finish after model call was released")
 	}
-	var status string
-	if err := store.DB().QueryRowContext(ctx, `SELECT status FROM jobs LIMIT 1`).Scan(&status); err != nil {
+	var status, payload string
+	if err := store.DB().QueryRowContext(ctx, `SELECT status, payload_json FROM jobs LIMIT 1`).Scan(&status, &payload); err != nil {
 		t.Fatal(err)
 	}
 	if status != string(domain.JobSucceeded) {
 		t.Fatalf("job status = %q, want succeeded", status)
+	}
+	if payload != "{}" {
+		t.Fatalf("succeeded job payload = %q, want empty JSON object", payload)
 	}
 }
 
@@ -223,5 +243,34 @@ func TestWorkerProcessesSummaryJob(t *testing.T) {
 	}
 	if status != string(domain.JobSucceeded) {
 		t.Errorf("job status = %q, want %q", status, domain.JobSucceeded)
+	}
+}
+
+func TestWorkerExpiredFinalLeaseClearsPayload(t *testing.T) {
+	store := openTestStore(t)
+	ctx := context.Background()
+	svc := NewIngestService(store, &fakeModel{result: &domain.ExtractionResult{}}, UUID, nil, nil)
+	if _, err := svc.Ingest(ctx, IngestInput{
+		EventType: "conversation.completed",
+		Scope: Scope{AgentID: "expired-final", ProjectID: "project"},
+		Content: ContentInput{Text: "This payload must be purged after the final lease expires."},
+	}); err != nil {
+		t.Fatalf("ingest: %v", err)
+	}
+	if _, err := store.DB().ExecContext(ctx, "UPDATE jobs SET status = 'processing', attempt_count = max_attempts, worker_id = 'abandoned-worker', locked_at = ?", time.Now().Add(-time.Minute).UTC().Format(time.RFC3339Nano)); err != nil {
+		t.Fatalf("expire final lease: %v", err)
+	}
+	if _, err := store.Jobs().Claim(ctx, "replacement-worker", time.Now().Add(time.Minute)); err == nil {
+		t.Fatal("claim unexpectedly returned an exhausted final-attempt job")
+	}
+	var status, payload string
+	if err := store.DB().QueryRowContext(ctx, "SELECT status, payload_json FROM jobs LIMIT 1").Scan(&status, &payload); err != nil {
+		t.Fatal(err)
+	}
+	if status != string(domain.JobFailed) {
+		t.Fatalf("expired final-attempt status = %q, want failed", status)
+	}
+	if payload != "{}" {
+		t.Fatalf("expired final-attempt payload = %q, want empty JSON object", payload)
 	}
 }

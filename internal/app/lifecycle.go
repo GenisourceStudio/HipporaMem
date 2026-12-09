@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 
 	"hippora/internal/domain"
@@ -42,9 +43,14 @@ type Resolution struct {
 // The cascade is: exact normalized match → recall candidates (keyword) →
 // semantic (LLM) comparison (docs 05 §8).
 func (r *Resolver) Resolve(ctx context.Context, cand *domain.Candidate, scope Scope) (Resolution, error) {
+	scopeType, err := scope.ResolveType()
+	if err != nil {
+		return Resolution{}, fmt.Errorf("resolve candidate scope: %w", err)
+	}
 	filter := domain.SearchFilter{
 		AgentID:   scope.AgentID,
 		ProjectID: scope.ProjectID,
+		ScopeTypes: resolverComparableScopes(scopeType),
 	}
 
 	// Cascade step 1: exact normalized-content match (deterministic).
@@ -86,6 +92,32 @@ func (r *Resolver) Resolve(ctx context.Context, cand *domain.Candidate, scope Sc
 	return Resolution{Kind: domain.ResolutionNew}, nil
 }
 
+// resolverComparableScopes limits dedup comparisons to the incoming scope
+// and the global layer. Other project or agent-private memories are unrelated.
+func resolverComparableScopes(scopeType domain.ScopeType) []domain.ScopeType {
+	switch scopeType {
+	case domain.ScopeProject:
+		return []domain.ScopeType{domain.ScopePersonal, domain.ScopeProject}
+	case domain.ScopeAgentPrivate:
+		return []domain.ScopeType{domain.ScopePersonal, domain.ScopeAgentPrivate}
+	default:
+		return []domain.ScopeType{domain.ScopePersonal}
+	}
+}
+
+func eventScopeType(evt *domain.Event) domain.ScopeType {
+	if evt == nil {
+		return domain.ScopePersonal
+	}
+	if evt.ScopeType.Valid() {
+		return evt.ScopeType
+	}
+	if evt.ProjectID != "" {
+		return domain.ScopeProject
+	}
+	return domain.ScopePersonal
+}
+
 // maxCompareCandidates bounds the number of semantic comparisons per candidate
 // to keep LLM cost bounded (docs 05 §13).
 const maxCompareCandidates = 3
@@ -100,9 +132,9 @@ func (r *Resolver) ApplyResolution(ctx context.Context, evt *domain.Event, cand 
 		return nil
 
 	case domain.ResolutionSupersede:
-		// Superseding the old fact and persisting its replacement are one
-		// atomic state transition. Never leave both active or neither active.
-		if res.Existing == nil {
+		// A narrower project/private fact must never supersede a global fact.
+		// Cross-scope refinement is represented as a new scoped memory.
+		if res.Existing == nil || res.Existing.EffectiveScopeType() != eventScopeType(evt) {
 			return r.createMemory(ctx, evt, cand)
 		}
 		return r.createMemoryWithStatusAndSupersede(ctx, evt, cand, domain.StatusActive, res.Existing.ID)
@@ -115,7 +147,7 @@ func (r *Resolver) ApplyResolution(ctx context.Context, evt *domain.Event, cand 
 	case domain.ResolutionRefine:
 		// Refine adds a detail/qualifier to an existing memory: update it (new
 		// version), preserving the memory ID (docs 08 §8).
-		if res.Existing != nil {
+		if res.Existing != nil && res.Existing.EffectiveScopeType() == eventScopeType(evt) {
 			return r.refineMemory(ctx, res.Existing, cand)
 		}
 		return r.createMemory(ctx, evt, cand)

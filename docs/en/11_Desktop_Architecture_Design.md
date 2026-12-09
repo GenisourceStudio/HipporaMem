@@ -224,17 +224,17 @@ Focus on verifying Chinese word segmentation and retrieval results.
 
 ### 8.3 Vector Index
 
-The vector index approach needs Stage 0 validation.
+The current single-machine edition serializes vectors into SQLite's memory_vectors table. Multiple HTTP / MCP processes share the same persistent vector index.
 
 Requirements:
 
-- Support local execution.
-- Support retrieval by Scope.
-- Support deletion.
-- Support rebuilding.
-- Support Embedding Model version management.
+- Distinguish embedding model versions using the Embedding Model ID.
+- Update and delete vectors with the Memory lifecycle.
+- Check for missing vectors and rebuild them at startup.
+- Re-apply Scope / lifecycle filters against canonical Memory records after vector lookup.
+- Never compare vectors from different Embedding Models.
 
-Do not assume that vector data must be stored in SQLite in a specific form just because SQLite is the primary database.
+The current implementation performs local exact similarity scans in SQLite. It does not depend on an external vector service or SQLite vector extension. Whether ANN is needed should be decided from measured local data volumes and performance.
 
 ## 9. Model Configuration
 
@@ -352,7 +352,7 @@ The first version should support at least:
 Points to note:
 
 - Database backups should use a safe, consistent backup method.
-- If the vector index is derived data, rebuilding should be allowed.
+- The vector index is stored in SQLite's memory_vectors table and included in the database backup; it is still derived data and can be rebuilt from canonical Memory records.
 - API Keys should not enter ordinary backups by default.
 - The Schema and index versions need to be checked after recovery.
 

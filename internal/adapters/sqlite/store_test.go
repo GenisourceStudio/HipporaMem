@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"testing"
 	"time"
@@ -22,6 +23,25 @@ func openTestStore(t *testing.T) *Store {
 	}
 	t.Cleanup(func() { _ = s.Close() })
 	return s
+}
+
+
+func TestOpenCreatesNestedDataDirectory(t *testing.T) {
+	ctx := context.Background()
+	dbPath := filepath.Join(t.TempDir(), "data", "nested", "hippora.db")
+
+	store, err := Open(ctx, dbPath)
+	if err != nil {
+		t.Fatalf("open store with missing parent directories: %v", err)
+	}
+	defer store.Close()
+
+	if _, err := os.Stat(dbPath); err != nil {
+		t.Fatalf("database file was not created: %v", err)
+	}
+	if _, err := store.Memories().List(ctx, domain.SearchFilter{}, nil, 10); err != nil {
+		t.Fatalf("query freshly initialized database: %v", err)
+	}
 }
 
 func TestMemoryCRUD(t *testing.T) {

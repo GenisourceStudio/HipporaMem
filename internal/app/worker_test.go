@@ -28,8 +28,6 @@ func TestWorkerRetryOnFailure(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ingest: %v", err)
 	}
-	_ = res
-
 	worker := NewWorker(store, svc, nil, WorkerOptions{PollInterval: time.Second, LeaseTTL: time.Minute})
 	// First step: job fails and goes to retrying (attempt 1 < max 3).
 	if !worker.step(ctx) {
@@ -42,6 +40,9 @@ func TestWorkerRetryOnFailure(t *testing.T) {
 	if retryPayload == "{}" || retryPayload == "" {
 		t.Fatal("retryable job payload was cleared before retry")
 	}
+	evt, err := store.Events().Get(ctx, domain.ID(res.EventID))
+	if err != nil { t.Fatal(err) }
+	if evt.ProcessingStatus != "pending" { t.Fatalf("event status during retry = %q, want pending", evt.ProcessingStatus) }
 
 	// A retrying job whose available_at is in the future should not be claimable.
 	job, err := store.Jobs().Claim(ctx, "w2", time.Now().Add(time.Minute))
@@ -120,13 +121,12 @@ func TestWorkerMarksExhaustedJobsFailed(t *testing.T) {
 	store := openTestStore(t)
 	ctx := context.Background()
 	svc := NewIngestService(store, &fakeModel{err: errShouldNotCall}, UUID, nil, nil)
-	if _, err := svc.Ingest(ctx, IngestInput{
+	res, err := svc.Ingest(ctx, IngestInput{
 		EventType: "conversation.completed",
 		Scope: Scope{AgentID: "attempt-limit", ProjectID: "project"},
 		Content: ContentInput{Text: "This event will fail processing."},
-	}); err != nil {
-		t.Fatalf("ingest: %v", err)
-	}
+	})
+	if err != nil { t.Fatalf("ingest: %v", err) }
 	worker := NewWorker(store, svc, nil, WorkerOptions{LeaseTTL: time.Minute})
 	for attempt := 1; attempt <= 3; attempt++ {
 		if !worker.step(ctx) {
@@ -153,6 +153,9 @@ func TestWorkerMarksExhaustedJobsFailed(t *testing.T) {
 	if payload != "{}" {
 		t.Fatalf("terminal failed job payload = %q, want empty JSON object", payload)
 	}
+	evt, err := store.Events().Get(ctx, domain.ID(res.EventID))
+	if err != nil { t.Fatal(err) }
+	if evt.ProcessingStatus != "failed" { t.Fatalf("terminal event status = %q, want failed", evt.ProcessingStatus) }
 }
 
 func TestWorkerRenewsLongRunningLease(t *testing.T) {
@@ -162,13 +165,12 @@ func TestWorkerRenewsLongRunningLease(t *testing.T) {
 	release := make(chan struct{})
 	model := &fakeModel{result: &domain.ExtractionResult{}, started: started, wait: release}
 	svc := NewIngestService(store, model, UUID, nil, nil)
-	if _, err := svc.Ingest(ctx, IngestInput{
+	res, err := svc.Ingest(ctx, IngestInput{
 		EventType: "conversation.completed",
 		Scope: Scope{AgentID: "slow-agent", ProjectID: "project"},
 		Content: ContentInput{Text: "This model call intentionally runs longer than the lease."},
-	}); err != nil {
-		t.Fatalf("ingest: %v", err)
-	}
+	})
+	if err != nil { t.Fatalf("ingest: %v", err) }
 
 	worker := NewWorker(store, svc, nil, WorkerOptions{LeaseTTL: 150 * time.Millisecond, PollInterval: time.Millisecond})
 	done := make(chan bool, 1)
@@ -202,6 +204,9 @@ func TestWorkerRenewsLongRunningLease(t *testing.T) {
 	if payload != "{}" {
 		t.Fatalf("succeeded job payload = %q, want empty JSON object", payload)
 	}
+	evt, err := store.Events().Get(ctx, domain.ID(res.EventID))
+	if err != nil { t.Fatal(err) }
+	if evt.ProcessingStatus != "processed" { t.Fatalf("successful event status = %q, want processed", evt.ProcessingStatus) }
 }
 
 // TestWorkerProcessesSummaryJob verifies that a queued summary job is claimed
@@ -250,13 +255,12 @@ func TestWorkerExpiredFinalLeaseClearsPayload(t *testing.T) {
 	store := openTestStore(t)
 	ctx := context.Background()
 	svc := NewIngestService(store, &fakeModel{result: &domain.ExtractionResult{}}, UUID, nil, nil)
-	if _, err := svc.Ingest(ctx, IngestInput{
+	res, err := svc.Ingest(ctx, IngestInput{
 		EventType: "conversation.completed",
 		Scope: Scope{AgentID: "expired-final", ProjectID: "project"},
 		Content: ContentInput{Text: "This payload must be purged after the final lease expires."},
-	}); err != nil {
-		t.Fatalf("ingest: %v", err)
-	}
+	})
+	if err != nil { t.Fatalf("ingest: %v", err) }
 	if _, err := store.DB().ExecContext(ctx, "UPDATE jobs SET status = 'processing', attempt_count = max_attempts, worker_id = 'abandoned-worker', locked_at = ?", time.Now().Add(-time.Minute).UTC().Format(time.RFC3339Nano)); err != nil {
 		t.Fatalf("expire final lease: %v", err)
 	}
@@ -273,4 +277,7 @@ func TestWorkerExpiredFinalLeaseClearsPayload(t *testing.T) {
 	if payload != "{}" {
 		t.Fatalf("expired final-attempt payload = %q, want empty JSON object", payload)
 	}
+	evt, err := store.Events().Get(ctx, domain.ID(res.EventID))
+	if err != nil { t.Fatal(err) }
+	if evt.ProcessingStatus != "failed" { t.Fatalf("expired final-attempt event status = %q, want failed", evt.ProcessingStatus) }
 }

@@ -60,6 +60,7 @@ func (r *jobRepo) claimAt(ctx context.Context, workerID string, until, nowTime t
 	if _, err := r.db.ExecContext(ctx, `
 		UPDATE jobs
 		SET status = 'failed',
+			payload_json = '{}',
 			last_error = CASE
 				WHEN last_error = '' THEN 'worker lease expired after final attempt'
 				ELSE last_error || '; worker lease expired after final attempt'

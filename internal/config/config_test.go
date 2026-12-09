@@ -18,6 +18,13 @@ func TestDefault(t *testing.T) {
 	if cfg.Gateway.Model != "auto/hy4flash-free" {
 		t.Errorf("gateway model = %q", cfg.Gateway.Model)
 	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := filepath.Join(home, ".hippora", "hippora.db"); cfg.Storage.DBPath != want {
+		t.Errorf("database path = %q, want %q", cfg.Storage.DBPath, want)
+	}
 	if cfg.LLM.Timeout != 30*time.Second {
 		t.Errorf("llm timeout = %v", cfg.LLM.Timeout)
 	}
@@ -55,6 +62,9 @@ func TestLoadNoConfigUsesDefaults(t *testing.T) {
 	}
 	if cfg.Server.Addr != "127.0.0.1:8787" {
 		t.Errorf("expected default addr, got %q", cfg.Server.Addr)
+	}
+	if want := filepath.Join(dir, ".hippora", "hippora.db"); cfg.Storage.DBPath != want {
+		t.Errorf("default database path = %q, want %q", cfg.Storage.DBPath, want)
 	}
 }
 
@@ -103,6 +113,27 @@ embedding:
 	}
 	if cfg.Embedding.Provider != "ollama" {
 		t.Errorf("embedding provider = %q, want ollama", cfg.Embedding.Provider)
+	}
+}
+
+
+func TestLoadRelativeDBPathUsesConfigDirectory(t *testing.T) {
+	configDir := t.TempDir()
+	path := filepath.Join(configDir, "config.yaml")
+	content := `storage:
+  db_path: "./data/hippora.db"
+`
+	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	cfg, _, err := Load(path)
+	if err != nil {
+		t.Fatalf("load config: %v", err)
+	}
+	want := filepath.Join(configDir, "data", "hippora.db")
+	if cfg.Storage.DBPath != want {
+		t.Fatalf("database path = %q, want %q", cfg.Storage.DBPath, want)
 	}
 }
 

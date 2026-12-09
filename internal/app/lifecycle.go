@@ -317,10 +317,16 @@ func (r *Resolver) linkEntities(ctx context.Context, mem *domain.Memory) {
 			e.CreatedAt = now()
 			e.UpdatedAt = now()
 			if createErr := r.store.Entities().Create(ctx, &e); createErr != nil {
-				r.logger.Warn("create entity failed", "name", e.CanonicalName, "err", createErr)
-				continue
+				// Another concurrent ingestion may have inserted the same
+				// normalized entity after our lookup. Re-read the canonical row.
+				existing, err = r.store.Entities().GetByNormalizedName(ctx, e.NormalizedName)
+				if err != nil {
+					r.logger.Warn("create entity failed", "name", e.CanonicalName, "err", createErr)
+					continue
+				}
+			} else {
+				existing = &e
 			}
-			existing = &e
 		}
 		_ = r.store.Relations().LinkMemoryEntity(ctx, mem.ID, existing.ID, "mentions")
 	}

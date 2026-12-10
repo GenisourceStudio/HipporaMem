@@ -5,8 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-
-	"hippora/internal/core/domain"
 )
 
 type Manifest struct {
@@ -43,5 +41,3 @@ func validateManifestKind(kind DatasetKind) error {
 	return nil
 }
 
-// Keep domain imported here as a compile-time contract for manifest scope data.
-var _ = domain.Scope{}

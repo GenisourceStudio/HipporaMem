@@ -21,7 +21,7 @@ type TokenEstimator func(string) int
 
 type RetrievalService struct {
 	store ports.CoreStorage
-	routes []MemorySearchRoute
+	routes []ports.MemorySearchRoute
 	estimateTokens TokenEstimator
 }
 

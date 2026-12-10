@@ -3,11 +3,13 @@ package evaluation
 import (
 	"context"
 	"errors"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"hippora/internal/core/application"
 	"hippora/internal/core/domain"
+	"hippora/internal/adapters/sqlitecore"
 )
 
 type recordingSearcher struct {
@@ -79,4 +81,21 @@ func TestLoadManifestValidatesAndNormalizesContract(t *testing.T) {
 	} {
 		if _,err:=LoadManifest(strings.NewReader(raw));err==nil { t.Fatalf("expected invalid manifest rejection: %s",raw) }
 	}
+}
+
+func TestRunAgainstRealCoreRetrievalService(t *testing.T) {
+	ctx:=context.Background()
+	store,err:=sqlitecore.Open(ctx,filepath.Join(t.TempDir(),"retrieval-benchmark.db"))
+	if err!=nil { t.Fatal(err) }
+	defer store.Close()
+	scope:=domain.Scope{Type:domain.ScopeProject,ID:"benchmark-project"}
+	memory:=domain.Memory{ID:"benchmark-memory-1",Type:"fact",Content:"Hippora retrieval benchmark integration anchor",Scope:scope,Importance:0.8,Confidence:0.9,Status:domain.MemoryActive}
+	if err:=store.CreateMemory(ctx,memory);err!=nil { t.Fatal(err) }
+	dataset:=Dataset{Version:"integration-v1",Cases:[]Case{{ID:"integration-q1",Query:"Hippora retrieval benchmark integration",RelevantMemoryIDs:[]string{"benchmark-memory-1"}}}}
+	result,err:=Run(ctx,application.NewRetrievalService(store),dataset,DatasetKindSynthetic,RunnerConfig{VisibleScopes:[]domain.Scope{scope},TopK:5,DisableGraphExpansion:true},[]int{1,5})
+	if err!=nil { t.Fatal(err) }
+	if len(result.Predictions)!=1 || len(result.Predictions[0].RankedMemoryIDs)==0 || result.Predictions[0].RankedMemoryIDs[0]!="benchmark-memory-1" {
+		t.Fatalf("real RetrievalService did not return expected memory: %+v",result.Predictions)
+	}
+	if result.Traces[0].RouteHits["fts5"]!=1 { t.Fatalf("expected FTS5 provenance: %+v",result.Traces[0]) }
 }

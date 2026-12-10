@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"time"
 
 	"hippora/internal/benchmark"
 )
@@ -85,6 +86,26 @@ func main() {
 		var record benchmark.ReleaseLedgerRecord
 		artifact,record,err=benchmark.VerifyReleaseDecision(*releaseLedger,*decisionID)
 		if err==nil { value=map[string]any{"ledger_record":record,"artifact":artifact} }
+	case "reproduction-history":
+		value, err = benchmark.QueryReproductionHistory(*reproductionRegistry, benchmark.ReproductionHistoryFilter{DecisionID:*decisionID, Status:benchmark.ReproductionStatus(*reproductionStatus)})
+	case "inspect-reproduction":
+		if *reproductionID == "" { fail("-reproduction-id is required for inspect-reproduction") }
+		var record benchmark.ReproductionHistoryRecord
+		record, err = benchmark.FindReproductionHistory(*reproductionRegistry, *reproductionID)
+		if err == nil {
+			data, readErr := os.ReadFile(record.ReportPath)
+			if readErr != nil { err = readErr } else {
+				var report benchmark.ReproductionReport
+				err = json.Unmarshal(data, &report)
+				if err == nil { value = map[string]any{"history_record":record,"report":report} }
+			}
+		}
+	case "verify-reproduction":
+		if *reproductionID == "" { fail("-reproduction-id is required for verify-reproduction") }
+		var report benchmark.ReproductionReport
+		var record benchmark.ReproductionHistoryRecord
+		report, record, err = benchmark.VerifyReproductionHistory(*reproductionRegistry, *reproductionID)
+		if err == nil { value = map[string]any{"history_record":record,"report":report,"verified":true} }
 	case "reproduce-release":
 		if *decisionID=="" { fail("-decision-id is required for reproduce-release") }
 		var report benchmark.ReproductionReport
@@ -93,7 +114,12 @@ func main() {
 			reportPath:=*reproductionReport
 			if reportPath=="" { reportPath=filepath.Join("artifacts","reproductions",*decisionID+".json") }
 			err=benchmark.WriteReproductionReport(reportPath,report)
-			if err==nil { value=map[string]any{"report_path":reportPath,"report":report} }
+			if err==nil {
+				var historyRecord benchmark.ReproductionHistoryRecord
+				historyRecord, err = benchmark.NewReproductionHistoryRecord(reportPath, report, time.Now().UTC())
+				if err == nil { err = benchmark.AppendReproductionHistory(*reproductionRegistry, historyRecord) }
+				if err == nil { value=map[string]any{"report_path":reportPath,"report":report,"history_record":historyRecord} }
+			}
 		}
 	default:
 		fail("unsupported command %q; expected list, inspect, verify, compare, summarize, promote-baseline, list-baselines, verify-baseline, release, release-history, inspect-release, or verify-release, reproduce-release", *command)

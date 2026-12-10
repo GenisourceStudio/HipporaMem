@@ -29,6 +29,17 @@ jobs:
       - name: Run tests
         run: go test ./...
 
+      - name: Smoke test consolidation evaluation CLI
+        run: |
+          go run ./cmd/eval-consolidation \
+            -predictions internal/consolidation/evaluation/testdata/predictions_v1.example.jsonl \
+            -json /tmp/consolidation-baseline.json
+          go run ./cmd/eval-consolidation \
+            -predictions internal/consolidation/evaluation/testdata/predictions_v1.example.jsonl \
+            -baseline /tmp/consolidation-baseline.json \
+            -comparison /tmp/consolidation-comparison.json \
+            -min-action-accuracy 0
+
       - name: Run race detector
         run: go test -race ./...
 

@@ -72,6 +72,7 @@ type matchEnvelope struct {
 }
 type decisionEnvelope struct {
 	Action string `json:"action"`
+	SurvivorID string `json:"survivor_id"`
 	TargetIDs []string `json:"target_ids"`
 	Proposed *core.MemoryCandidate `json:"proposed"`
 	Relations []relationEnvelope `json:"relations"`
@@ -128,12 +129,12 @@ func (a *Adjudicator) Adjudicate(ctx context.Context, request ports.Adjudication
 		"Only use target IDs from the supplied matches. Never invent IDs or infer unseen memories.",
 		"create: no targets, no proposed memory, no relations.",
 		"update: exactly one target and a complete proposed memory candidate.",
-		"merge: at least two targets and one complete proposed memory candidate.",
+		"merge: at least two targets, survivor_id naming exactly one target, and one complete proposed memory candidate.",
 		"relate: one or more targets, no proposed memory, and one or more relations to those targets.",
 		"noop: no targets, no proposed memory, no relations.",
 		"conflict: one or more targets, no proposed memory, no relations.",
 		"Confidence and relation weights must be numbers in [0,1].",
-		"JSON schema: action (string), target_ids (array of strings), proposed (candidate object or null), relations (array of {target_id,type,weight}), confidence (number), rationale (string).",
+		"JSON schema: action (string), survivor_id (string or empty; required for merge only), target_ids (array of strings), proposed (candidate object or null), relations (array of {target_id,type,weight}), confidence (number), rationale (string).",
 		"Candidate object fields: type, content, confidence, importance, tags, entities, metadata.",
 		"Relation type must be one of supports, contradicts, supersedes, refines, duplicates, derived_from, related_to.",
 	}, "\n")
@@ -148,7 +149,7 @@ func (a *Adjudicator) Adjudicate(ctx context.Context, request ports.Adjudication
 	if err := decoder.Decode(new(any)); err != io.EOF { return consolidation.Decision{}, errors.New("LLM adjudication response must contain exactly one JSON object") }
 
 	decision := consolidation.Decision{
-		Action: consolidation.Action(raw.Action), Proposed: raw.Proposed,
+		Action: consolidation.Action(raw.Action), SurvivorID: core.MemoryID(raw.SurvivorID), Proposed: raw.Proposed,
 		Confidence: raw.Confidence, Rationale: strings.TrimSpace(raw.Rationale),
 	}
 	seen := make(map[core.MemoryID]struct{}, len(raw.TargetIDs))

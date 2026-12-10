@@ -80,3 +80,21 @@ func TestAdjudicatorPropagatesProviderErrorsAndEmptyOutput(t *testing.T) {
 	adapter,_=New(&fakeProvider{response:"  "},0)
 	if _,err:=adapter.Adjudicate(context.Background(),req); err==nil { t.Fatal("empty response must fail") }
 }
+
+
+func TestAdjudicatorRequiresExplicitMergeSurvivor(t *testing.T) {
+	req, _ := fixture()
+	invalid := `{"action":"merge","target_ids":["mem-1","mem-2"],"proposed":{"type":"project_fact","content":"merged","confidence":0.9,"importance":0.8},"relations":[],"confidence":0.9,"rationale":"merge"}`
+	adapter, _ := New(&fakeProvider{response:invalid}, 0)
+	if _, err := adapter.Adjudicate(context.Background(), req); err == nil { t.Fatal("merge without survivor_id must be rejected") }
+
+	// Add a second trusted match; the survivor must resolve to a supplied target.
+	second := req.Candidates[0]
+	second.ID = "mem-2"
+	req.Candidates = append(req.Candidates, second)
+	valid := `{"action":"merge","survivor_id":"mem-2","target_ids":["mem-1","mem-2"],"proposed":{"type":"project_fact","content":"merged","confidence":0.9,"importance":0.8},"relations":[],"confidence":0.9,"rationale":"merge"}`
+	adapter, _ = New(&fakeProvider{response:valid}, 0)
+	got, err := adapter.Adjudicate(context.Background(), req)
+	if err != nil { t.Fatal(err) }
+	if got.SurvivorID != "mem-2" { t.Fatalf("survivor = %q, want mem-2", got.SurvivorID) }
+}

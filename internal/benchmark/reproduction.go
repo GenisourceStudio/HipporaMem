@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"reflect"
 )
 
 const ReproductionReportSchemaVersion = "release-reproduction-report-v1"
@@ -47,7 +46,9 @@ func NewReproductionReport(originalID string, original, reproduced *ReleaseArtif
 	report.OriginalStatus = original.Decision.Status
 	report.ReproducedStatus = reproduced.Decision.Status
 	report.ReproducedDecisionID = reproduced.DecisionID
-	if reflect.DeepEqual(*original, *reproduced) {
+	originalID, originalErr := releaseDecisionID(*original)
+	reproducedID, reproducedErr := releaseDecisionID(*reproduced)
+	if originalErr == nil && reproducedErr == nil && originalID == reproducedID && originalID == reproduced.DecisionID {
 		report.Status = ReproductionIdentical
 		report.ReasonCode = "REPLAY_EVIDENCE_IDENTICAL"
 		report.Reason = "replayed decision and all captured evidence match the original artifact"

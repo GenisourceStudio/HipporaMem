@@ -127,6 +127,10 @@ func DiffReleaseArtifacts(original, reproduced ReleaseArtifact, limit int) ([]Ev
 	right := releaseArtifactComparable(reproduced)
 	differences := make([]EvidenceDifference, 0)
 	truncated := false
+	appendDifference := func(diff EvidenceDifference) {
+		if len(differences) >= limit { truncated = true; return }
+		differences = append(differences, diff)
+	}
 	var walk func(path string, a, b any)
 	walk = func(path string, a, b any) {
 		if truncated { return }
@@ -143,8 +147,8 @@ func DiffReleaseArtifacts(original, reproduced ReleaseArtifact, limit int) ([]Ev
 			for _, key := range ordered {
 				av, aexists := am[key]; bv, bexists := bm[key]
 				child := path + "." + key
-				if !aexists { differences = append(differences, EvidenceDifference{Path:child, Kind:"ADDED", Reproduced:bv}); continue }
-				if !bexists { differences = append(differences, EvidenceDifference{Path:child, Kind:"REMOVED", Original:av}); continue }
+				if !aexists { appendDifference(EvidenceDifference{Path:child, Kind:"ADDED", Reproduced:bv}); if truncated { return }; continue }
+				if !bexists { appendDifference(EvidenceDifference{Path:child, Kind:"REMOVED", Original:av}); if truncated { return }; continue }
 				walk(child, av, bv)
 				if truncated { return }
 			}
@@ -155,15 +159,15 @@ func DiffReleaseArtifacts(original, reproduced ReleaseArtifact, limit int) ([]Ev
 			max := len(aa); if len(ba) > max { max = len(ba) }
 			for i := 0; i < max; i++ {
 				child := fmt.Sprintf("%s[%d]", path, i)
-				if i >= len(aa) { differences = append(differences, EvidenceDifference{Path:child, Kind:"ADDED", Reproduced:ba[i]}); continue }
-				if i >= len(ba) { differences = append(differences, EvidenceDifference{Path:child, Kind:"REMOVED", Original:aa[i]}); continue }
+				if i >= len(aa) { appendDifference(EvidenceDifference{Path:child, Kind:"ADDED", Reproduced:ba[i]}); if truncated { return }; continue }
+				if i >= len(ba) { appendDifference(EvidenceDifference{Path:child, Kind:"REMOVED", Original:aa[i]}); if truncated { return }; continue }
 				walk(child, aa[i], ba[i])
 				if truncated { return }
 			}
 			return
 		}
 		if !jsonValuesEqual(a, b) {
-			differences = append(differences, EvidenceDifference{Path:path, Kind:"CHANGED", Original:a, Reproduced:b})
+			appendDifference(EvidenceDifference{Path:path, Kind:"CHANGED", Original:a, Reproduced:b})
 		}
 	}
 	walk("artifact", left, right)

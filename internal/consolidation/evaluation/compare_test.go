@@ -88,3 +88,12 @@ func TestCompareReportsRejectsMissingDatasetKind(t *testing.T) {
 	report.DatasetKind=""
 	if _,err:=CompareReports(report,report);err==nil { t.Fatal("expected missing dataset kind to be rejected") }
 }
+
+func TestBuildReportWithDatasetKind(t *testing.T) {
+	d:=Dataset{Version:"v1",Cases:[]Case{{ID:"a",Description:"noop",ExpectedAction:consolidation.ActionNoop}}}
+	predictions:=[]Prediction{{CaseID:"a",Action:consolidation.ActionNoop,Confidence:.9}}
+	report,err:=BuildReportWithDatasetKind(d,predictions,Experiment{},10,DatasetKindHumanCurated)
+	if err!=nil { t.Fatal(err) }
+	if report.DatasetKind!=DatasetKindHumanCurated { t.Fatalf("unexpected dataset kind: %q",report.DatasetKind) }
+	if _,err:=BuildReportWithDatasetKind(d,predictions,Experiment{},10,DatasetKind("unknown"));err==nil { t.Fatal("expected invalid dataset kind to fail") }
+}

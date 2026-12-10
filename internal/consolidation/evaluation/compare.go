@@ -19,6 +19,7 @@ type MetricDelta struct {
 }
 
 type Comparison struct {
+	DatasetKind DatasetKind `json:"dataset_kind"`
 	DatasetVersion string `json:"dataset_version"`
 	DatasetFingerprint string `json:"dataset_fingerprint"`
 	CalibrationBins int `json:"calibration_bins"`
@@ -52,6 +53,11 @@ func DatasetFingerprint(dataset Dataset) (string, error) {
 }
 
 func CompareReports(baseline, candidate Report) (Comparison, error) {
+	if err := validateDatasetKind(baseline.DatasetKind); err != nil { return Comparison{}, fmt.Errorf("baseline report: %w", err) }
+	if err := validateDatasetKind(candidate.DatasetKind); err != nil { return Comparison{}, fmt.Errorf("candidate report: %w", err) }
+	if baseline.DatasetKind != candidate.DatasetKind {
+		return Comparison{}, fmt.Errorf("dataset kind mismatch: baseline=%q candidate=%q; cross-kind comparisons are prohibited", baseline.DatasetKind, candidate.DatasetKind)
+	}
 	if baseline.Experiment.DatasetVersion == "" || candidate.Experiment.DatasetVersion == "" ||
 		baseline.Experiment.DatasetVersion != candidate.Experiment.DatasetVersion {
 		return Comparison{}, fmt.Errorf("dataset version mismatch: baseline=%q candidate=%q", baseline.Experiment.DatasetVersion, candidate.Experiment.DatasetVersion)
@@ -84,7 +90,7 @@ func CompareReports(baseline, candidate Report) (Comparison, error) {
 	add("mutation_false_negatives",float64(b.MutationFalseNegatives),float64(c.MutationFalseNegatives),false)
 	add("confidence_brier_score",b.ConfidenceBrierScore,c.ConfidenceBrierScore,false)
 	add("confidence_ece",b.ConfidenceECE,c.ConfidenceECE,false)
-	return Comparison{DatasetVersion:candidate.Experiment.DatasetVersion,DatasetFingerprint:candidate.DatasetFingerprint,CalibrationBins:candidate.CalibrationBins,Metrics:metrics},nil
+	return Comparison{DatasetKind:candidate.DatasetKind,DatasetVersion:candidate.Experiment.DatasetVersion,DatasetFingerprint:candidate.DatasetFingerprint,CalibrationBins:candidate.CalibrationBins,Metrics:metrics},nil
 }
 
 func EvaluateQualityGates(m Metrics, gates QualityGates) []GateFailure {

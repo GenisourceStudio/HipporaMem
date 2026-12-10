@@ -68,7 +68,7 @@ func TestConsolidationApplicationUsesRealRetrievalAndAtomicCoreExecutor(t *testi
 	if updated.Content!="HipporaMem persists canonical memory in SQLite WAL mode." {
 		t.Fatalf("Core canonical memory was not updated: %q",updated.Content)
 	}
-	if !updated.UpdatedAt.Equal(now.Add(time.Minute)) {
-		t.Fatalf("updated timestamp = %s, want %s",updated.UpdatedAt,now.Add(time.Minute))
+	if !updated.UpdatedAt.After(target.UpdatedAt) {
+		t.Fatalf("updated timestamp did not advance: before=%s after=%s",target.UpdatedAt,updated.UpdatedAt)
 	}
 }

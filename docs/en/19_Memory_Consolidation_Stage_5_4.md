@@ -111,7 +111,7 @@ The Vector Index is not the canonical source of truth.
 ## 8. Stage 5.4 Implementation Breakdown
 
 1. **5.4.1 Domain Contract:** Add explicit Merge Survivor and a stable Plan Fingerprint with tests. Existing `Plan.ID` already provides the plan identifier; Core stale-plan / idempotency errors belong in the Core Application layer.
-2. **5.4.2 Core DTO / Port:** Define a Core execution request that does not depend on Consolidation Domain.
+2. **5.4.2 Core DTO / Port:** Delivered Core-owned execution request/result DTOs, validation, and the `ConsolidationExecutor` Port without a Consolidation Domain dependency.
 3. **5.4.3 Atomic Core Application:** Implement Create / Update / Merge / Relate in one Unit of Work.
 4. **5.4.4 Idempotency:** Extend Operation Type and ledger for same-transaction replay.
 5. **5.4.5 Derived Index Repair:** Sync vector index after commit and support replay repair.
@@ -144,3 +144,8 @@ The Vector Index is not the canonical source of truth.
 - CREATE / UPDATE / MERGE / RELATE have success, failure, rollback, and replay tests.
 - NOOP / CONFLICT produce no Memory writes.
 - The existing Agent write path remains unchanged.
+
+
+## 12. Stage 5.4.2 Implementation Record
+
+Core now defines its own Action, target snapshot, relation proposal, request, and result DTOs in `internal/core/domain/consolidation.go`. Request validation covers scope, revision snapshots, duplicate targets, Survivor selection, relation endpoints, and all six action shapes. `internal/core/ports/consolidation.go` defines the single execution boundary. This stage delivers contracts only; it does not claim that the atomic executor is implemented.

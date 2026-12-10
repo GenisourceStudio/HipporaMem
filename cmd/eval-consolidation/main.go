@@ -78,6 +78,9 @@ func main() {
 		fmt.Fprintln(os.Stdout, string(encoded))
 		return
 	}
+	goldCommands := 0
+	for _, enabled := range []bool{*annotationReviewPath != "", *goldReleaseDir != "", *verifyGoldReleaseDir != ""} { if enabled { goldCommands++ } }
+	if goldCommands > 1 { fail("choose only one of -annotation-review, -gold-release, or -verify-gold-release") }
 	if *annotationReviewPath != "" || *goldReleaseDir != "" || *verifyGoldReleaseDir != "" {
 		if *sourceDatasetPath == "" || *annotationsPath == "" { fail("annotation and Gold Release commands require -source-dataset and -annotations") }
 		source, err := readDataset(*sourceDatasetPath)

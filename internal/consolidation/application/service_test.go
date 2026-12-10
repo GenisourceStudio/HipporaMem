@@ -59,7 +59,7 @@ func TestConsolidateRunsMatcherAdjudicatorAndCoreExecutor(t *testing.T) {
 	if matcher.request.Scope!=scope || matcher.request.Limit!=8 { t.Fatalf("matcher request: %+v",matcher.request) }
 	if len(adjudicator.request.Candidates)!=1 || adjudicator.request.Candidates[0].ID!="mem-1" { t.Fatalf("adjudicator candidates: %+v",adjudicator.request.Candidates) }
 	if executor.request.Action!=core.ConsolidationUpdate || executor.request.PlanID!=stablePlanID("request-1") { t.Fatalf("Core request: %+v",executor.request) }
-	if executor.request.IdempotencyKey!=plan.ID || executor.request.Fingerprint=="" || executor.request.Proposed==nil { t.Fatalf("incomplete Core request: %+v",executor.request) }
+	if executor.request.IdempotencyKey!=got.Plan.ID || executor.request.Fingerprint=="" || executor.request.Proposed==nil { t.Fatalf("incomplete Core request: %+v",executor.request) }
 	if got.Execution.ResultMemoryID!="mem-1" || got.Plan.ID!=executor.request.PlanID { t.Fatalf("unexpected result: %+v",got) }
 }
 func TestConsolidateRejectsLowConfidenceBeforeCoreWrite(t *testing.T) {

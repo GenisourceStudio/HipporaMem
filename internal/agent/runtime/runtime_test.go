@@ -306,3 +306,20 @@ func TestRuntimeRejectsNonAdvancingCursorAndMismatchedSourceRecord(t *testing.T)
 		})
 	}
 }
+
+func TestRuntimeSyncsDiscoveredSessions(t *testing.T) {
+	ctx := context.Background()
+	checkpoints := newCheckpointStore()
+	processor := newProcessor()
+	runtime, _ := newFixtureRuntime(t,checkpoints,processor)
+
+	results, err := runtime.SyncDiscoveredSessions(ctx)
+	if err != nil { t.Fatalf("sync discovered sessions: %v",err) }
+	if len(results) != 1 { t.Fatalf("session results = %d, want 1",len(results)) }
+	if results[0].Session.AgentID != "agent-a" || results[0].Session.SessionID != "session-a" {
+		t.Fatalf("unexpected discovered session: %+v",results[0].Session)
+	}
+	if results[0].Result.EventsProcessed != 2 || results[0].Result.Checkpoint.Value != "cursor-1" {
+		t.Fatalf("unexpected sync result: %+v",results[0].Result)
+	}
+}

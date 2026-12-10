@@ -44,3 +44,23 @@ go run ./cmd/eval-registry \
 这是一种**离线决策重放**：它重新计算存储报告上的评测指标与门禁，不会重新调用原始 LLM、Agent、Embedding 模型或外部服务，也不能证明模型生成过程可重复。重放依赖原始 Registry、Profile 和 Report 文件仍可访问；请保持运行时工作目录和路径解析一致。
 
 哈希校验可检测意外变化，但不是数字签名、可信时间戳或抵御拥有文件写权限的恶意管理员的防篡改系统。CI 使用 synthetic fixtures，只验证工程链路，不代表真实用户记忆或生产模型效果。
+
+## Stage 5.6.23 — 重放诊断
+
+Reproduction Report schema 升级为 `release-reproduction-report-v2`，新增：
+
+- `differences`：字段级差异列表，包含 JSON Path、差异类型（`ADDED` / `REMOVED` / `CHANGED`）及原始值、重放值。
+- `differences_truncated`：差异超过 100 项时置为 true，避免报告无限膨胀。
+- 稳定的 `reason_code`：用于区分 Artifact 未找到/哈希错误/Schema 不支持、Baseline/Profile/Run 证据不可用或哈希错误、Registry 错误及重放执行失败。
+
+差异比较基于 JSON 序列化后的 Release Artifact，并排除派生字段 `decision_id`。数组按原始顺序比较；JSON 对象键按字典序遍历，以保证输出稳定。差异值是评测证据字段，不应把报告当作脱敏后的公开材料。
+
+常用错误码：
+- `DECISION_NOT_FOUND`
+- `ARTIFACT_HASH_MISMATCH`
+- `ARTIFACT_SCHEMA_UNSUPPORTED`
+- `BASELINE_EVIDENCE_UNAVAILABLE` / `BASELINE_HASH_MISMATCH`
+- `PROFILE_EVIDENCE_UNAVAILABLE` / `PROFILE_HASH_MISMATCH`
+- `RUN_EVIDENCE_UNAVAILABLE` / `RUN_HASH_MISMATCH`
+- `REGISTRY_EVIDENCE_UNAVAILABLE`
+- `REPLAY_EXECUTION_FAILED`

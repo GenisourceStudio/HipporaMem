@@ -13,6 +13,7 @@ import (
 	"io"
 	"os"
 	"os/user"
+	"net/url"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -248,7 +249,7 @@ func (a *Adapter) Normalize(_ context.Context,ref contract.SessionRef,record con
 		EventID:ref.SessionID+":"+entry.ID,
 		AgentID:ref.AgentID,SessionID:ref.SessionID,EventType:eventType,
 		Actor:actor,Content:content,OccurredAt:occurredAt,
-		Source:contract.SourceLocator{URI:ref.SourceID,RecordID:entry.ID,Metadata:map[string]string{"agent":"pi","entry_type":entry.Type}},
+		Source:contract.SourceLocator{URI:sourceURI(ref.SessionID),RecordID:entry.ID,Metadata:map[string]string{"agent":"pi","entry_type":entry.Type}},
 		Metadata:metadata,
 	}
 	return []contract.SessionEvent{event},nil
@@ -313,6 +314,10 @@ func copyStringMap(source map[string]string) map[string]string {
 	clone:=make(map[string]string,len(source))
 	for key,value:=range source { clone[key]=value }
 	return clone
+}
+
+func sourceURI(sessionID string) string {
+	return "agent://pi/session/"+url.PathEscape(sessionID)
 }
 
 func sourceFingerprint(path string,header sessionHeader)string {

@@ -33,6 +33,8 @@ type SliceMetrics struct {
 
 type Report struct {
 	GeneratedAt time.Time `json:"generated_at"`
+	DatasetFingerprint string `json:"dataset_fingerprint"`
+	CalibrationBins int `json:"calibration_bins"`
 	Experiment Experiment `json:"experiment"`
 	Overall Metrics `json:"overall"`
 	ByExpectedAction map[string]SliceMetrics `json:"by_expected_action"`
@@ -66,8 +68,10 @@ func BuildReport(dataset Dataset, predictions []Prediction, experiment Experimen
 	predictionByID := make(map[string]Prediction, len(predictions))
 	for _, p := range predictions { predictionByID[p.CaseID] = p }
 
+	fingerprint, err := DatasetFingerprint(dataset)
+	if err != nil { return Report{}, fmt.Errorf("fingerprint dataset: %w", err) }
 	report := Report{
-		GeneratedAt: time.Now().UTC(), Experiment: experiment, Overall: overall,
+		GeneratedAt: time.Now().UTC(), DatasetFingerprint: fingerprint, CalibrationBins: bins, Experiment: experiment, Overall: overall,
 		ByExpectedAction: map[string]SliceMetrics{}, ByLabel: map[string]SliceMetrics{},
 	}
 	actionCases := map[string][]Case{}

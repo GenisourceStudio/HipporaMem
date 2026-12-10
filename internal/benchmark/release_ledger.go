@@ -27,6 +27,7 @@ type ReleaseArtifact struct {
 	DecisionID string `json:"decision_id"`
 	Decision ReleaseDecision `json:"decision"`
 	Baseline BaselineRecord `json:"baseline"`
+	BaselineReportPath string `json:"baseline_report_path"`
 	Runs []ReleaseRunEvidence `json:"runs"`
 	ProfilePath string `json:"profile_path"`
 	ProfileSHA256 string `json:"profile_sha256"`
@@ -45,10 +46,10 @@ type ReleaseLedgerRecord struct {
 	RecordedAt time.Time `json:"recorded_at"`
 }
 
-func NewReleaseArtifact(decision ReleaseDecision, baseline BaselineRecord, runs []ReleaseRunEvidence, profilePath, profileSHA string, comparisons []Comparison, repeated RepeatedSummary, comparisonFailures []GateFailure, repeatedFailures []RepeatedGateFailure) (ReleaseArtifact,error) {
+func NewReleaseArtifact(decision ReleaseDecision, baseline BaselineRecord, runs []ReleaseRunEvidence, profilePath, profileSHA, baselineReportPath string, comparisons []Comparison, repeated RepeatedSummary, comparisonFailures []GateFailure, repeatedFailures []RepeatedGateFailure) (ReleaseArtifact,error) {
 	if decision.Status!=ReleaseApproved && decision.Status!=ReleaseRejected && decision.Status!=ReleaseInconclusive { return ReleaseArtifact{},fmt.Errorf("invalid release decision status %q",decision.Status) }
 	if baseline.BaselineID=="" || baseline.RunID=="" { return ReleaseArtifact{},fmt.Errorf("baseline identity is required") }
-	if strings.TrimSpace(profilePath)=="" || len(profileSHA)!=64 { return ReleaseArtifact{},fmt.Errorf("profile path and SHA-256 are required") }
+	if strings.TrimSpace(profilePath)=="" || len(profileSHA)!=64 || strings.TrimSpace(baselineReportPath)=="" { return ReleaseArtifact{},fmt.Errorf("profile path, SHA-256, and baseline report path are required") }
 	if len(runs)==0 || len(runs)!=len(comparisons) { return ReleaseArtifact{},fmt.Errorf("run evidence and comparison counts must be equal and non-zero") }
 	copyRuns:=append([]ReleaseRunEvidence(nil),runs...)
 	sort.Slice(copyRuns,func(i,j int)bool{return copyRuns[i].RunID<copyRuns[j].RunID})
@@ -56,7 +57,7 @@ func NewReleaseArtifact(decision ReleaseDecision, baseline BaselineRecord, runs 
 		if run.RunID=="" || run.ReportPath=="" || len(run.ReportSHA256)!=64 { return ReleaseArtifact{},fmt.Errorf("run evidence %d is incomplete",i) }
 		if i>0 && copyRuns[i-1].RunID==run.RunID { return ReleaseArtifact{},fmt.Errorf("duplicate run evidence %q",run.RunID) }
 	}
-	a:=ReleaseArtifact{SchemaVersion:ReleaseArtifactSchemaVersion,Decision:decision,Baseline:baseline,Runs:copyRuns,ProfilePath:profilePath,ProfileSHA256:profileSHA,Comparisons:comparisons,Repeated:repeated,ComparisonFailures:comparisonFailures,RepeatedFailures:repeatedFailures}
+	a:=ReleaseArtifact{SchemaVersion:ReleaseArtifactSchemaVersion,Decision:decision,Baseline:baseline,BaselineReportPath:baselineReportPath,Runs:copyRuns,ProfilePath:profilePath,ProfileSHA256:profileSHA,Comparisons:comparisons,Repeated:repeated,ComparisonFailures:comparisonFailures,RepeatedFailures:repeatedFailures}
 	id,err:=releaseDecisionID(a);if err!=nil{return ReleaseArtifact{},err};a.DecisionID=id
 	return a,nil
 }
@@ -125,6 +126,8 @@ func VerifyReleaseDecision(ledgerPath,id string)(ReleaseArtifact,ReleaseLedgerRe
 	if artifact.SchemaVersion!=ReleaseArtifactSchemaVersion || artifact.DecisionID!=record.DecisionID || artifact.Decision.Status!=record.Status{return ReleaseArtifact{},record,fmt.Errorf("release artifact identity or status mismatch")}
 	idFromContent,err:=releaseDecisionID(artifact);if err!=nil{return ReleaseArtifact{},record,err}
 	if idFromContent!=artifact.DecisionID{return ReleaseArtifact{},record,fmt.Errorf("release artifact decision ID mismatch")}
+	baselineData,err:=os.ReadFile(artifact.BaselineReportPath);if err!=nil{return ReleaseArtifact{},record,fmt.Errorf("read baseline report: %w",err)}
+	if SHA256(baselineData)!=artifact.Baseline.ReportSHA256{return ReleaseArtifact{},record,fmt.Errorf("baseline report SHA-256 mismatch")}
 	profile,err:=os.ReadFile(artifact.ProfilePath);if err!=nil{return ReleaseArtifact{},record,fmt.Errorf("read release profile: %w",err)}
 	if SHA256(profile)!=artifact.ProfileSHA256{return ReleaseArtifact{},record,fmt.Errorf("release profile SHA-256 mismatch")}
 	for _,run:=range artifact.Runs{

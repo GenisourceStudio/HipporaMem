@@ -297,7 +297,18 @@ Core 提供统一检索流水线：
 6. Reranking：相关性、重要度、置信度、时效性和访问信号。
 7. Context assembly：按 Token Budget 组织结果。
 
-每个 Recall Route 返回按相关度降序排列的 Memory 候选；Core 忽略不同 Route 不可比较的原始分数，按名次执行 RRF。融合前再次过滤 Scope、deleted-state 和 Archived 可见性。Graph Expansion 在多路融合后执行，并受深度、扇出和总候选数量约束。当前代码已实现 FTS5 Route + 可插拔 Route Contract + RRF；真实 Vector/Tag/Recency Route 尚未接线。向量能力通过独立 Vector Port/Adapter 接入；不要为未验证的规模提前引入独立向量数据库或 ANN 服务。
+每个 Recall Route 返回按相关度降序排列的 Memory 候选；Core 忽略不同 Route 不可比较的原始分数，按名次执行 RRF。融合前再次过滤 Scope、deleted-state 和 Archived 可见性。Graph Expansion 在多路融合后执行，并受深度、扇出和总候选数量约束。
+
+当前已实现：
+- FTS5 是默认关键词召回 Route；Vector 是可选 Route，通过 RRF 与 FTS5 融合。
+- Core 只定义 Vector / VectorEmbedder / VectorIndex Ports，不依赖具体模型和数据库实现。
+- 可选 SQLite Vector Index 使用独立的 `vector_index_schema_migrations` 与 `memory_vectors`，与 Core 共用 SQLite 文件但 Schema 生命周期独立。
+- LexVec 通过本地词法向量实现无服务依赖的基线；Ollama Adapter 在启用前解析 Model Manifest Digest，按模型身份隔离 Vector Namespace。
+- Vector 写入在 Core Memory/Operation 事务提交后进行；失败不会回滚规范 Memory，幂等重试可补齐派生索引。
+- Vector Index 写入验证 Memory `UpdatedAt`，查询时 Join 回 Core Memory 并再次执行 Scope / lifecycle / revision 检查，防止过时向量覆盖或泄漏。
+- `RebuildVectorIndex` 使用 ID 游标回填 active/archived Memory；版本匹配的向量跳过，旧快照无法覆盖新版本。
+
+仍未实现 Vector ANN / 独立向量数据库、Reranker、Entity/Tag/Recency Route 和 Memory Merge。LexVec/Ollama 已有 Adapter/Stub 测试，但尚未完成真实 Ollama 服务联调或线上召回质量基准。不要为未验证的规模提前引入独立 ANN 服务。
 
 ## 8. Storage Port
 

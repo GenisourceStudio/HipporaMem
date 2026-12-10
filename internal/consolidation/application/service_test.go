@@ -3,6 +3,7 @@ package application
 import (
 	"context"
 	"errors"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -10,6 +11,7 @@ import (
 	coreports "hippora/internal/core/ports"
 	consolidation "hippora/internal/consolidation/domain"
 	consolidationports "hippora/internal/consolidation/ports"
+	"hippora/internal/consolidation/adapters/sqliteplan"
 )
 
 type fakeMatcher struct { memories []core.Memory; request consolidationports.MatchRequest; err error }
@@ -116,4 +118,30 @@ func TestConsolidatePropagatesMatcherAdjudicatorAndExecutorErrors(t *testing.T) 
 		service,_,_,executor:=newFixtureService(t,decision); executor.err=coreports.ErrIdempotencyConflict
 		_,err:=service.Consolidate(context.Background(),scope,candidate,"key"); if !errors.Is(err,coreports.ErrIdempotencyConflict) { t.Fatalf("error = %v",err) }
 	})
+}
+
+func TestExecutePlanMarksPersistedPlanStaleWhenCoreRejectsRevision(t *testing.T) {
+	ctx := context.Background()
+	scope, candidate, target, decision := fixture()
+	repository, err := sqliteplan.Open(ctx, filepath.Join(t.TempDir(), "plans.db"))
+	if err != nil { t.Fatal(err) }
+	defer repository.Close()
+	matcher := &fakeMatcher{memories: []core.Memory{target}}
+	adjudicator := &fakeAdjudicator{decision: decision}
+	executor := &fakeExecutor{err: coreports.ErrStaleConsolidationPlan}
+	service, err := NewService(matcher, adjudicator, executor, Options{
+		PlanRepository: repository,
+		Now: func() time.Time { return time.Date(2026, 12, 10, 13, 0, 0, 0, time.UTC) },
+	})
+	if err != nil { t.Fatal(err) }
+	plan, err := service.Prepare(ctx, scope, candidate, "stale-key")
+	if err != nil { t.Fatal(err) }
+	if _, err := service.ExecutePlan(ctx, plan, "stale-key"); !errors.Is(err, coreports.ErrStaleConsolidationPlan) {
+		t.Fatalf("error = %v, want stale-plan error", err)
+	}
+	record, err := service.GetPlan(ctx, plan.ID)
+	if err != nil { t.Fatal(err) }
+	if record.Status != consolidation.PlanStale {
+		t.Fatalf("plan status = %s, want stale", record.Status)
+	}
 }

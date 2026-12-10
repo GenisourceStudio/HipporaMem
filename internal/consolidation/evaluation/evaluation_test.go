@@ -25,6 +25,7 @@ func TestLoadJSONLAndEvaluateMetrics(t *testing.T) {
 	if err != nil { t.Fatal(err) }
 	if got.Total != 4 || got.ActionCorrect != 3 || got.TargetExactCorrect != 3 { t.Fatalf("unexpected counts: %+v", got) }
 	if got.MutationFalsePositives != 1 || got.MutationFalseNegatives != 0 { t.Fatalf("unexpected mutation errors: %+v", got) }
+	if got.SurvivorSamples != 0 { t.Fatalf("unexpected survivor samples: %+v", got) }
 	if got.ConfidenceBrierScore <= 0 || got.ConfidenceECE <= 0 { t.Fatalf("expected non-zero calibration errors: %+v", got) }
 }
 
@@ -41,4 +42,19 @@ func TestEvaluateRequiresCompletePredictions(t *testing.T) {
 	d := Dataset{Version:"v1", Cases:[]Case{{ID:"x", Description:"noop", ExpectedAction:consolidation.ActionNoop}}}
 	if _, err := Evaluate(d, nil, 10); err == nil { t.Fatal("expected missing prediction error") }
 	if _, err := Evaluate(d, []Prediction{{CaseID:"x", Action:consolidation.ActionNoop, Confidence:1.1}}, 10); err == nil { t.Fatal("expected confidence validation error") }
+}
+
+func TestLoadBuiltinDataset(t *testing.T) {
+	dataset, err := LoadBuiltinDataset()
+	if err != nil { t.Fatal(err) }
+	if dataset.Version != "v1" || len(dataset.Cases) != 12 { t.Fatalf("unexpected built-in dataset: version=%q cases=%d", dataset.Version, len(dataset.Cases)) }
+	if dataset.Cases[3].ExpectedSurvivorID != "memory-002" { t.Fatalf("expected merge survivor metadata, got %+v", dataset.Cases[3]) }
+}
+
+func TestEvaluateScoresMergeSurvivorSeparately(t *testing.T) {
+	d := Dataset{Version:"v1", Cases:[]Case{{ID:"merge", Description:"merge two memories", ExpectedAction:consolidation.ActionMerge, ExpectedTargetIDs:[]string{"a","b"}, ExpectedSurvivorID:"a"}}}
+	p := []Prediction{{CaseID:"merge", Action:consolidation.ActionMerge, TargetIDs:[]string{"b","a"}, SurvivorID:"b", Confidence:.8}}
+	got, err := Evaluate(d,p,5)
+	if err != nil { t.Fatal(err) }
+	if got.TargetSelectionAccuracy != 1 || got.SurvivorSelectionAccuracy != 0 || got.SurvivorSamples != 1 { t.Fatalf("unexpected survivor metrics: %+v", got) }
 }

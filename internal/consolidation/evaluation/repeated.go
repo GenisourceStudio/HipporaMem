@@ -32,7 +32,7 @@ func SummarizeRepeatedReports(reports []Report) (RepeatedSummary, error) {
 		return RepeatedSummary{}, fmt.Errorf("report 1 is missing dataset identity or calibration metadata")
 	}
 	values := map[string][]float64{
-		"action_accuracy": {}, "target_selection_accuracy": {}, "survivor_selection_accuracy": {},
+		"action_accuracy": {}, "target_selection_accuracy": {},
 		"mutation_false_positives": {}, "mutation_false_negatives": {},
 		"confidence_brier_score": {}, "confidence_ece": {},
 	}
@@ -47,7 +47,7 @@ func SummarizeRepeatedReports(reports []Report) (RepeatedSummary, error) {
 		m := report.Overall
 		values["action_accuracy"] = append(values["action_accuracy"],m.ActionAccuracy)
 		values["target_selection_accuracy"] = append(values["target_selection_accuracy"],m.TargetSelectionAccuracy)
-		values["survivor_selection_accuracy"] = append(values["survivor_selection_accuracy"],m.SurvivorSelectionAccuracy)
+		if m.SurvivorSamples > 0 { values["survivor_selection_accuracy"] = append(values["survivor_selection_accuracy"],m.SurvivorSelectionAccuracy) }
 		values["mutation_false_positives"] = append(values["mutation_false_positives"],float64(m.MutationFalsePositives))
 		values["mutation_false_negatives"] = append(values["mutation_false_negatives"],float64(m.MutationFalseNegatives))
 		values["confidence_brier_score"] = append(values["confidence_brier_score"],m.ConfidenceBrierScore)

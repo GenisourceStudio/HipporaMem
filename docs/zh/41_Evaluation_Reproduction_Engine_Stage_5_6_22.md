@@ -223,3 +223,16 @@ Restore Manifest 是可审计的完整性清单，不是数字签名。来源 Ar
 - 每个 Manifest 记录仍需通过 SHA-256、Report 身份及 Reproduction ID 验证。
 
 新增测试覆盖未登记文件和符号链接报告。该策略让恢复目录的内容集合与 Manifest 保持严格一致。
+
+## Stage 5.6.32 — Archive Directory Strict Integrity
+
+归档验证现在会先检查整个目录结构，再读取和验证 Manifest / Report / Snapshot：
+
+- Archive 根路径必须是真实目录；Manifest 必须是普通文件。
+- snapshots 目录必须是真实目录，拒绝符号链接。
+- 根目录只允许 Manifest、Snapshot 目录和符合 Reproduction ID 命名规则的报告文件。
+- Snapshot 目录只允许符合 Archive ID 命名规则的普通 JSON 文件。
+- 拒绝未登记的额外文件、目录、符号链接及其他非普通文件。
+- 验证在读取归档内容前执行，避免通过 symlink 跟随读取外部文件。
+
+这属于目录结构与文件类型完整性检查，不提供数字签名或来源真实性保证。

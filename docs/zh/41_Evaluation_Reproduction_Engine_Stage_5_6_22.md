@@ -64,3 +64,9 @@ Reproduction Report schema 升级为 `release-reproduction-report-v2`，新增�
 - `RUN_EVIDENCE_UNAVAILABLE` / `RUN_HASH_MISMATCH`
 - `REGISTRY_EVIDENCE_UNAVAILABLE`
 - `REPLAY_EXECUTION_FAILED`
+
+补充错误码：
+- `ARTIFACT_UNAVAILABLE` / `ARTIFACT_INVALID`
+- `PROFILE_SCHEMA_UNSUPPORTED`
+
+`DECISION_NOT_FOUND` 仅用于 Ledger 中缺少目标 Release Decision；Baseline 或 Run Registry 中的引用缺失归入 `REGISTRY_EVIDENCE_UNAVAILABLE`，避免把不同证据层级混为一谈。

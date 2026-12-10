@@ -59,7 +59,7 @@ func TestConsolidateRunsMatcherAdjudicatorAndCoreExecutor(t *testing.T) {
 	if matcher.request.Scope!=scope || matcher.request.Limit!=8 { t.Fatalf("matcher request: %+v",matcher.request) }
 	if len(adjudicator.request.Candidates)!=1 || adjudicator.request.Candidates[0].ID!="mem-1" { t.Fatalf("adjudicator candidates: %+v",adjudicator.request.Candidates) }
 	if executor.request.Action!=core.ConsolidationUpdate || executor.request.PlanID!=stablePlanID("request-1") { t.Fatalf("Core request: %+v",executor.request) }
-	if executor.request.IdempotencyKey!="request-1" || executor.request.Fingerprint=="" || executor.request.Proposed==nil { t.Fatalf("incomplete Core request: %+v",executor.request) }
+	if executor.request.IdempotencyKey!=plan.ID || executor.request.Fingerprint=="" || executor.request.Proposed==nil { t.Fatalf("incomplete Core request: %+v",executor.request) }
 	if got.Execution.ResultMemoryID!="mem-1" || got.Plan.ID!=executor.request.PlanID { t.Fatalf("unexpected result: %+v",got) }
 }
 func TestConsolidateRejectsLowConfidenceBeforeCoreWrite(t *testing.T) {
@@ -181,4 +181,42 @@ func TestRequireApprovalPolicyBlocksUntilHumanApproval(t *testing.T) {
 	if record.Status != consolidation.PlanApplied || record.ApprovedBy != "reviewer-1" {
 		t.Fatalf("unexpected final lifecycle record: %+v", record)
 	}
+}
+
+func TestExecutePersistedPlanRecoversWithoutOriginalCallerKey(t *testing.T) {
+	ctx := context.Background()
+	scope,candidate,target,decision := fixture()
+	repository,err := sqliteplan.Open(ctx,filepath.Join(t.TempDir(),"plans.db"))
+	if err != nil { t.Fatal(err) }
+	defer repository.Close()
+	now := time.Date(2026,12,10,14,0,0,0,time.UTC)
+	matcher := &fakeMatcher{memories:[]core.Memory{target}}
+	adjudicator := &fakeAdjudicator{decision:decision}
+	executor := &fakeExecutor{}
+	service,err := NewService(matcher,adjudicator,executor,Options{
+		PlanRepository:repository,
+		Now:func() time.Time { return now },
+	})
+	if err != nil { t.Fatal(err) }
+	plan,err := service.Prepare(ctx,scope,candidate,"caller-generated-key")
+	if err != nil { t.Fatal(err) }
+	fingerprint,err := plan.Fingerprint()
+	if err != nil { t.Fatal(err) }
+	executor.result = core.ConsolidationResult{PlanID:plan.ID,Fingerprint:fingerprint,Status:core.ConsolidationApplied,ResultMemoryID:target.ID,AppliedAt:now}
+	result,err := service.ExecutePersistedPlan(ctx,plan.ID)
+	if err != nil { t.Fatalf("recovery execution failed: %v",err) }
+	if result.Execution.PlanID != plan.ID || executor.request.IdempotencyKey != plan.ID {
+		t.Fatalf("recovery did not use stable plan identity: result=%+v request=%+v",result,executor.request)
+	}
+	record,err := service.GetPlan(ctx,plan.ID)
+	if err != nil { t.Fatal(err) }
+	if record.Status != consolidation.PlanApplied { t.Fatalf("status=%s, want applied",record.Status) }
+	events,err := service.GetPlanEvents(ctx,plan.ID,20)
+	if err != nil { t.Fatal(err) }
+	seenRecovery,seenApplied := false,false
+	for _,event := range events {
+		if event.Type == consolidation.PlanEventRecoveryAttempted { seenRecovery = true }
+		if event.Type == consolidation.PlanEventApplied { seenApplied = true }
+	}
+	if !seenRecovery || !seenApplied { t.Fatalf("missing recovery/applied audit events: %+v",events) }
 }

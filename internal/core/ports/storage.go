@@ -19,6 +19,7 @@ type MemoryRepository interface {
 	GetMemory(context.Context, domain.MemoryID) (domain.Memory, error)
 	UpdateMemory(context.Context, domain.Memory) error
 	SearchMemories(context.Context, domain.MemorySearchRequest) ([]domain.Memory, error)
+	ListMemoriesForVectorIndex(context.Context, domain.MemoryID, int) ([]domain.Memory, error)
 }
 
 type RelationRepository interface {

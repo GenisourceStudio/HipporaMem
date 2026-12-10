@@ -33,6 +33,8 @@ type MemoryOperation struct {
 	ResultObjectID string
 	IdempotencyKey string
 	Fingerprint string
+	PlanID string
+	ResultStatus ConsolidationResultStatus
 	Status OperationStatus
 	Summary string
 	CreatedAt time.Time
@@ -46,8 +48,22 @@ func (o MemoryOperation) Validate() error {
 	default:
 		return fmt.Errorf("unsupported operation type %q", o.Type)
 	}
-	if o.TargetMemoryID == "" { return errors.New("operation target memory ID is required") }
-	if o.ResultObjectID == "" { return errors.New("operation result object ID is required") }
+	if o.Type == OperationConsolidated {
+		if o.PlanID == "" { return errors.New("consolidation operation plan ID is required") }
+		switch o.ResultStatus {
+		case ConsolidationApplied, ConsolidationNoChange, ConsolidationNeedsReview:
+		default: return fmt.Errorf("unsupported consolidation result status %q", o.ResultStatus)
+		}
+		if o.ResultStatus == ConsolidationApplied && (o.TargetMemoryID == "" || o.ResultObjectID == "") {
+			return errors.New("applied consolidation operation requires target and result object IDs")
+		}
+		if o.ResultStatus != ConsolidationApplied && o.ResultObjectID != "consolidation:none" {
+			return errors.New("non-applied consolidation operation requires the no-result sentinel")
+		}
+	} else {
+		if o.TargetMemoryID == "" { return errors.New("operation target memory ID is required") }
+		if o.ResultObjectID == "" { return errors.New("operation result object ID is required") }
+	}
 	if o.IdempotencyKey == "" { return errors.New("operation idempotency key is required") }
 	if o.Fingerprint == "" { return errors.New("operation fingerprint is required") }
 	if o.Status != OperationApplied { return fmt.Errorf("unsupported operation status %q", o.Status) }

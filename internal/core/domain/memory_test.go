@@ -1,6 +1,7 @@
 package domain
 
 import (
+	"math"
 	"testing"
 )
 
@@ -19,4 +20,17 @@ func TestMemoryStatusTransitions(t *testing.T) {
 	if !MemoryArchived.CanTransitionTo(MemoryActive) { t.Fatal("archived memory should be restorable") }
 	if !MemoryArchived.CanTransitionTo(MemoryDeleted) { t.Fatal("archived memory should be deletable") }
 	if MemoryDeleted.CanTransitionTo(MemoryActive) { t.Fatal("deleted memory must be terminal") }
+}
+
+func TestMemoryRejectsNonFiniteScores(t *testing.T) {
+	base := Memory{ID:"m1", Type:"fact", Content:"valid", Scope:Scope{Type:ScopePersonal},
+		Importance:0.5, Confidence:0.5, Status:MemoryActive}
+	for _, value := range []float64{math.NaN(), math.Inf(1), math.Inf(-1)} {
+		m := base
+		m.Importance = value
+		if err := m.Validate(); err == nil { t.Errorf("importance %v should be rejected", value) }
+		m = base
+		m.Confidence = value
+		if err := m.Validate(); err == nil { t.Errorf("confidence %v should be rejected", value) }
+	}
 }

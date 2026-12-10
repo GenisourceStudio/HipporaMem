@@ -26,13 +26,13 @@ type Comparison struct {
 }
 
 type QualityGates struct {
-	MinActionAccuracy *float64
-	MinTargetSelectionAccuracy *float64
-	MinSurvivorSelectionAccuracy *float64
-	MaxMutationFalsePositives *float64
-	MaxMutationFalseNegatives *float64
-	MaxConfidenceBrierScore *float64
-	MaxConfidenceECE *float64
+	MinActionAccuracy *float64 `json:"min_action_accuracy,omitempty"`
+	MinTargetSelectionAccuracy *float64 `json:"min_target_selection_accuracy,omitempty"`
+	MinSurvivorSelectionAccuracy *float64 `json:"min_survivor_selection_accuracy,omitempty"`
+	MaxMutationFalsePositives *float64 `json:"max_mutation_false_positives,omitempty"`
+	MaxMutationFalseNegatives *float64 `json:"max_mutation_false_negatives,omitempty"`
+	MaxConfidenceBrierScore *float64 `json:"max_confidence_brier_score,omitempty"`
+	MaxConfidenceECE *float64 `json:"max_confidence_ece,omitempty"`
 }
 
 type GateFailure struct {

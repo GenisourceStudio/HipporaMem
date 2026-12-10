@@ -19,14 +19,6 @@ const (
 
 type TokenEstimator func(string) int
 
-// MemorySearchRoute is one independent candidate-recall channel. Routes must
-// return memories in descending relevance order; their raw scores are ignored
-// by the fusion layer because score scales are not necessarily comparable.
-type MemorySearchRoute interface {
-	Name() string
-	Search(context.Context, domain.MemorySearchRequest) ([]domain.Memory,error)
-}
-
 type RetrievalService struct {
 	store ports.CoreStorage
 	routes []MemorySearchRoute
@@ -84,7 +76,7 @@ func NewRetrievalService(store ports.CoreStorage,estimators ...TokenEstimator)*R
 // provenance through RetrievalItem.MatchedRoutes.
 func NewRetrievalServiceWithRoutes(
 	store ports.CoreStorage,
-	optionalRoutes []MemorySearchRoute,
+	optionalRoutes []ports.MemorySearchRoute,
 	estimators ...TokenEstimator,
 )(*RetrievalService,error) {
 	if store==nil { return nil,errors.New("Core storage is not configured") }

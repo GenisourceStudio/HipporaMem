@@ -31,3 +31,27 @@ func TestMemoryOperationRejectsUnknownType(t *testing.T) {
 	o.Type = "arbitrary"
 	if err := o.Validate(); err == nil { t.Fatal("unknown operation type should fail") }
 }
+
+func TestConsolidationOperationAllowsTargetlessNoChangeResult(t *testing.T) {
+	o := MemoryOperation{
+		ID: "noop-op", Type: OperationConsolidated, PlanID: "noop-plan",
+		ResultStatus: ConsolidationNoChange, ResultObjectID: "consolidation:none",
+		IdempotencyKey: "noop/key", Fingerprint: "sha256:noop",
+		Status: OperationApplied, Summary: "consolidation noop",
+	}
+	if err := o.Validate(); err != nil { t.Fatalf("valid targetless no-change operation rejected: %v", err) }
+	o.ResultObjectID = ""
+	if err := o.Validate(); err == nil { t.Fatal("non-applied consolidation operation must use the no-result sentinel") }
+}
+
+func TestAppliedConsolidationOperationRequiresResultMemory(t *testing.T) {
+	o := MemoryOperation{
+		ID: "applied-op", Type: OperationConsolidated, PlanID: "plan",
+		ResultStatus: ConsolidationApplied, TargetMemoryID: "memory-1", ResultObjectID: "memory-1",
+		IdempotencyKey: "applied/key", Fingerprint: "sha256:applied",
+		Status: OperationApplied, Summary: "consolidation create",
+	}
+	if err := o.Validate(); err != nil { t.Fatalf("valid applied consolidation operation rejected: %v", err) }
+	o.TargetMemoryID = ""
+	if err := o.Validate(); err == nil { t.Fatal("applied consolidation operation without target must fail") }
+}

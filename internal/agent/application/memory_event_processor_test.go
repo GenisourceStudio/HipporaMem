@@ -196,3 +196,29 @@ func TestMemoryEventProcessorRejectsPolicyTypeViolationAndExtractorFailure(t *te
 		t.Fatal("extractor failure should be surfaced")
 	}
 }
+
+func TestMemoryEventProcessorCanonicalizesCandidateOrderOnReplay(t *testing.T) {
+	store:=openEventProcessorStore(t)
+	extractor:=&fakeMemoryExtractor{candidates:[]domain.MemoryCandidate{
+		{Type:"project_fact",Content:"Zulu fact",Confidence:0.8,Importance:0.6},
+		{Type:"project_fact",Content:"Alpha fact",Confidence:0.9,Importance:0.7},
+	}}
+	policy,_:=project.New("project-stable-order")
+	processor,err:=application.NewMemoryEventProcessor(newMemoryService(store),extractor,policy)
+	if err!=nil { t.Fatal(err) }
+	event:=testSessionEvent("event-stable-order","message.user","user","two durable facts")
+
+	if err:=processor.Process(context.Background(),event);err!=nil { t.Fatalf("first processing: %v",err) }
+	extractor.candidates=[]domain.MemoryCandidate{
+		{Type:"project_fact",Content:"  Alpha fact  ",Confidence:0.9,Importance:0.7},
+		{Type:"project_fact",Content:"Zulu fact",Confidence:0.8,Importance:0.6},
+	}
+	if err:=processor.Process(context.Background(),event);err!=nil {
+		t.Fatalf("replay with reordered but equivalent candidates: %v",err)
+	}
+	memories,err:=store.SearchMemories(context.Background(),domain.MemorySearchRequest{
+		Query:"Alpha",VisibleScopes:[]domain.Scope{{Type:domain.ScopeProject,ID:"project-stable-order"}},Limit:10,
+	})
+	if err!=nil { t.Fatal(err) }
+	if len(memories)!=1 { t.Fatalf("reordered replay created duplicate Alpha memories: %+v",memories) }
+}

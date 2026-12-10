@@ -204,6 +204,7 @@ This repository is entering a Breaking Refactor. The target architecture and exe
 
 - [Breaking Refactor Architecture](docs/en/15_Breaking_Refactor_Architecture.md)
 - [Breaking Refactor Execution Plan](docs/en/16_Breaking_Refactor_Execution_Plan.md)
+- [Repository Audit & Module Disposition](docs/en/20_Repository_Audit_And_Module_Disposition.md)
 - [重构总体架构（中文）](docs/zh/15_Breaking_Refactor_Architecture.md)
 - [重构执行计划（中文）](docs/zh/16_Breaking_Refactor_Execution_Plan.md)
 

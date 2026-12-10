@@ -125,3 +125,36 @@ func TestRestoreReproductionArchiveRejectsUnknownAndDuplicateIDs(t *testing.T) {
 		t.Fatal("expected duplicate reproduction ID to fail")
 	}
 }
+
+
+func TestVerifyReproductionRestoreRejectsManifestIdentityTampering(t *testing.T) {
+	dir := t.TempDir()
+	reportPath := filepath.Join(dir, "report.json")
+	historyPath := filepath.Join(dir, "history.jsonl")
+	report := NewReproductionReport("decision-restore-identity", nil, nil, os.ErrNotExist)
+	if err := WriteReproductionReport(reportPath, report); err != nil { t.Fatal(err) }
+	recordedAt := time.Date(2026, 12, 11, 1, 2, 3, 0, time.UTC)
+	record, err := NewReproductionHistoryRecord(reportPath, report, recordedAt)
+	if err != nil { t.Fatal(err) }
+	if err := AppendReproductionHistory(historyPath, record); err != nil { t.Fatal(err) }
+	archiveDir := filepath.Join(dir, "archive")
+	if _, err := ArchiveReproductionHistory(historyPath, archiveDir); err != nil { t.Fatal(err) }
+	restoreDir := filepath.Join(dir, "restored")
+	if _, err := RestoreReproductionArchive(archiveDir, restoreDir, nil); err != nil { t.Fatal(err) }
+
+	manifestPath := filepath.Join(restoreDir, "restore-manifest.json")
+	manifestBytes, err := os.ReadFile(manifestPath)
+	if err != nil { t.Fatal(err) }
+	var manifest ReproductionRestoreManifest
+	if err := json.Unmarshal(manifestBytes, &manifest); err != nil { t.Fatal(err) }
+	manifest.Records[0].Status = ReproductionDifferent
+	changed, err := json.MarshalIndent(manifest, "", "  ")
+	if err != nil { t.Fatal(err) }
+	if err := os.WriteFile(manifestPath, changed, 0o600); err != nil { t.Fatal(err) }
+
+	verification, err := VerifyReproductionRestore(restoreDir)
+	if err != nil { t.Fatal(err) }
+	if verification.Failed != 1 || verification.Verified != 0 {
+		t.Fatalf("expected altered provenance metadata to fail verification: %+v", verification)
+	}
+}

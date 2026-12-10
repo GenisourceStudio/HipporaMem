@@ -145,3 +145,40 @@ func TestExecutePlanMarksPersistedPlanStaleWhenCoreRejectsRevision(t *testing.T)
 		t.Fatalf("plan status = %s, want stale", record.Status)
 	}
 }
+
+func TestRequireApprovalPolicyBlocksUntilHumanApproval(t *testing.T) {
+	ctx := context.Background()
+	scope, candidate, target, decision := fixture()
+	repository, err := sqliteplan.Open(ctx, filepath.Join(t.TempDir(), "plans.db"))
+	if err != nil { t.Fatal(err) }
+	defer repository.Close()
+	now := time.Date(2026, 12, 10, 13, 0, 0, 0, time.UTC)
+	matcher := &fakeMatcher{memories: []core.Memory{target}}
+	adjudicator := &fakeAdjudicator{decision: decision}
+	executor := &fakeExecutor{}
+	service, err := NewService(matcher, adjudicator, executor, Options{
+		PlanRepository: repository,
+		ExecutionPolicy: consolidationports.RequireHumanApproval{},
+		Now: func() time.Time { return now },
+	})
+	if err != nil { t.Fatal(err) }
+	plan, err := service.Prepare(ctx, scope, candidate, "approval-key")
+	if err != nil { t.Fatal(err) }
+	fingerprint, err := plan.Fingerprint()
+	if err != nil { t.Fatal(err) }
+	executor.result = core.ConsolidationResult{
+		PlanID: plan.ID, Fingerprint: fingerprint, Status: core.ConsolidationApplied,
+		ResultMemoryID: target.ID, AppliedAt: now,
+	}
+	if _, err := service.ExecutePlan(ctx, plan, "approval-key"); !errors.Is(err, consolidationports.ErrApprovalRequired) {
+		t.Fatalf("unapproved execution error = %v, want ErrApprovalRequired", err)
+	}
+	if executor.request.PlanID != "" { t.Fatal("unapproved plan reached Core executor") }
+	if _, err := service.ApprovePlan(ctx, plan.ID, "reviewer-1"); err != nil { t.Fatal(err) }
+	if _, err := service.ExecutePlan(ctx, plan, "approval-key"); err != nil { t.Fatalf("approved execution failed: %v", err) }
+	record, err := service.GetPlan(ctx, plan.ID)
+	if err != nil { t.Fatal(err) }
+	if record.Status != consolidation.PlanApplied || record.ApprovedBy != "reviewer-1" {
+		t.Fatalf("unexpected final lifecycle record: %+v", record)
+	}
+}

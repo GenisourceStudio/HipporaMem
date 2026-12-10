@@ -287,3 +287,16 @@ Restore 验证现在在读取 Manifest 前校验输出根路径，并加强 Mani
 - 新增测试覆盖空路径、符号链接根目录、空 Records 和零 CreatedAt。
 
 这些检查防止将任意目录别名或结构上空洞的 Manifest 误判为有效 Restore。它们仍属于结构与一致性校验，不构成数字签名或真实性证明。
+
+
+## Stage 5.6.37 — Archive Manifest Record Schema Integrity
+
+归档 Manifest 加载阶段现在会拒绝结构或字段不合法的记录：
+
+- Report SHA-256 必须是 64 位有效十六进制摘要。
+- OriginalDecisionID 必须非空。
+- Status 必须属于已定义的三种 Reproduction 状态。
+- RecordedAt 必须是有效 RFC3339Nano 时间。
+- 保留 SchemaVersion、ReproductionID、ReportFile 和重复 ID 校验。
+
+新增回归测试覆盖错误摘要、空决策 ID、未知状态和非法时间戳。上述校验发生在归档报告读取和快照对齐之前，防止无效 Manifest 记录进入后续验证流程。

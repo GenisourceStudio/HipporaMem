@@ -373,3 +373,95 @@ func TestVerifyReproductionArchiveRejectsRecordedAtIdentityTampering(t *testing.
 		t.Fatalf("expected reproduction ID derivation failure, got: %+v", verification.Failures)
 	}
 }
+
+
+func TestVerifyReproductionRestoreRejectsInvalidRootAndEmptyManifest(t *testing.T) {
+	newRestore := func(t *testing.T) (string, string) {
+		t.Helper()
+		dir := t.TempDir()
+		reportPath := filepath.Join(dir, "report.json")
+		historyPath := filepath.Join(dir, "history.jsonl")
+		report := NewReproductionReport("decision-restore-root-integrity", nil, nil, os.ErrNotExist)
+		if err := WriteReproductionReport(reportPath, report); err != nil {
+			t.Fatal(err)
+		}
+		record, err := NewReproductionHistoryRecord(reportPath, report, time.Date(2026, 12, 11, 1, 2, 3, 0, time.UTC))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := AppendReproductionHistory(historyPath, record); err != nil {
+			t.Fatal(err)
+		}
+		archiveDir := filepath.Join(dir, "archive")
+		if _, err := ArchiveReproductionHistory(historyPath, archiveDir); err != nil {
+			t.Fatal(err)
+		}
+		restoreDir := filepath.Join(dir, "restored")
+		if _, err := RestoreReproductionArchive(archiveDir, restoreDir, nil); err != nil {
+			t.Fatal(err)
+		}
+		return restoreDir, dir
+	}
+
+	t.Run("empty output path", func(t *testing.T) {
+		if _, err := VerifyReproductionRestore(" "); err == nil {
+			t.Fatal("expected empty output path to fail")
+		}
+	})
+	t.Run("symlinked root directory", func(t *testing.T) {
+		restoreDir, dir := newRestore(t)
+		link := filepath.Join(dir, "restore-link")
+		if err := os.Symlink(restoreDir, link); err != nil {
+			t.Skipf("symlinks unavailable: %v", err)
+		}
+		if _, err := VerifyReproductionRestore(link); err == nil {
+			t.Fatal("expected symlinked restore root to fail")
+		}
+	})
+	t.Run("empty records", func(t *testing.T) {
+		restoreDir, _ := newRestore(t)
+		manifestPath := filepath.Join(restoreDir, "restore-manifest.json")
+		data, err := os.ReadFile(manifestPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var manifest ReproductionRestoreManifest
+		if err := json.Unmarshal(data, &manifest); err != nil {
+			t.Fatal(err)
+		}
+		manifest.Records = []ReproductionRestoreManifestRecord{}
+		changed, err := json.MarshalIndent(manifest, "", "  ")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(manifestPath, changed, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := VerifyReproductionRestore(restoreDir); err == nil {
+			t.Fatal("expected empty restore manifest records to fail")
+		}
+	})
+	t.Run("zero created at", func(t *testing.T) {
+		restoreDir, _ := newRestore(t)
+		manifestPath := filepath.Join(restoreDir, "restore-manifest.json")
+		data, err := os.ReadFile(manifestPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var manifest ReproductionRestoreManifest
+		if err := json.Unmarshal(data, &manifest); err != nil {
+			t.Fatal(err)
+		}
+		manifest.CreatedAt = time.Time{}
+		changed, err := json.MarshalIndent(manifest, "", "  ")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(manifestPath, changed, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := VerifyReproductionRestore(restoreDir); err == nil {
+			t.Fatal("expected zero restore manifest created_at to fail")
+		}
+	})
+}

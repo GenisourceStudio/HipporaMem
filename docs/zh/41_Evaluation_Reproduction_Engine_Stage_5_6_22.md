@@ -70,3 +70,26 @@ Reproduction Report schema 升级为 `release-reproduction-report-v2`，新增�
 - `PROFILE_SCHEMA_UNSUPPORTED`
 
 `DECISION_NOT_FOUND` 仅用于 Ledger 中缺少目标 Release Decision；Baseline 或 Run Registry 中的引用缺失归入 `REGISTRY_EVIDENCE_UNAVAILABLE`，避免把不同证据层级混为一谈。
+
+
+## Stage 5.6.24 — Reproduction History & Query
+
+每次 `reproduce-release` 成功写出不可覆盖的 Reproduction Report 后，会追加一条 JSONL History Record。History 与 Release Decision Ledger 分离：前者记录“重放尝试”，后者记录“发布决策”。
+
+### CLI
+
+```bash
+go run ./cmd/eval-registry -command reproduction-history -reproduction-registry artifacts/reproduction-history.jsonl -decision-id <decision-id> -reproduction-status IDENTICAL
+go run ./cmd/eval-registry -command inspect-reproduction -reproduction-registry artifacts/reproduction-history.jsonl -reproduction-id <reproduction-id>
+go run ./cmd/eval-registry -command verify-reproduction -reproduction-registry artifacts/reproduction-history.jsonl -reproduction-id <reproduction-id>
+```
+
+### Registry 记录
+
+记录包含 `reproduction_id`、`original_decision_id`、`status`、`reason_code`、`report_path`、`report_sha256` 和 `recorded_at`。`reproduction_id` 是报告原始字节的 SHA-256 内容寻址标识，因此同一份报告不会被重复登记；报告不需要包含自引用 ID。
+
+Registry 只追加、不覆盖。查询支持 Decision ID 和 Status 过滤。验证会重新计算报告 SHA-256，并检查报告 Schema、Decision ID、Status、Reason Code 是否与 Registry 一致。
+
+### 完整性边界
+
+这是本地单写入者场景的 append-only JSONL 记录。重复 ID 检查采用 load-then-append，不提供跨进程并发事务保证。SHA-256 用于检测报告变化，不是数字签名或恶意管理员防篡改机制。报告路径仍依赖调用时的文件系统布局；移动报告后需要同步处理归档策略，不能把 Registry 视为自包含归档。

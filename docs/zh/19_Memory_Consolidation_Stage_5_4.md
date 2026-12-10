@@ -179,3 +179,16 @@ Core 新增 `internal/core/domain/consolidation.go`，定义 Core 自有 Action�
 - 对成功请求的重放，会重新读取本次请求触及的 Memory，并再次执行提交后的 Vector Index 同步；归档 Memory 从向量索引删除。这样向量同步失败后可以用原请求安全重试。
 
 边界：本阶段提供同步重放修复，不引入后台任务队列、持久化重试调度或跨进程 worker。Vector Index 的最终一致性仍由调用方重放原请求或后续修复流程保证。
+
+
+## Stage 5.4.5 — Derived Index Repair
+
+已补齐 Consolidation 提交后的派生向量索引修复验证：
+
+- Canonical Transaction 提交后才调用 MemoryVectorIndexer；索引失败不会回滚 Canonical Memory / Relation / Ledger。
+- 原请求安全重放时，从 Ledger 读取原始结果并重新加载本次操作涉及的 Memory，再次同步向量索引。
+- CREATE / UPDATE / MERGE / RELATE 涉及的结果与目标均纳入重放修复；MERGE 中已归档的重复 Memory 会执行 DeleteMemory。
+- 新增故障注入测试：首次 IndexMemory 失败后，原请求重放可修复索引且不重复创建 Memory；首次归档向量删除失败后，重放可补做删除。
+- SQLite Vector Index 已有条件写入（PutIfCurrent）与 revision guard，避免旧快照覆盖新版本；Vector Route 查询时也会复核 UpdatedAt、Scope 和 Lifecycle。
+
+当前修复机制是同步、按原请求触发的 replay repair，不是独立后台队列。现有 Vector Route 的 Rebuild 支持稳定 ID 分页、批量处理和跳过当前版本；后续可将运维级重建入口纳入独立阶段。

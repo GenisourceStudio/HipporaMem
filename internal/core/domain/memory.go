@@ -74,3 +74,16 @@ func (m Memory) Validate() error {
 	}
 	return nil
 }
+
+func (s MemoryStatus) CanTransitionTo(target MemoryStatus) bool {
+	switch s {
+	case MemoryActive:
+		return target == MemoryActive || target == MemoryArchived || target == MemoryDeleted
+	case MemoryArchived:
+		return target == MemoryArchived || target == MemoryActive || target == MemoryDeleted
+	case MemoryDeleted:
+		return false
+	default:
+		return false
+	}
+}

@@ -155,6 +155,12 @@ func (r *Repository) AppendEvent(ctx context.Context, event consolidation.PlanEv
 	return nil
 }
 
+func appendEventTx(ctx context.Context, tx *sql.Tx, event consolidation.PlanEvent) error {
+	_, err := tx.ExecContext(ctx, `INSERT INTO consolidation_plan_events(plan_id,event_type,actor,reason,occurred_at)
+		VALUES(?,?,?,?,?)`, event.PlanID, string(event.Type), event.Actor, event.Reason, event.OccurredAt.UTC().Format(time.RFC3339Nano))
+	return err
+}
+
 func (r *Repository) Close() error {
 	if r == nil || r.db == nil { return nil }
 	return r.db.Close()
@@ -219,6 +225,7 @@ func (r *Repository) Approve(ctx context.Context, id, actor string, now time.Tim
 	rows, err := result.RowsAffected()
 	if err != nil { return consolidation.PlanRecord{}, fmt.Errorf("check plan approval: %w", err) }
 	if rows != 1 { return consolidation.PlanRecord{}, ports.ErrPlanStateConflict }
+	if err := appendEventTx(ctx, tx, consolidation.PlanEvent{PlanID:id,Type:consolidation.PlanEventApproved,Actor:actor,OccurredAt:approvedAt}); err != nil { return consolidation.PlanRecord{}, fmt.Errorf("audit plan approval: %w", err) }
 	if err := tx.Commit(); err != nil { return consolidation.PlanRecord{}, fmt.Errorf("commit plan approval: %w", err) }
 	return record, nil
 }
@@ -262,6 +269,10 @@ func (r *Repository) Transition(ctx context.Context, id string, expected, next c
 	rows, err := result.RowsAffected()
 	if err != nil { return consolidation.PlanRecord{}, fmt.Errorf("check plan lifecycle transition: %w", err) }
 	if rows != 1 { return consolidation.PlanRecord{}, ports.ErrPlanStateConflict }
+	eventType := consolidation.PlanEventStale
+	if next == consolidation.PlanApplied { eventType = consolidation.PlanEventApplied }
+	if next == consolidation.PlanRejected { eventType = consolidation.PlanEventRejected }
+	if err := appendEventTx(ctx, tx, consolidation.PlanEvent{PlanID:id,Type:eventType,Reason:reason,OccurredAt:record.UpdatedAt}); err != nil { return consolidation.PlanRecord{}, fmt.Errorf("audit plan transition: %w", err) }
 	if err := tx.Commit(); err != nil { return consolidation.PlanRecord{}, fmt.Errorf("commit plan lifecycle transition: %w", err) }
 	return record, nil
 }

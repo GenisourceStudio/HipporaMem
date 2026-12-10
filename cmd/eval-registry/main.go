@@ -63,9 +63,25 @@ func main() {
 		if *baselineName == "" { fail("-baseline-id is required for verify-baseline") }
 		value, err = benchmark.VerifyBaseline(*registry,*baselineRegistry,*baselineName)
 	case "release":
-		value, err = releaseRegisteredRuns(*registry,*baselineRegistry,*baselineRef,*runIDs,*profilePath)
+		var artifact benchmark.ReleaseArtifact
+		artifact, err = releaseRegisteredRuns(*registry,*baselineRegistry,*baselineRef,*runIDs,*profilePath)
+		if err==nil {
+			artifactPath:=*releaseArtifact
+			if artifactPath=="" { artifactPath=filepath.Join("artifacts","releases",artifact.DecisionID+".json") }
+			var record benchmark.ReleaseLedgerRecord
+			record,err=benchmark.PublishReleaseArtifact(*releaseLedger,artifactPath,artifact)
+			if err==nil { value=map[string]any{"ledger_record":record,"artifact":artifact} }
+		}
+	case "release-history":
+		value,err=benchmark.LoadReleaseLedger(*releaseLedger)
+	case "inspect-release", "verify-release":
+		if *decisionID=="" { fail("-decision-id is required for %s",*command) }
+		var artifact benchmark.ReleaseArtifact
+		var record benchmark.ReleaseLedgerRecord
+		artifact,record,err=benchmark.VerifyReleaseDecision(*releaseLedger,*decisionID)
+		if err==nil { value=map[string]any{"ledger_record":record,"artifact":artifact} }
 	default:
-		fail("unsupported command %q; expected list, inspect, verify, compare, summarize, promote-baseline, list-baselines, verify-baseline, or release", *command)
+		fail("unsupported command %q; expected list, inspect, verify, compare, summarize, promote-baseline, list-baselines, verify-baseline, release, release-history, inspect-release, or verify-release", *command)
 	}
 	if err != nil { fail("%s: %v", *command, err) }
 	encoded, err := json.MarshalIndent(value, "", "  ")

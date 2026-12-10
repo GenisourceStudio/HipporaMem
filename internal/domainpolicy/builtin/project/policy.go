@@ -3,6 +3,7 @@ package project
 import (
 	"errors"
 	"fmt"
+	"path/filepath"
 
 	"hippora/internal/core/domain"
 	policycontract "hippora/internal/domainpolicy/contract"
@@ -35,7 +36,8 @@ func NewWorkspaceMapped(workspaceProjects map[string]string) (*Policy,error) {
 	mapping:=make(map[string]string,len(workspaceProjects))
 	for workspace,projectID:=range workspaceProjects {
 		if workspace=="" || projectID=="" { return nil,errors.New("workspace paths and project IDs must not be empty") }
-		mapping[workspace]=projectID
+		if !filepath.IsAbs(workspace) { return nil,fmt.Errorf("workspace path %q must be absolute",workspace) }
+		mapping[filepath.Clean(workspace)]=projectID
 	}
 	return &Policy{workspaceProjects:mapping},nil
 }
@@ -51,11 +53,11 @@ func (p *Policy) ShouldProcess(event policycontract.EventContext) bool {
 	}
 }
 
-func (p *Policy) ResolveScope(_ policycontract.EventContext) (domain.Scope,error) {
+func (p *Policy) ResolveScope(event policycontract.EventContext) (domain.Scope,error) {
 	if p==nil { return domain.Scope{},errors.New("Project Development policy is not configured") }
 	projectID:=p.projectID
 	if projectID=="" {
-		workspace:=context.Metadata["workspace_path"]
+		workspace:=filepath.Clean(event.Metadata["workspace_path"])
 		mapped,ok:=p.workspaceProjects[workspace]
 		if !ok { return domain.Scope{},fmt.Errorf("no project is mapped for workspace %q",workspace) }
 		projectID=mapped

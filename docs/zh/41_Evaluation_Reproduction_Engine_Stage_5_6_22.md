@@ -110,3 +110,22 @@ go run ./cmd/eval-registry \
 输出包含 `total`、`verified`、`failed` 和逐条 `failures`。Registry 结构损坏时命令直接报错；Registry 可解析但存在报告完整性失败时，仍输出审计摘要并以非零退出码结束。审计不会修改 Registry 或报告。
 
 该命令适合 CI、归档前检查和定期完整性巡检。它只验证 Registry 当前引用的报告，不验证 Registry 本身是否曾被有权限的操作者重写；SHA-256 也不是签名或防恶意篡改机制。CI 使用 synthetic fixture。
+
+
+## Stage 5.6.26 — Reproduction Archive & Lifecycle
+
+新增独立归档目录和 JSONL Manifest。归档命令会先验证源 History Registry 及每一份源报告，再将报告复制到归档目录，文件名使用稳定的 `reproduction_id.json`，并在 `manifest.jsonl` 记录原 Decision ID、Status、Reason Code、报告相对文件名、SHA-256 和 RecordedAt。
+
+```bash
+go run ./cmd/eval-registry \
+  -command archive-reproduction-history \
+  -reproduction-registry artifacts/reproduction-history.jsonl \
+  -reproduction-archive artifacts/reproduction-archive
+go run ./cmd/eval-registry \
+  -command verify-reproduction-archive \
+  -reproduction-archive artifacts/reproduction-archive
+```
+
+归档是复制，不移动、不删除源报告，也不重写原始 History Registry。重复执行是幂等的：相同 ID 和摘要会计为已归档；同 ID 对应不同摘要或目标文件内容冲突时会失败。归档目标文件采用独占创建，归档清单只追加。验证命令检查 Manifest 结构、重复 ID、报告可读性、SHA-256、Schema 和身份字段，并在发现损坏时返回非零退出码。
+
+Manifest 使用归档目录内的相对文件名，整个目录可以作为一个归档单元复制。当前不提供自动删除源文件、清理策略、跨进程锁或远程对象存储；归档目录应由用户自行备份。SHA-256 是完整性校验，不是签名或防恶意篡改保证。CI 使用 synthetic fixtures。

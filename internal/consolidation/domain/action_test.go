@@ -66,6 +66,19 @@ func TestDecisionRejectsUnpinnedRelationTarget(t *testing.T) {
 	}
 }
 
+func TestDecisionRejectsDuplicateTargetsAndInvalidConfidence(t *testing.T) {
+	scope := core.Scope{Type: core.ScopeProject, ID: "p1"}
+	decision := Decision{Action: ActionMerge, Targets: []TargetSnapshot{validTarget("m1"), validTarget("m1")}, Proposed: ptrCandidate(validCandidate()), Confidence: 0.8}
+	if err := decision.Validate(scope); err == nil {
+		t.Fatal("duplicate targets should be rejected")
+	}
+	decision.Targets = []TargetSnapshot{validTarget("m1"), validTarget("m2")}
+	decision.Confidence = 1.1
+	if err := decision.Validate(scope); err == nil {
+		t.Fatal("confidence above one should be rejected")
+	}
+}
+
 func TestPlanValidation(t *testing.T) {
 	scope := core.Scope{Type: core.ScopePersonal}
 	plan := Plan{ID: "plan-1", Scope: scope, Candidate: validCandidate(), Decision: Decision{Action: ActionCreate, Confidence: 0.8}}

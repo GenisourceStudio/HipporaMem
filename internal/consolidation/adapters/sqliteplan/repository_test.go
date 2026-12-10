@@ -101,3 +101,27 @@ func TestRepositoryRejectsDifferentPlanForSameID(t *testing.T) {
 		t.Fatalf("error = %v, want plan state conflict", err)
 	}
 }
+
+func TestRepositoryApprovalIsRecordedOnceWithoutExecuting(t *testing.T) {
+	ctx := context.Background()
+	repo, err := Open(ctx, filepath.Join(t.TempDir(), "plans.db"))
+	if err != nil { t.Fatal(err) }
+	defer repo.Close()
+	record := testRecord(t)
+	if err := repo.SavePrepared(ctx, record); err != nil { t.Fatal(err) }
+
+	approvedAt := record.CreatedAt.Add(time.Minute)
+	approved, err := repo.Approve(ctx, record.Plan.ID, "reviewer@example.test", approvedAt)
+	if err != nil { t.Fatal(err) }
+	if approved.Status != consolidation.PlanPrepared || approved.ApprovedAt == nil || approved.ApprovedBy != "reviewer@example.test" {
+		t.Fatalf("approval must not execute or change lifecycle state: %+v", approved)
+	}
+	if _, err := repo.Approve(ctx, record.Plan.ID, "second-reviewer", approvedAt.Add(time.Minute)); !errors.Is(err, ports.ErrPlanStateConflict) {
+		t.Fatalf("second approval error = %v, want state conflict", err)
+	}
+	loaded, err := repo.Get(ctx, record.Plan.ID)
+	if err != nil { t.Fatal(err) }
+	if loaded.ApprovedBy != approved.ApprovedBy || loaded.Status != consolidation.PlanPrepared {
+		t.Fatalf("approval was not persisted: %+v", loaded)
+	}
+}

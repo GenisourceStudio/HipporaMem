@@ -1,0 +1,19 @@
+{
+  "schema_version": "evaluation-profile-v1",
+  "profile_id": "consolidation-synthetic-v1",
+  "domain": "consolidation",
+  "dataset_kind": "synthetic",
+  "dataset_version": "v1",
+  "required_metrics": [
+    "action_accuracy",
+    "target_selection_accuracy",
+    "confidence_ece"
+  ],
+  "comparison_gates": {
+    "action_accuracy": { "min": 0.0 },
+    "confidence_ece": { "max": 1.0 }
+  },
+  "repeated_gates": {
+    "action_accuracy": { "min_mean": 0.0, "max_std_dev": 1.0 }
+  }
+}

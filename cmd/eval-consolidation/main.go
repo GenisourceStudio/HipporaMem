@@ -4,6 +4,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"os"
@@ -16,6 +17,15 @@ func main() {
 	predictionsPath := flag.String("predictions", "", "JSONL predictions file (required)")
 	jsonPath := flag.String("json", "", "write machine-readable report to this path")
 	markdownPath := flag.String("markdown", "", "write Markdown report to this path")
+	baselinePath := flag.String("baseline", "", "baseline evaluation report JSON for regression comparison")
+	comparisonPath := flag.String("comparison", "", "write baseline comparison JSON to this path")
+	minAction := flag.Float64("min-action-accuracy", -1, "minimum action accuracy [0..1]")
+	minTarget := flag.Float64("min-target-accuracy", -1, "minimum target accuracy [0..1]")
+	minSurvivor := flag.Float64("min-survivor-accuracy", -1, "minimum survivor accuracy [0..1]")
+	maxFP := flag.Float64("max-mutation-fp", -1, "maximum mutation false positives")
+	maxFN := flag.Float64("max-mutation-fn", -1, "maximum mutation false negatives")
+	maxBrier := flag.Float64("max-brier", -1, "maximum confidence Brier score")
+	maxECE := flag.Float64("max-ece", -1, "maximum confidence ECE")
 	modelProvider := flag.String("model-provider", "", "model provider metadata")
 	modelVersion := flag.String("model-version", "", "model version metadata")
 	promptVersion := flag.String("prompt-version", "", "prompt version metadata")
@@ -59,9 +69,22 @@ func main() {
 		if err != nil { fail("render Markdown report: %v", err) }
 		if closeErr != nil { fail("close Markdown report: %v", closeErr) }
 	}
-	if *jsonPath == "" && *markdownPath == "" {
-		if err := evaluation.RenderMarkdown(os.Stdout,report); err != nil { fail("render report: %v", err) }
-	}
+	if *baselinePath != "" {
+		b, readErr := os.ReadFile(*baselinePath)
+		if readErr != nil { fail("read baseline report: %v", readErr) }
+		var baseline evaluation.Report
+		if err := json.Unmarshal(b, &baseline); err != nil { fail("decode baseline report: %v", err) }
+		comparison, err := evaluation.CompareReports(baseline, report)
+		if err != nil { fail("compare reports: %v", err) }
+		encoded, err := json.MarshalIndent(comparison, "", "  ")
+		if err != nil { fail("encode comparison: %v", err) }
+		if *comparisonPath != "" { if err := os.WriteFile(*comparisonPath, encoded, 0o644); err != nil { fail("write comparison: %v", err) } } else { fmt.Fprintln(os.Stdout, string(encoded)) }
+	} else if *comparisonPath != "" { fail("-comparison requires -baseline") }
+	ptr := func(v float64) *float64 { if v < 0 { return nil }; return &v }
+	for _, v := range []struct{name string; value float64}{{"min-action-accuracy",*minAction},{"min-target-accuracy",*minTarget},{"min-survivor-accuracy",*minSurvivor}} { if v.value > 1 { fail("-%s must be within [0,1]",v.name) } }
+	gates := evaluation.QualityGates{MinActionAccuracy:ptr(*minAction),MinTargetSelectionAccuracy:ptr(*minTarget),MinSurvivorSelectionAccuracy:ptr(*minSurvivor),MaxMutationFalsePositives:ptr(*maxFP),MaxMutationFalseNegatives:ptr(*maxFN),MaxConfidenceBrierScore:ptr(*maxBrier),MaxConfidenceECE:ptr(*maxECE)}
+	for _, failure := range evaluation.EvaluateQualityGates(report.Overall,gates) { fmt.Fprintf(os.Stderr,"quality gate failed: %s = %.6f must be %s %.6f\n",failure.Metric,failure.Actual,failure.Operator,failure.Threshold); os.Exit(2) }
+	if *jsonPath == "" && *markdownPath == "" && *baselinePath == "" { if err := evaluation.RenderMarkdown(os.Stdout,report); err != nil { fail("render report: %v", err) } }
 }
 
 func fail(format string, args ...any) {

@@ -150,33 +150,38 @@ Core must not recognize specific Agent products or branch on Project Development
 
 ### 4.4 Domain Policy
 
-A Domain Policy defines how a domain uses generic memory capabilities. It is not a second Memory Engine.
+A Domain Policy defines how a domain uses the generic Memory capabilities; it does not implement a second Memory Engine. Core must not depend on concrete Domain Policy implementations.
 
-Policy responsibilities:
-- Memory Type Policy: domain memory types and metadata constraints.
-- Extraction Policy: identify memory candidates from normalized events.
-- Relation Policy: define domain relation types and candidate relations.
-- Retrieval Policy: provide domain retrieval preferences, filters, and ranking parameters.
+The common contract lives under `internal/domainpolicy/contract` and provides:
+- `Name()`: stable policy name.
+- `ShouldProcess(EventContext)`: determine whether this domain processes the event type.
+- `ResolveScope(EventContext)`: resolve Core Scope from session context.
+- `ExtractionGuidance()`: supply domain-specific extraction guidance.
+- `ValidateCandidate(MemoryCandidate)`: validate domain memory types and generic constraints.
 
-Prefer focused contracts over one oversized interface:
+Model calls are handled by the Core `MemoryExtractor` Port and Provider Adapters. Policies do not own database connections, parse Agent files, or implement retrieval engines.
 
-```go
-type DomainPolicy interface {
-    Name() string
-    MemoryTypes() []MemoryTypeDefinition
-    Extraction() ExtractionPolicy
-    Relations() RelationPolicy
-    Retrieval() RetrievalPolicy
-}
-```
+Initial minimal built-in policies:
 
-Model calls belong to ModelProvider / Extraction Runtime. Policies do not hold database connections, parse Agent files, or implement their own retrieval engines.
+| Policy | Initial Memory Types | Scope / Input Boundary |
+|---|---|---|
+| Project Development | project_fact, decision, constraint, task, progress, bug, lesson_learned | Project Scope; maps a generic Adapter-provided `workspace_path` to a Project ID |
+| Emotional Companion | user_preference, personal_context, relationship_context, important_event, experience, goal | Personal Scope; initially processes direct user messages only, so Assistant output and tool results are not silently treated as user facts |
 
-Initial built-in policies:
-- Project Development: Project, Decision, Constraint, Task, Progress, Bug, etc.
-- Emotional Companion: Preference, PersonalContext, Relationship, Experience, ImportantEvent, etc.
+The policies are explicitly registered at startup through `internal/domainpolicy/registry`. The registry accepts only explicit in-process registrations; it does not scan directories, load Go plugins, or alter Core Schema.
 
-Both must use the same Core, repositories, and Retrieval Engine. Differences are expressed only through policy configuration and implementations.
+Both policies must share the same Core Domain, Memory Service, Storage Repository, and Retrieval Engine. Their differences are expressed through policy guidance, event selection, Scope resolution, and candidate validation.
+
+### 4.4.1 Agent Event Processing
+
+`internal/agent/application` is the integration layer between the Agent Contract and Core Application:
+1. Receive an in-memory Unified Session Event.
+2. Select a registered Domain Policy.
+3. Resolve Scope and call the MemoryExtractor.
+4. Validate candidates and invoke the Core Memory Service.
+5. Derive idempotency keys from stable EventID and deterministic candidate ordering.
+
+The Agent Event Processor does not persist Unified Events in an Event Store. Memory and Operation Ledger durability are handled by Core transactions and idempotency.
 
 ### 4.5 Independent Extensions
 

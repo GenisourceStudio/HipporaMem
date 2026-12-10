@@ -46,7 +46,7 @@ func run(ctx context.Context, manifestPath, datasetPath, dbPath, outPath string)
 	info, err := os.Stat(dbPath)
 	if err != nil { return fmt.Errorf("stat existing database: %w", err) }
 	if !info.Mode().IsRegular() { return fmt.Errorf("database path must be an existing regular file") }
-	store, err := sqlitecore.Open(ctx, dbPath)
+	store, err := sqlitecore.OpenReadOnly(ctx, dbPath)
 	if err != nil { return fmt.Errorf("open existing database: %w", err) }
 	defer store.Close()
 

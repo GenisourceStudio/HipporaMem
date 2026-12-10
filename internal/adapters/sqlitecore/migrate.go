@@ -93,11 +93,13 @@ func migrate(ctx context.Context, db *sql.DB) error {
 	if err := db.QueryRowContext(ctx, "SELECT COALESCE(MAX(version),0) FROM core_schema_migrations").Scan(&current); err != nil {
 		return fmt.Errorf("read core schema version: %w", err)
 	}
+	if current > schemaVersion {
+		return fmt.Errorf("database Core schema version %d is newer than supported version %d", current, schemaVersion)
+	}
 	for _, migration := range schemaMigrations {
 		if migration.version <= current { continue }
 		tx, err := db.BeginTx(ctx, nil)
 		if err != nil { return fmt.Errorf("begin schema migration %d: %w", migration.version, err) }
-		failed := false
 		for _, statement := range migration.statements {
 			if _, err := tx.ExecContext(ctx, statement); err != nil {
 				_ = tx.Rollback()
@@ -109,8 +111,6 @@ func migrate(ctx context.Context, db *sql.DB) error {
 			return fmt.Errorf("record core schema migration %d: %w", migration.version, err)
 		}
 		if err := tx.Commit(); err != nil { return fmt.Errorf("commit core schema migration %d: %w", migration.version, err) }
-		_ = failed
 	}
-	if current > schemaVersion { return fmt.Errorf("database Core schema version %d is newer than supported version %d", current, schemaVersion) }
 	return nil
 }

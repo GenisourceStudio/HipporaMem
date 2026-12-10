@@ -29,7 +29,8 @@ func main() {
 	goldVersion := flag.String("gold-version", "", "version assigned to the Gold Dataset")
 	releasedAt := flag.String("released-at", "", "Gold Release timestamp in RFC3339 format (required for reproducible release)")
 	outDir := flag.String("out-dir", "artifacts/consolidation-benchmark", "benchmark report output directory")
-	registryPath := flag.String("registry", "artifacts/consolidation-experiments.jsonl", "append-only experiment registry JSONL")
+	registryPath := flag.String("registry", "artifacts/consolidation-experiments.jsonl", "append-only legacy experiment registry JSONL")
+	sharedRegistryPath := flag.String("shared-registry", "", "optional domain-neutral memory evaluation registry JSONL")
 	compareRuns := flag.String("compare-runs", "", "compare two registered run IDs: baseline,candidate")
 	datasetPath := flag.String("dataset", "", "JSONL dataset path (default: embedded v1 fixture)")
 	datasetKind := flag.String("dataset-kind", "", "dataset provenance: synthetic or human_curated (required with -dataset)")
@@ -123,7 +124,13 @@ func main() {
 		}
 	}
 	if *manifestPath != "" {
-		entries, err := evaluation.RunBenchmarkManifest(*manifestPath, *outDir, *registryPath)
+		var entries []evaluation.RegistryEntry
+		var err error
+		if *sharedRegistryPath != "" {
+			entries, err = evaluation.RunBenchmarkManifest(*manifestPath, *outDir, *registryPath, *sharedRegistryPath)
+		} else {
+			entries, err = evaluation.RunBenchmarkManifest(*manifestPath, *outDir, *registryPath)
+		}
 		if err != nil { fail("run benchmark manifest: %v", err) }
 		fmt.Printf("completed %d benchmark runs; registry: %s\n", len(entries), *registryPath)
 		return

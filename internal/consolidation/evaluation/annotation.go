@@ -54,6 +54,7 @@ func ValidateAnnotations(dataset Dataset, annotations []Annotation) error {
 		if !expected[a.CaseID]{return fmt.Errorf("annotation references unknown case %q",a.CaseID)}
 		if strings.TrimSpace(a.AnnotatorID)==""{return fmt.Errorf("case %q annotation requires annotator ID",a.CaseID)}
 		if !validAction(a.ExpectedAction){return fmt.Errorf("case %q has invalid annotated action %q",a.CaseID,a.ExpectedAction)}
+		if err:=validateCase(Case{ID:a.CaseID,Description:"annotation",ExpectedAction:a.ExpectedAction,ExpectedTargetIDs:a.ExpectedTargetIDs,ExpectedSurvivorID:a.ExpectedSurvivorID,Labels:a.Labels});err!=nil{return fmt.Errorf("case %q annotation: %w",a.CaseID,err)}
 		if a.AnnotatedAt.IsZero(){return fmt.Errorf("case %q annotation timestamp is required",a.CaseID)}
 		key:=a.CaseID+"\x00"+a.AnnotatorID
 		if seen[key]{return fmt.Errorf("duplicate annotation for case %q by %q",a.CaseID,a.AnnotatorID)}

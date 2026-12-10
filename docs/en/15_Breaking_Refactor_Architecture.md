@@ -104,6 +104,18 @@ type AgentAdapter interface {
 
 CheckpointStore is a separate Runtime dependency; an Adapter does not need to own database persistence.
 
+### 4.1.1 First Adapter: Pi Agent
+
+The first format adapter is under `internal/agent/adapters/pi` and reads Pi Agent JSONL session files. Its current implementation boundary:
+- Discovery scans JSONL session files under a configurable directory (default `~/.pi/agent/sessions`).
+- The Reader is read-only and incremental. Its cursor combines a byte offset with a SHA-256 hash of the consumed prefix; incomplete trailing lines are not consumed.
+- Source fingerprints and cursor-prefix verification detect session replacement, truncation, or edits to already-read content.
+- The initial Normalizer emits text messages, tool results, compaction summaries, branch summaries, and custom messages.
+- Thinking blocks, image Base64 payloads, and tool-call arguments are excluded from the default memory input body.
+- Raw JSONL payloads exist only in the in-memory sync batch and are not written to Checkpoint or Core DB.
+
+The Adapter and synthetic JSONL fixture tests exist; end-to-end wiring into the Core Memory Orchestrator is not complete. Do not describe it as a fully production-integrated Pi connector. Every additional Agent requires its own Adapter and format fixtures.
+
 ### 4.2 Unified Session Event
 
 SessionEvent is a short-lived cross-Agent input contract, not a durable domain entity.
@@ -226,14 +238,14 @@ The fingerprint is a hash of the canonical operation request and detects reuse o
 
 ### 5.2 Agent Integration-owned data
 
-The Agent Integration module owns `adapter_checkpoints`. It may share the SQLite file with Core, but it is not part of the Core Memory Schema.
+The Agent Integration module owns `adapter_checkpoints`. It may share the same SQLite file with Core, but it is not part of the Core Memory Schema. Agent Integration uses its own `adapter_schema_migrations` namespace and version lifecycle.
 
 Suggested fields:
 - adapter_name, agent_id, session_id
-- cursor_json, source_fingerprint
+- cursor_value, source_fingerprint
 - last_event_key, updated_at
 
-Checkpoints store only metadata needed for incremental reads and recovery. If a source file is truncated, rewritten, or rotated, the Adapter must detect the fingerprint change and apply an explicit repositioning strategy.
+Checkpoints store only metadata required for incremental reads and recovery. They must never contain RawRecord payloads, SessionEvent bodies, or complete sessions. Core Schema migrations do not create or upgrade Agent Integration tables.
 
 ### 5.3 Extension-owned schemas
 

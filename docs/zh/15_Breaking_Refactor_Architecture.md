@@ -150,33 +150,38 @@ Core 不应识别 Cursor、Claude Code 等 Agent 产品，也不应判断当前�
 
 ### 4.4 Domain Policy
 
-Domain Policy 只定义“某个领域如何使用通用记忆能力”，不实现第二套 Memory Engine。
+Domain Policy 只定义“某个领域如何使用通用记忆能力”，不实现第二套 Memory Engine。Core 不依赖任何具体 Domain Policy 实现。
 
-策略职责：
-- Memory Type Policy：领域记忆类型和元数据约束。
-- Extraction Policy：从标准化事件中识别候选记忆。
-- Relation Policy：定义领域关系类型和候选关系。
-- Retrieval Policy：提供领域检索偏好、过滤器和排序参数。
+统一契约位于 `internal/domainpolicy/contract`，职责包括：
+- `Name()`：返回稳定的策略名称。
+- `ShouldProcess(EventContext)`：决定该领域是否处理此类事件。
+- `ResolveScope(EventContext)`：根据会话上下文解析 Core Scope。
+- `ExtractionGuidance()`：提供领域记忆抽取指导。
+- `ValidateCandidate(MemoryCandidate)`：校验候选记忆类型与通用约束。
 
-建议拆分契约，避免一个过大的接口：
+Model 调用由 Core 的 `MemoryExtractor` Port 与 Provider Adapter 负责；Domain Policy 不直接持有数据库连接、不解析 Agent 文件、不实现检索引擎。
 
-```go
-type DomainPolicy interface {
-    Name() string
-    MemoryTypes() []MemoryTypeDefinition
-    Extraction() ExtractionPolicy
-    Relations() RelationPolicy
-    Retrieval() RetrievalPolicy
-}
-```
+首批最小内置策略：
 
-模型调用由 ModelProvider / Extraction Runtime 负责；策略不直接持有数据库连接、不解析 Agent 文件、不自行实现检索引擎。
+| Policy | Memory Types（初始集合） | Scope / 输入边界 |
+|---|---|---|
+| Project Development | project_fact、decision、constraint、task、progress、bug、lesson_learned | Project Scope；可通过 Adapter 提供的通用 `workspace_path` 元数据映射 Project ID |
+| Emotional Companion | user_preference、personal_context、relationship_context、important_event、experience、goal | Personal Scope；首期只处理用户直接消息，避免把 Assistant 输出或工具结果当作用户事实 |
 
-首批内置策略：
-- Project Development：Project、Decision、Constraint、Task、Progress、Bug 等。
-- Emotional Companion：Preference、PersonalContext、Relationship、Experience、ImportantEvent 等。
+两个策略通过 `internal/domainpolicy/registry` 静态注册。Registry 只接受启动时显式注册的策略，不扫描目录、不使用动态 Go plugin，也不改变 Core Schema。
 
-两者必须共用同一 Core、Repository 和 Retrieval Engine；差异仅通过策略配置和策略实现体现。
+两者必须共用同一 Core Domain、Memory Service、Storage Repository 和 Retrieval Engine；差异仅通过 Policy 指令、事件筛选、Scope 解析和候选校验体现。
+
+### 4.4.1 Agent Event Processing
+
+`internal/agent/application` 是 Agent Contract 与 Core Application 之间的集成层：
+1. 接收内存中的 Unified Session Event。
+2. 选择已注册的 Domain Policy。
+3. 解析 Scope 并调用 MemoryExtractor。
+4. 校验候选后调用 Core Memory Service。
+5. 使用稳定 EventID 和候选序号构造幂等键。
+
+Agent Event Processor 不把 Unified Event 写入 Event Store。Memory 与 Operation Ledger 由 Core 的事务及幂等机制负责。
 
 ### 4.5 Independent Extensions
 

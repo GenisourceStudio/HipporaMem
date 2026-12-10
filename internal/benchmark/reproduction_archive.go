@@ -221,12 +221,47 @@ func verifyReproductionArchiveReportSet(archiveDir string, records []Reproductio
 	return nil
 }
 
-func verifyReproductionArchiveSnapshots(archiveDir string,records []ReproductionArchiveRecord)error{
-	dir:=filepath.Join(archiveDir,"snapshots");entries,err:=os.ReadDir(dir);if os.IsNotExist(err){return fmt.Errorf("archive snapshots directory is missing")};if err!=nil{return err}
-	known:=make(map[string]ReproductionArchiveRecord,len(records));for _,r:=range records{known[r.ReproductionID]=r}
-	for _,entry:=range entries{if entry.IsDir()||filepath.Ext(entry.Name())!=".json"{continue};data,err:=os.ReadFile(filepath.Join(dir,entry.Name()));if err!=nil{return err};var snap ReproductionArchiveSnapshot;if err:=json.Unmarshal(data,&snap);err!=nil{return fmt.Errorf("decode archive snapshot %s: %w",entry.Name(),err)}
-		if snap.SchemaVersion!=ReproductionArchiveSnapshotSchemaVersion||snap.ArchiveID==""||snap.SourceRegistrySHA256!=snap.ArchiveID||filepath.Base(entry.Name())!=snap.ArchiveID+".json"||len(snap.IncludedReproductionIDs)!=len(snap.Records){return fmt.Errorf("invalid archive snapshot %s",entry.Name())}
-		seen:=map[string]bool{};for i,id:=range snap.IncludedReproductionIDs{r:=snap.Records[i];if id!=r.ReproductionID||seen[id]{return fmt.Errorf("invalid reproduction IDs in archive snapshot %s",entry.Name())};seen[id]=true;current,ok:=known[id];if !ok||current.ReportSHA256!=r.ReportSHA256||current.ReportFile!=r.ReportFile{return fmt.Errorf("archive snapshot references missing or conflicting reproduction %q",id)}}
+func verifyReproductionArchiveSnapshots(archiveDir string, records []ReproductionArchiveRecord) error {
+	dir := filepath.Join(archiveDir, "snapshots")
+	entries, err := os.ReadDir(dir)
+	if os.IsNotExist(err) { return fmt.Errorf("archive snapshots directory is missing") }
+	if err != nil { return err }
+	if len(entries) == 0 { return fmt.Errorf("archive must contain at least one registry snapshot") }
+
+	known := make(map[string]ReproductionArchiveRecord, len(records))
+	for _, record := range records { known[record.ReproductionID] = record }
+	for _, entry := range entries {
+		if entry.IsDir() || filepath.Ext(entry.Name()) != ".json" {
+			return fmt.Errorf("invalid archive snapshot entry %q", entry.Name())
+		}
+		data, err := os.ReadFile(filepath.Join(dir, entry.Name()))
+		if err != nil { return err }
+		var snap ReproductionArchiveSnapshot
+		if err := json.Unmarshal(data, &snap); err != nil {
+			return fmt.Errorf("decode archive snapshot %s: %w", entry.Name(), err)
+		}
+		if snap.SchemaVersion != ReproductionArchiveSnapshotSchemaVersion ||
+			!validReproductionArchiveID(snap.ArchiveID) ||
+			snap.SourceRegistrySHA256 != snap.ArchiveID ||
+			entry.Name() != snap.ArchiveID+".json" ||
+			snap.CreatedAt.IsZero() ||
+			strings.TrimSpace(snap.SourceRegistryPath) == "" ||
+			len(snap.IncludedReproductionIDs) == 0 ||
+			len(snap.IncludedReproductionIDs) != len(snap.Records) {
+			return fmt.Errorf("invalid archive snapshot %s", entry.Name())
+		}
+		seen := make(map[string]bool, len(snap.IncludedReproductionIDs))
+		for i, id := range snap.IncludedReproductionIDs {
+			record := snap.Records[i]
+			if id != record.ReproductionID || seen[id] {
+				return fmt.Errorf("invalid reproduction IDs in archive snapshot %s", entry.Name())
+			}
+			seen[id] = true
+			current, ok := known[id]
+			if !ok || current != record {
+				return fmt.Errorf("archive snapshot references missing or conflicting reproduction %q", id)
+			}
+		}
 	}
 	return nil
 }

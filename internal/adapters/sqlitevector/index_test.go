@@ -56,7 +56,7 @@ func TestVectorIndexMigrationIsIdempotentAndIndependentlyOwned(t *testing.T) {
 	var coreVersion,vectorVersion int
 	if err:=index.db.QueryRow("SELECT MAX(version) FROM core_schema_migrations").Scan(&coreVersion);err!=nil { t.Fatal(err) }
 	if err:=index.db.QueryRow("SELECT MAX(version) FROM vector_index_schema_migrations").Scan(&vectorVersion);err!=nil { t.Fatal(err) }
-	if coreVersion!=2 || vectorVersion!=1 { t.Fatalf("migration versions core=%d vector=%d",coreVersion,vectorVersion) }
+	if coreVersion!=sqlitecoreSchemaVersionForTest() || vectorVersion!=1 { t.Fatalf("migration versions core=%d vector=%d",coreVersion,vectorVersion) }
 }
 
 func TestPutIfCurrentSkipsStaleMemoryRevision(t *testing.T) {
@@ -146,6 +146,8 @@ func TestDeleteMemoryIsIdempotentAndRemovesAllModels(t *testing.T) {
 		if len(rows)!=0 { t.Fatalf("vectors for %s remain after delete: %+v",model,rows) }
 	}
 }
+
+func sqlitecoreSchemaVersionForTest() int { return 3 }
 
 func hasTable(ctx context.Context,db *sql.DB,name string)(bool,error) {
 	var count int

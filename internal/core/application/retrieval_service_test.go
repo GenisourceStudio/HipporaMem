@@ -281,7 +281,7 @@ func TestRetrievalIncludesArchivedAcrossEveryRouteOnlyWhenRequested(t *testing.T
 	archived:=seedCoreMemory(t,store,"route-archived","archived vector candidate",scope,domain.MemoryArchived)
 
 	route:=&fixtureRetrievalRoute{name:"semantic",memories:[]domain.Memory{archived,active}}
-	service,err:=application.NewRetrievalServiceWithRoutes(store,[]application.MemorySearchRoute{route})
+	service,err:=application.NewRetrievalServiceWithRoutes(store,[]ports.MemorySearchRoute{route})
 	if err!=nil { t.Fatal(err) }
 
 	activeOnly,err:=service.Search(ctx,application.RetrievalInput{
@@ -300,7 +300,7 @@ func TestRetrievalIncludesArchivedAcrossEveryRouteOnlyWhenRequested(t *testing.T
 func TestRetrievalRouteFailureIsNotSilentlyIgnored(t *testing.T) {
 	store:=openRetrievalStore(t)
 	route:=&fixtureRetrievalRoute{name:"semantic",err:errors.New("embedding service unavailable")}
-	service,err:=application.NewRetrievalServiceWithRoutes(store,[]application.MemorySearchRoute{route})
+	service,err:=application.NewRetrievalServiceWithRoutes(store,[]ports.MemorySearchRoute{route})
 	if err!=nil { t.Fatal(err) }
 	_,err=service.Search(context.Background(),application.RetrievalInput{
 		Query:"query",VisibleScopes:[]domain.Scope{{Type:domain.ScopePersonal}},
@@ -314,7 +314,7 @@ func TestRetrievalRejectsDuplicateRouteNames(t *testing.T) {
 	store:=openRetrievalStore(t)
 	first:=&fixtureRetrievalRoute{name:"semantic"}
 	second:=&fixtureRetrievalRoute{name:"semantic"}
-	if _,err:=application.NewRetrievalServiceWithRoutes(store,[]application.MemorySearchRoute{first,second});err==nil {
+	if _,err:=application.NewRetrievalServiceWithRoutes(store,[]ports.MemorySearchRoute{first,second});err==nil {
 		t.Fatal("duplicate retrieval route names must be rejected")
 	}
 }

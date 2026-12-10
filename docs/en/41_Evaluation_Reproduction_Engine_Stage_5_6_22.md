@@ -213,3 +213,13 @@ The `verify-restored-reproduction-history` command now:
 The restored directory is therefore more than a collection of hash-checked JSON files: it contains enough metadata to independently re-validate Reproduction History identity relationships. Tests cover detection of a modified Status in the restore manifest.
 
 Boundary: this verifies consistency between reports and the restore manifest, not who originally issued the manifest. An attacker able to rewrite both a report and its manifest can recompute hashes; without a digital signature or external trust anchor, authenticity is not guaranteed.
+
+## Stage 5.6.31 — Restore Directory Strict Integrity
+
+Restore verification now validates the directory structure in addition to files referenced by the manifest:
+- `restore-manifest.json` must be a regular file; symlinks are rejected.
+- Every restored report must be a regular file; symlinks and other non-regular entries are rejected.
+- Unlisted directory entries are rejected so unverified reports or unrelated content cannot silently coexist with the restore set.
+- Every manifest record must still pass SHA-256, report identity, and Reproduction ID verification.
+
+Tests cover untracked files and symlinked reports. This keeps the directory's content set strictly aligned with its restore manifest.

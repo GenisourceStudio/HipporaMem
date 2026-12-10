@@ -55,7 +55,7 @@ func (r *Router) Resolve(event policycontract.EventContext)(policycontract.Polic
 
 	bestScore:=-1
 	bestPolicy:=""
-	tied:=make([]string,0,2)
+	tiedPolicies:=make(map[string]bool)
 	for _,route:=range r.routes {
 		if route.AgentID!="" && route.AgentID!=event.AgentID { continue }
 		if route.SessionID!="" && route.SessionID!=event.SessionID { continue }
@@ -67,13 +67,15 @@ func (r *Router) Resolve(event policycontract.EventContext)(policycontract.Polic
 		if score>bestScore {
 			bestScore=score
 			bestPolicy=route.PolicyName
-			tied=[]string{route.PolicyName}
+			tiedPolicies=map[string]bool{route.PolicyName:true}
 		} else if score==bestScore {
-			tied=append(tied,route.PolicyName)
+			tiedPolicies[route.PolicyName]=true
 		}
 	}
 	if bestScore<0 { return nil,fmt.Errorf("no Domain Policy route matches Agent %q Session %q",event.AgentID,event.SessionID) }
-	if len(tied)>1 {
+	if len(tiedPolicies)>1 {
+		tied:=make([]string,0,len(tiedPolicies))
+		for name:=range tiedPolicies { tied=append(tied,name) }
 		sort.Strings(tied)
 		return nil,fmt.Errorf("ambiguous Domain Policy routes at specificity %d: %s",bestScore,strings.Join(tied,", "))
 	}

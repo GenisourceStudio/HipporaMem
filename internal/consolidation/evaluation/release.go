@@ -14,12 +14,6 @@ import (
 
 const GoldReleaseSchemaVersion = "1"
 
-type DatasetKind string
-const (
-	DatasetKindSynthetic DatasetKind = "synthetic"
-	DatasetKindHumanCurated DatasetKind = "human_curated"
-)
-
 type GoldReleaseManifest struct {
 	ReleaseID string `json:"release_id"`
 	Kind DatasetKind `json:"kind"`

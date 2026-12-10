@@ -143,6 +143,8 @@ func (e *ConsolidationExecutor) nextID() (string, error) {
 	return id, nil
 }
 
+var _ ports.ConsolidationExecutor = (*ConsolidationExecutor)(nil)
+
 func applyCandidate(memory *domain.Memory, candidate domain.MemoryCandidate) {
 	memory.Type, memory.Content = candidate.Type, candidate.Content
 	memory.Importance, memory.Confidence = candidate.Importance, candidate.Confidence

@@ -35,8 +35,8 @@ func New(adapter contract.AgentAdapter, checkpoints contract.CheckpointStore, pr
 // record. If processing or checkpoint persistence fails, replay is safe only
 // when EventProcessor deduplicates by stable EventID.
 func (r *Runtime) SyncSession(ctx context.Context, ref contract.SessionRef) (SyncResult, error) {
-	if ref.AgentID == "" || ref.SessionID == "" {
-		return SyncResult{}, errors.New("AgentID and SessionID are required")
+	if ref.AgentID == "" || ref.SessionID == "" || ref.SourceID == "" {
+		return SyncResult{}, errors.New("AgentID, SessionID, and SourceID are required")
 	}
 	checkpoint, err := r.checkpoints.Load(ctx, ref, r.adapter.Name())
 	if err != nil {
@@ -54,8 +54,10 @@ func (r *Runtime) SyncSession(ctx context.Context, ref contract.SessionRef) (Syn
 
 	batch, err := r.adapter.Read(ctx, ref, checkpoint.Cursor)
 	if err != nil { return SyncResult{}, fmt.Errorf("read Agent session: %w", err) }
-	if checkpoint.SourceFingerprint != "" && batch.SourceFingerprint != "" &&
-		checkpoint.SourceFingerprint != batch.SourceFingerprint {
+	if batch.SourceFingerprint == "" {
+		return SyncResult{}, errors.New("Agent Adapter must provide a stable source fingerprint")
+	}
+	if checkpoint.SourceFingerprint != "" && checkpoint.SourceFingerprint != batch.SourceFingerprint {
 		return SyncResult{}, fmt.Errorf("%w: adapter=%s session=%s", contract.ErrSourceChanged, ref.AgentID, ref.SessionID)
 	}
 

@@ -228,6 +228,6 @@ Candidate + Scope + Idempotency Key
 - Bootstrap 提供显式 `PrepareConsolidation`、`ExecuteConsolidationPlan` 与一次性 `Consolidate` 入口，复用已配置的 Core Retrieval、LLM Client 和可选 Vector Index。需要崩溃后重试时，调用方应持久化 Plan 并调用 `ExecuteConsolidationPlan`；Pi Session ingestion 不会自动触发 Consolidation。
 - LLM Provider Adapter 使用现有共享 LLM Client 的 `CompleteNoThinking`，不在 Core 或 Domain 中引入模型 SDK。
 - 新增应用层单元测试，覆盖完整编排、低置信度拦截、跨 Scope 检索结果拒绝、同一不可变 Plan 重放、错误 Key 拒绝，以及 Matcher / Adjudicator / Executor 错误传播。
-- 新增 SQLite 集成测试：真实 Core Retrieval Matcher + fake Adjudicator + 真实 SQLite Consolidation Executor，验证从候选召回到 canonical Memory 更新的端到端路径。
+- 新增两层集成测试：其一使用真实 Core Retrieval Matcher + fake Adjudicator + 真实 SQLite Consolidation Executor；其二使用 synthetic Pi JSONL Session，贯通 Pi Adapter → Agent Runtime → Core Memory → Retrieval Matcher → fake Adjudicator → SQLite Consolidation Executor，验证 canonical Memory 更新。
 
-验证边界：集成测试使用 fake Adjudicator，不代表真实外部 LLM 服务已在线验证；Pi Session 原始数据也不在本阶段被自动送入 Consolidation。端到端自动化测试不需要真实 Ollama 或外部模型服务。
+验证边界：Pi 端到端测试使用 synthetic JSONL Session 与 fake Extractor / Adjudicator，不代表真实本地 Pi Session 或外部 LLM 服务已在线验证；Pi Session 原始数据不会被自动送入 Consolidation，测试通过显式调用应用层入口完成后半段。端到端自动化测试不需要真实 Ollama 或外部模型服务。

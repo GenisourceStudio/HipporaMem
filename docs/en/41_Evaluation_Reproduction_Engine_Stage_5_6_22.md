@@ -70,3 +70,26 @@ Additional reason codes:
 - `PROFILE_SCHEMA_UNSUPPORTED`
 
 `DECISION_NOT_FOUND` is reserved for a missing Release Decision in the ledger. Missing baseline or run references are classified as `REGISTRY_EVIDENCE_UNAVAILABLE`, keeping the evidence layers distinct.
+
+
+## Stage 5.6.24 — Reproduction History & Query
+
+After `reproduce-release` writes an immutable Reproduction Report, it appends a JSONL history record. This registry is separate from the Release Decision Ledger: one records replay attempts; the other records release decisions.
+
+### CLI
+
+```bash
+go run ./cmd/eval-registry -command reproduction-history -reproduction-registry artifacts/reproduction-history.jsonl -decision-id <decision-id> -reproduction-status IDENTICAL
+go run ./cmd/eval-registry -command inspect-reproduction -reproduction-registry artifacts/reproduction-history.jsonl -reproduction-id <reproduction-id>
+go run ./cmd/eval-registry -command verify-reproduction -reproduction-registry artifacts/reproduction-history.jsonl -reproduction-id <reproduction-id>
+```
+
+### Registry record
+
+Each record contains `reproduction_id`, `original_decision_id`, `status`, `reason_code`, `report_path`, `report_sha256`, and `recorded_at`. The reproduction ID is the SHA-256 digest of the report's exact bytes. This content-addressed ID prevents duplicate registration of the same report without introducing a self-referential field into the report.
+
+The registry is append-only. Queries support Decision ID and Status filters. Verification recomputes the report digest and checks its schema, Decision ID, status, and reason code against the registry entry.
+
+### Integrity boundaries
+
+This is an append-only JSONL record intended for a local single-writer workflow. Duplicate detection uses load-then-append and does not provide cross-process transactional concurrency. SHA-256 detects report changes; it is not a digital signature or protection against a malicious administrator. Report paths depend on the filesystem layout at invocation time. Moving reports requires a deliberate archive/path-management strategy; the registry is not a self-contained archive.

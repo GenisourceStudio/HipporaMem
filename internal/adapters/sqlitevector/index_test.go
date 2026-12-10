@@ -2,7 +2,7 @@ package sqlitevector
 
 import (
 	"context"
-	"errors"
+	"database/sql"
 	"path/filepath"
 	"testing"
 	"time"
@@ -54,7 +54,7 @@ func TestVectorIndexMigrationIsIdempotentAndIndependentlyOwned(t *testing.T) {
 	}
 	// Vector schema is intentionally separate from Core's migration version.
 	var coreVersion,vectorVersion int
-	if err:=coreDBQuery(core,"SELECT MAX(version) FROM core_schema_migrations",&coreVersion);err!=nil { t.Fatal(err) }
+	if err:=index.db.QueryRow("SELECT MAX(version) FROM core_schema_migrations").Scan(&coreVersion);err!=nil { t.Fatal(err) }
 	if err:=index.db.QueryRow("SELECT MAX(version) FROM vector_index_schema_migrations").Scan(&vectorVersion);err!=nil { t.Fatal(err) }
 	if coreVersion!=2 || vectorVersion!=1 { t.Fatalf("migration versions core=%d vector=%d",coreVersion,vectorVersion) }
 }
@@ -142,14 +142,9 @@ func TestDeleteMemoryIsIdempotentAndRemovesAllModels(t *testing.T) {
 	}
 }
 
-func hasTable(ctx context.Context,db interface{ QueryRowContext(context.Context,string,...any)*sql.Row },name string)(bool,error) {
+func hasTable(ctx context.Context,db *sql.DB,name string)(bool,error) {
 	var count int
 	err:=db.QueryRowContext(ctx,"SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name=?",name).Scan(&count)
 	return count>0,err
 }
 
-func coreDBQuery(core *sqlitecore.Store,query string,destination *int)error {
-	return core.RawDBForTest().QueryRow(query).Scan(destination)
-}
-
-var _ = errors.Is

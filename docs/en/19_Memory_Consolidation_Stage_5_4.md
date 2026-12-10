@@ -62,7 +62,7 @@ SQLite currently uses `BEGIN IMMEDIATE`, allowing reads and writes after the tra
 
 ### 4.1 Required Decision Contract Changes
 
-The current Decision does not identify a Merge Survivor. Execution must not infer one from target array order. Add an explicit `SurvivorID`, and require it to be one of the Targets.
+The current Decision does not identify a Merge Survivor. Execution must not infer one from target array order. Add an explicit `SurvivorID`, require it to be one of the Targets, and reject it for every non-MERGE action. LLM output must provide `survivor_id`; never infer it from array order.
 
 For RELATE, Candidate is a newly created Memory; relation direction is fixed as new Memory → existing target. Every relation TargetID must be among the validated Targets. The model cannot choose an arbitrary source ID.
 
@@ -110,7 +110,7 @@ The Vector Index is not the canonical source of truth.
 
 ## 8. Stage 5.4 Implementation Breakdown
 
-1. **5.4.1 Domain Contract:** Add Merge Survivor, Plan ID/Fingerprint, execution results, and stale-plan errors.
+1. **5.4.1 Domain Contract:** Add explicit Merge Survivor and a stable Plan Fingerprint with tests. Existing `Plan.ID` already provides the plan identifier; Core stale-plan / idempotency errors belong in the Core Application layer.
 2. **5.4.2 Core DTO / Port:** Define a Core execution request that does not depend on Consolidation Domain.
 3. **5.4.3 Atomic Core Application:** Implement Create / Update / Merge / Relate in one Unit of Work.
 4. **5.4.4 Idempotency:** Extend Operation Type and ledger for same-transaction replay.
@@ -126,7 +126,13 @@ The Vector Index is not the canonical source of truth.
 - No automatic migration, rewriting, or deletion of historical relations.
 - No LLM Prompt / Provider dependency in Core.
 
-## 10. Acceptance Criteria
+## 10. Stage 5.4.1 Contract Delivered
+
+- `Decision.SurvivorID` is valid only for MERGE and must be one of `Decision.Targets`.
+- LLM JSON explicitly returns `survivor_id`.
+- `Plan.Fingerprint()` uses SHA-256, normalizes Target and Relation ordering, and excludes envelope metadata such as Plan ID / CreatedAt.
+
+## 11. Acceptance Criteria
 
 - Core packages do not depend on Consolidation packages.
 - Target revision checks occur inside the same transaction.

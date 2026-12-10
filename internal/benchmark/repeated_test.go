@@ -5,12 +5,13 @@ import "testing"
 func floatPtr(v float64) *float64 { return &v }
 
 func repeatedFixture() []MetricSnapshot {
-	base := MetricSnapshot{Domain:"retrieval",DatasetKind:DatasetKindSynthetic,DatasetVersion:"v1",DatasetFingerprint:"fp",Metrics:map[string]MetricValue{
-		"mrr":{Direction:MetricHigherIsBetter,Samples:10},
-		"ece":{Direction:MetricLowerIsBetter,Samples:10},
-	}}
-	a,b,c := base,base,base
-	a.RunID,b.RunID,c.RunID = "run-a","run-b","run-c"
+	makeSnapshot := func(id string) MetricSnapshot {
+		return MetricSnapshot{Domain:"retrieval",RunID:id,DatasetKind:DatasetKindSynthetic,DatasetVersion:"v1",DatasetFingerprint:"fp",Metrics:map[string]MetricValue{
+			"mrr":{Direction:MetricHigherIsBetter,Samples:10},
+			"ece":{Direction:MetricLowerIsBetter,Samples:10},
+		}}
+	}
+	a,b,c := makeSnapshot("run-a"),makeSnapshot("run-b"),makeSnapshot("run-c")
 	a.Metrics["mrr"] = MetricValue{Value:.8,Direction:MetricHigherIsBetter,Samples:10}
 	b.Metrics["mrr"] = MetricValue{Value:.7,Direction:MetricHigherIsBetter,Samples:10}
 	c.Metrics["mrr"] = MetricValue{Value:.9,Direction:MetricHigherIsBetter,Samples:10}

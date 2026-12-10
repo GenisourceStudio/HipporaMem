@@ -87,7 +87,17 @@ func ArchiveReproductionHistory(historyPath, archiveDir string) (ReproductionArc
 
 func writeImmutableFile(path string,data []byte)error{
 	f,err:=os.OpenFile(path,os.O_CREATE|os.O_EXCL|os.O_WRONLY,0o600)
-	if err!=nil{if !os.IsExist(err){return err};existing,e:=os.ReadFile(path);if e!=nil{return e};if string(existing)!=string(data){return fmt.Errorf("immutable snapshot already exists with different content")};return nil}
+	if err!=nil{
+		if !os.IsExist(err){return err}
+		existing,e:=os.ReadFile(path);if e!=nil{return e}
+		var oldSnapshot,newSnapshot ReproductionArchiveSnapshot
+		if e:=json.Unmarshal(existing,&oldSnapshot);e!=nil{return fmt.Errorf("decode existing immutable snapshot: %w",e)}
+		if e:=json.Unmarshal(data,&newSnapshot);e!=nil{return e}
+		oldSnapshot.CreatedAt=time.Time{};newSnapshot.CreatedAt=time.Time{}
+		oldBytes,_:=json.Marshal(oldSnapshot);newBytes,_:=json.Marshal(newSnapshot)
+		if string(oldBytes)!=string(newBytes){return fmt.Errorf("immutable snapshot already exists with different content")}
+		return nil
+	}
 	if _,err:=f.Write(data);err!=nil{_ = f.Close();_ = os.Remove(path);return err};if err:=f.Sync();err!=nil{_ = f.Close();_ = os.Remove(path);return err};return f.Close()
 }
 

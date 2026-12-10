@@ -44,3 +44,23 @@ The default report path is `artifacts/reproductions/<decision-id>.json`. Overrid
 This is **offline decision replay**. It recomputes evaluation metrics and gates over stored reports; it does not invoke the original LLM, Agent, embedding model, or external service again, and therefore does not establish reproducibility of model generation. Replay requires the original registries, profile, and report files to remain accessible. Keep the working directory and path resolution consistent.
 
 Hash checks detect accidental changes but are not digital signatures, trusted timestamps, or tamper-proof protection against an administrator who can rewrite the files. CI uses synthetic fixtures and validates the engineering path only; it does not represent real user memory or production model quality.
+
+## Stage 5.6.23 — Reproduction Diagnostics
+
+The Reproduction Report schema is upgraded to `release-reproduction-report-v2` and adds:
+
+- `differences`: field-level differences containing a JSON Path, a difference kind (`ADDED` / `REMOVED` / `CHANGED`), and original/reproduced values.
+- `differences_truncated`: true when more than 100 differences are found, preventing unbounded report growth.
+- Stable `reason_code` values that distinguish missing/hash-invalid/unsupported artifacts, unavailable or hash-invalid baseline/profile/run evidence, registry errors, and replay execution failures.
+
+Diffs are computed over JSON-serialized Release Artifacts, excluding the derived `decision_id`. Arrays are compared in original order; object keys are traversed lexicographically for stable output. Difference values may contain evaluation evidence; do not treat reports as sanitized public artifacts.
+
+Common reason codes:
+- `DECISION_NOT_FOUND`
+- `ARTIFACT_HASH_MISMATCH`
+- `ARTIFACT_SCHEMA_UNSUPPORTED`
+- `BASELINE_EVIDENCE_UNAVAILABLE` / `BASELINE_HASH_MISMATCH`
+- `PROFILE_EVIDENCE_UNAVAILABLE` / `PROFILE_HASH_MISMATCH`
+- `RUN_EVIDENCE_UNAVAILABLE` / `RUN_HASH_MISMATCH`
+- `REGISTRY_EVIDENCE_UNAVAILABLE`
+- `REPLAY_EXECUTION_FAILED`

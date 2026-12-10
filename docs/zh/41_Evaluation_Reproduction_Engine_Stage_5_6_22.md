@@ -300,3 +300,17 @@ Restore 验证现在在读取 Manifest 前校验输出根路径，并加强 Mani
 - 保留 SchemaVersion、ReproductionID、ReportFile 和重复 ID 校验。
 
 新增回归测试覆盖错误摘要、空决策 ID、未知状态和非法时间戳。上述校验发生在归档报告读取和快照对齐之前，防止无效 Manifest 记录进入后续验证流程。
+
+
+## Stage 5.6.38 — Archive Snapshot Coverage Integrity
+
+归档验证现在要求 Manifest 中的每一条 Reproduction 记录，至少被一个 Registry Snapshot 完整覆盖。
+
+- 校验 Snapshot 时记录已覆盖的 Reproduction ID。
+- 所有 Snapshot 校验完成后，逐条确认 Manifest 记录均已被覆盖。
+- 缺少覆盖的记录会导致 Archive verification 失败。
+- 多个 Snapshot 允许包含相同记录；覆盖要求是至少一次，不要求每个 Snapshot 都包含全部记录。
+
+新增回归测试：构建包含两条 Reproduction 记录的归档，篡改 Snapshot，同时删除其中一条记录及其 ID，验证归档检查能够发现覆盖缺口。
+
+该校验保证 Archive Manifest 与 Snapshot 集合之间具有完整的引用覆盖关系；不代表对原始 Registry 文件内容进行密码学真实性认证。

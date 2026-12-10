@@ -8,8 +8,8 @@ import (
 
 func TestReadAnnotationsJSONL(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "annotations.jsonl")
-	data := "{\"case_id\":\"case-1\",\"annotator_id\":\"a\",\"expected_action\":\"noop\",\"annotated_at\":\"2026-12-11T00:00:00Z\"}\\n" +
-		"{\"case_id\":\"case-1\",\"annotator_id\":\"b\",\"expected_action\":\"noop\",\"annotated_at\":\"2026-12-11T00:01:00Z\"}\\n"
+	data := "{\"case_id\":\"case-1\",\"annotator_id\":\"a\",\"expected_action\":\"noop\",\"annotated_at\":\"2026-12-11T00:00:00Z\"}\n" +
+		"{\"case_id\":\"case-1\",\"annotator_id\":\"b\",\"expected_action\":\"noop\",\"annotated_at\":\"2026-12-11T00:01:00Z\"}\n"
 	if err := os.WriteFile(path, []byte(data), 0o600); err != nil { t.Fatal(err) }
 	items, err := readAnnotations(path)
 	if err != nil { t.Fatal(err) }
@@ -20,7 +20,7 @@ func TestReadAnnotationsJSONL(t *testing.T) {
 
 func TestReadAnnotationsRejectsMalformedLine(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "annotations.jsonl")
-	if err := os.WriteFile(path, []byte("{not-json}\\n"), 0o600); err != nil { t.Fatal(err) }
+	if err := os.WriteFile(path, []byte("{not-json}\n"), 0o600); err != nil { t.Fatal(err) }
 	if _, err := readAnnotations(path); err == nil { t.Fatal("expected malformed JSONL to fail") }
 }
 

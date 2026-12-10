@@ -29,7 +29,7 @@ func TestConsolidationRequestValidateActions(t *testing.T) {
 	if err:=relate.Validate(); err!=nil { t.Fatalf("valid relate rejected: %v",err) }
 	noop:=base; noop.Action=ConsolidationNoop; noop.Targets=nil; noop.Proposed=nil
 	if err:=noop.Validate(); err!=nil { t.Fatalf("valid noop rejected: %v",err) }
-	conflict:=noop; conflict.Action=ConsolidationConflict
+	conflict:=base; conflict.Action=ConsolidationConflict; conflict.Proposed=nil
 	if err:=conflict.Validate(); err!=nil { t.Fatalf("valid conflict rejected: %v",err) }
 }
 

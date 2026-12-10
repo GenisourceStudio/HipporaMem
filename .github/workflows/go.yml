@@ -40,6 +40,29 @@ jobs:
             -comparison /tmp/consolidation-comparison.json \
             -min-action-accuracy 0
 
+      - name: Smoke test slice quality gates and repeated-run statistics
+        run: |
+          cat > /tmp/slice-gates.json <<'EOF'
+          {
+            "by_expected_action": {
+              "create": {
+                "min_action_accuracy": 0
+              }
+            }
+          }
+          EOF
+          go run ./cmd/eval-consolidation \
+            -predictions internal/consolidation/evaluation/testdata/predictions_v1.example.jsonl \
+            -slice-gates /tmp/slice-gates.json \
+            -json /tmp/consolidation-slice-report.json
+          jq -s '.[0] as $report | [$report, $report]' \
+            /tmp/consolidation-slice-report.json \
+            /tmp/consolidation-slice-report.json > /tmp/consolidation-repeated.json
+          go run ./cmd/eval-consolidation \
+            -predictions internal/consolidation/evaluation/testdata/predictions_v1.example.jsonl \
+            -repeated-reports /tmp/consolidation-repeated.json \
+            -repeated-summary /tmp/consolidation-repeated-summary.json
+
       - name: Run race detector
         run: go test -race ./...
 

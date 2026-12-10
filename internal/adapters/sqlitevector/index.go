@@ -152,10 +152,11 @@ func (ix *Index) ListVectors(ctx context.Context,modelID string,scopes []domain.
 	if len(scopeClauses)==0 { return []ports.StoredVector{},nil }
 
 	statusClause:="m.status=?"
-	args=append(args,string(domain.MemoryActive))
 	if includeArchived {
 		statusClause="m.status IN (?,?)"
 		args=append(args,string(domain.MemoryActive),string(domain.MemoryArchived))
+	} else {
+		args=append(args,string(domain.MemoryActive))
 	}
 	query:="SELECT v.memory_id,v.vector_payload,v.memory_updated_at "+
 		"FROM memory_vectors v INNER JOIN memories m ON m.id=v.memory_id AND m.updated_at=v.memory_updated_at "+

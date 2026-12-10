@@ -40,6 +40,9 @@ func TestOpenCreatesCoreSchemaAndMigrationsAreIdempotent(t *testing.T) {
 	var mode string
 	if err := store.db.QueryRow("PRAGMA journal_mode").Scan(&mode); err != nil { t.Fatalf("read journal mode: %v", err) }
 	if mode != "wal" { t.Fatalf("journal mode = %q, want wal", mode) }
+	var version int
+	if err := store.db.QueryRow("SELECT MAX(version) FROM core_schema_migrations").Scan(&version); err != nil { t.Fatal(err) }
+	if version != schemaVersion { t.Fatalf("Core schema version = %d, want %d", version, schemaVersion) }
 }
 
 

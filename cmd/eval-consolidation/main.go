@@ -3,12 +3,15 @@
 package main
 
 import (
+	"bufio"
 	"encoding/json"
 	"flag"
 	"fmt"
 	"math"
 	"os"
+	"path/filepath"
 	"strings"
+	"time"
 
 	"hippora/internal/consolidation/evaluation"
 )
@@ -17,6 +20,14 @@ func main() {
 	manifestPath := flag.String("manifest", "", "benchmark manifest JSON; runs experiments and exits")
 	validateDatasetPath := flag.String("validate-dataset", "", "validate a dataset JSONL and print governance report")
 	diffDatasets := flag.String("diff-datasets", "", "compare two dataset JSONL paths: old,new")
+	annotationReviewPath := flag.String("annotation-review", "", "review two-annotator JSONL annotations against -source-dataset")
+	goldReleaseDir := flag.String("gold-release", "", "build and publish a Gold Release directory")
+	verifyGoldReleaseDir := flag.String("verify-gold-release", "", "verify a Gold Release directory and its source evidence")
+	sourceDatasetPath := flag.String("source-dataset", "", "source dataset JSONL for annotation review or Gold Release")
+	annotationsPath := flag.String("annotations", "", "two-annotator JSONL file")
+	adjudicationsPath := flag.String("adjudications", "", "adjudications JSON array file")
+	goldVersion := flag.String("gold-version", "", "version assigned to the Gold Dataset")
+	releasedAt := flag.String("released-at", "", "Gold Release timestamp in RFC3339 format (required for reproducible release)")
 	outDir := flag.String("out-dir", "artifacts/consolidation-benchmark", "benchmark report output directory")
 	registryPath := flag.String("registry", "artifacts/consolidation-experiments.jsonl", "append-only experiment registry JSONL")
 	compareRuns := flag.String("compare-runs", "", "compare two registered run IDs: baseline,candidate")
@@ -66,6 +77,46 @@ func main() {
 		if err != nil { fail("encode dataset diff: %v", err) }
 		fmt.Fprintln(os.Stdout, string(encoded))
 		return
+	}
+	if *annotationReviewPath != "" || *goldReleaseDir != "" || *verifyGoldReleaseDir != "" {
+		if *sourceDatasetPath == "" || *annotationsPath == "" { fail("annotation and Gold Release commands require -source-dataset and -annotations") }
+		source, err := readDataset(*sourceDatasetPath)
+		if err != nil { fail("read source dataset: %v", err) }
+		annotations, err := readAnnotations(*annotationsPath)
+		if err != nil { fail("read annotations: %v", err) }
+		if *annotationReviewPath != "" {
+			reviews, err := evaluation.ReviewAnnotations(source, annotations)
+			if err != nil { fail("review annotations: %v", err) }
+			encoded, err := json.MarshalIndent(reviews, "", "  ")
+			if err != nil { fail("encode annotation review: %v", err) }
+			if err := os.WriteFile(*annotationReviewPath, encoded, 0o644); err != nil { fail("write annotation review: %v", err) }
+			fmt.Printf("reviewed %d cases; report: %s\\n", len(reviews), *annotationReviewPath)
+			return
+		}
+		adjudications, err := readAdjudications(*adjudicationsPath)
+		if err != nil { fail("read adjudications: %v", err) }
+		if *goldReleaseDir != "" {
+			if strings.TrimSpace(*goldVersion) == "" || strings.TrimSpace(*releasedAt) == "" { fail("-gold-release requires -gold-version and -released-at (RFC3339)") }
+			stamp, err := time.Parse(time.RFC3339, *releasedAt)
+			if err != nil { fail("parse -released-at: %v", err) }
+			release, err := evaluation.BuildGoldRelease(*goldVersion, source, annotations, adjudications, stamp)
+			if err != nil { fail("build Gold Release: %v", err) }
+			if err := evaluation.WriteGoldRelease(*goldReleaseDir, release); err != nil { fail("write Gold Release: %v", err) }
+			fmt.Printf("published Gold Release %s (%d cases): %s\\n", release.Manifest.ReleaseID, release.Manifest.CaseCount, *goldReleaseDir)
+			return
+		}
+		if *verifyGoldReleaseDir != "" {
+			var release evaluation.GoldRelease
+			datasetBytes, err := os.ReadFile(filepath.Join(*verifyGoldReleaseDir, "dataset.json"))
+			if err != nil { fail("read released dataset: %v", err) }
+			if err := json.Unmarshal(datasetBytes, &release.Dataset); err != nil { fail("decode released dataset: %v", err) }
+			manifestBytes, err := os.ReadFile(filepath.Join(*verifyGoldReleaseDir, "manifest.json"))
+			if err != nil { fail("read release manifest: %v", err) }
+			if err := json.Unmarshal(manifestBytes, &release.Manifest); err != nil { fail("decode release manifest: %v", err) }
+			if err := evaluation.VerifyGoldReleaseEvidence(release, source, annotations, adjudications); err != nil { fail("verify Gold Release: %v", err) }
+			fmt.Printf("verified Gold Release %s (%d cases)\\n", release.Manifest.ReleaseID, release.Manifest.CaseCount)
+			return
+		}
 	}
 	if *manifestPath != "" {
 		entries, err := evaluation.RunBenchmarkManifest(*manifestPath, *outDir, *registryPath)
@@ -174,4 +225,31 @@ func readDataset(path string) (evaluation.Dataset, error) {
 	if err != nil { return evaluation.Dataset{}, err }
 	defer f.Close()
 	return evaluation.LoadJSONL(f)
+}
+
+func readAnnotations(path string) ([]evaluation.Annotation, error) {
+	f, err := os.Open(path)
+	if err != nil { return nil, err }
+	defer f.Close()
+	scanner := bufio.NewScanner(f)
+	scanner.Buffer(make([]byte, 4096), 4*1024*1024)
+	var items []evaluation.Annotation
+	for line := 1; scanner.Scan(); line++ {
+		raw := strings.TrimSpace(scanner.Text())
+		if raw == "" || strings.HasPrefix(raw, "#") { continue }
+		var item evaluation.Annotation
+		if err := json.Unmarshal([]byte(raw), &item); err != nil { return nil, fmt.Errorf("decode annotation line %d: %w", line, err) }
+		items = append(items, item)
+	}
+	if err := scanner.Err(); err != nil { return nil, err }
+	return items, nil
+}
+
+func readAdjudications(path string) ([]evaluation.Adjudication, error) {
+	if strings.TrimSpace(path) == "" { return nil, nil }
+	data, err := os.ReadFile(path)
+	if err != nil { return nil, err }
+	var items []evaluation.Adjudication
+	if err := json.Unmarshal(data, &items); err != nil { return nil, fmt.Errorf("adjudications must be a JSON array: %w", err) }
+	return items, nil
 }

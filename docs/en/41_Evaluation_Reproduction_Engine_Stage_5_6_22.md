@@ -236,3 +236,15 @@ Archive verification now validates the complete directory layout before reading 
 - Structural checks run before archive content is read, preventing symlink traversal to external files.
 
 This provides directory-structure and file-type integrity checks, not digital signatures or source authenticity.
+
+
+## Stage 5.6.33 — Archive Manifest-to-Directory Exact Set Integrity
+
+Archive verification now requires an exact match between the manifest and the report files in the archive root:
+
+- Every manifest record must have its corresponding `<reproduction_id>.json` file.
+- A root-level report whose filename is a valid 64-character Reproduction ID is still rejected when it has no manifest record.
+- A missing report referenced by the manifest makes the archive structurally invalid before report contents are read.
+- This complements Stage 5.6.32 file-type and symlink checks: valid naming alone no longer makes an unregistered file part of the archive.
+
+Tests cover both a valid-looking but unregistered report and a report missing from the archive directory. This remains local archive structure and integrity validation; it does not provide digital signatures or source authenticity.

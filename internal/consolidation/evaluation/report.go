@@ -60,6 +60,13 @@ func LoadPredictionsJSONL(r io.Reader) ([]Prediction, error) {
 }
 
 func BuildReport(dataset Dataset, predictions []Prediction, experiment Experiment, bins int) (Report, error) {
+	return BuildReportWithDatasetKind(dataset, predictions, experiment, bins, DatasetKindSynthetic)
+}
+
+// BuildReportWithDatasetKind builds a report while explicitly preserving the
+// dataset's curation provenance.
+func BuildReportWithDatasetKind(dataset Dataset, predictions []Prediction, experiment Experiment, bins int, kind DatasetKind) (Report, error) {
+	if err := validateDatasetKind(kind); err != nil { return Report{}, err }
 	if experiment.DatasetVersion != "" && experiment.DatasetVersion != dataset.Version {
 		return Report{}, fmt.Errorf("experiment dataset version %q does not match loaded dataset %q", experiment.DatasetVersion, dataset.Version)
 	}
@@ -72,7 +79,7 @@ func BuildReport(dataset Dataset, predictions []Prediction, experiment Experimen
 	fingerprint, err := DatasetFingerprint(dataset)
 	if err != nil { return Report{}, fmt.Errorf("fingerprint dataset: %w", err) }
 	report := Report{
-		GeneratedAt: time.Now().UTC(), DatasetKind: DatasetKindSynthetic, DatasetFingerprint: fingerprint, CalibrationBins: bins, Experiment: experiment, Overall: overall,
+		GeneratedAt: time.Now().UTC(), DatasetKind: kind, DatasetFingerprint: fingerprint, CalibrationBins: bins, Experiment: experiment, Overall: overall,
 		ByExpectedAction: map[string]SliceMetrics{}, ByLabel: map[string]SliceMetrics{},
 	}
 	actionCases := map[string][]Case{}

@@ -1,0 +1,21 @@
+{
+  "schema_version": "evaluation-profile-v1",
+  "profile_id": "retrieval-synthetic-v1",
+  "domain": "retrieval",
+  "dataset_kind": "synthetic",
+  "dataset_version": "v1",
+  "required_metrics": [
+    "mrr",
+    "precision_at_10",
+    "recall_at_10",
+    "ndcg_at_10",
+    "hit_rate_at_10"
+  ],
+  "comparison_gates": {
+    "mrr": { "min": 0.0 },
+    "ndcg_at_10": { "min": 0.0 }
+  },
+  "repeated_gates": {
+    "mrr": { "min_mean": 0.0, "max_std_dev": 1.0 }
+  }
+}

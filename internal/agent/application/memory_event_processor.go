@@ -17,6 +17,7 @@ import (
 	"hippora/internal/core/domain"
 	"hippora/internal/core/ports"
 	policycontract "hippora/internal/domainpolicy/contract"
+	policyregistry "hippora/internal/domainpolicy/registry"
 )
 
 type MemoryEventProcessor struct {
@@ -37,6 +38,19 @@ func NewMemoryEventProcessor(
 	return &MemoryEventProcessor{
 		memories:memories,extractor:extractor,policy:policy,maxCandidates:20,
 	},nil
+}
+
+
+func NewRegisteredMemoryEventProcessor(
+	memories *coreapp.MemoryService,
+	extractor ports.MemoryExtractor,
+	registry *policyregistry.Registry,
+	policyName string,
+) (*MemoryEventProcessor,error) {
+	if registry==nil { return nil,errors.New("Domain Policy Registry is required") }
+	policy,err:=registry.Get(policyName)
+	if err!=nil { return nil,err }
+	return NewMemoryEventProcessor(memories,extractor,policy)
 }
 
 func (p *MemoryEventProcessor) WithMaxCandidates(limit int) *MemoryEventProcessor {

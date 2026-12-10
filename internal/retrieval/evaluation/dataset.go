@@ -73,3 +73,19 @@ func validateCase(c Case) error {
 	}
 	return nil
 }
+
+func LoadPredictionsJSONL(r io.Reader) ([]Prediction, error) {
+	scanner := bufio.NewScanner(r)
+	scanner.Buffer(make([]byte, 4096), 4*1024*1024)
+	var predictions []Prediction
+	for line := 1; scanner.Scan(); line++ {
+		raw := bytes.TrimSpace(scanner.Bytes())
+		if len(raw) == 0 || raw[0] == '#' { continue }
+		var prediction Prediction
+		if err := json.Unmarshal(raw, &prediction); err != nil { return nil, fmt.Errorf("decode prediction line %d: %w", line, err) }
+		predictions = append(predictions, prediction)
+	}
+	if err := scanner.Err(); err != nil { return nil, err }
+	if len(predictions) == 0 { return nil, errors.New("prediction file is empty") }
+	return predictions, nil
+}

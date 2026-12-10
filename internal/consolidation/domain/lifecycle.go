@@ -44,6 +44,12 @@ func (r PlanRecord) Validate() error {
 	}
 	if r.CreatedAt.IsZero() || r.UpdatedAt.IsZero() { return errors.New("plan lifecycle timestamps are required") }
 	if r.UpdatedAt.Before(r.CreatedAt) { return errors.New("plan updated_at cannot precede created_at") }
+	if !r.CreatedAt.Equal(r.Plan.CreatedAt) { return errors.New("plan record created_at must match immutable plan created_at") }
+	if r.ApprovedAt != nil {
+		if r.ApprovedAt.IsZero() || r.ApprovedAt.Before(r.CreatedAt) || r.ApprovedAt.After(r.UpdatedAt) {
+			return errors.New("plan approval timestamp is outside the lifecycle interval")
+		}
+	}
 	switch r.Status {
 	case PlanApplied:
 		if r.AppliedAt == nil || r.AppliedAt.IsZero() { return errors.New("applied plan requires applied_at") }

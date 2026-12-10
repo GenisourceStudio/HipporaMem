@@ -18,5 +18,6 @@ var (
 type PlanRepository interface {
 	SavePrepared(context.Context, consolidation.PlanRecord) error
 	Get(context.Context, string) (consolidation.PlanRecord, error)
+	Approve(context.Context, string, string, time.Time) (consolidation.PlanRecord, error)
 	Transition(context.Context, string, consolidation.PlanStatus, consolidation.PlanStatus, string, time.Time) (consolidation.PlanRecord, error)
 }

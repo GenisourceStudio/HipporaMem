@@ -105,6 +105,7 @@ func (r ConsolidationRequest) Validate() error {
 	case ConsolidationNoop:
 		if len(r.Targets) != 0 || r.Proposed != nil || len(r.Relations) != 0 || r.SurvivorID != "" { return errors.New("noop must not contain mutation instructions") }
 	case ConsolidationConflict:
+		if len(r.Targets) == 0 { return errors.New("conflict requires at least one pinned target") }
 		if r.Proposed != nil || len(r.Relations) != 0 || r.SurvivorID != "" { return errors.New("conflict must not contain mutation instructions") }
 	default: return fmt.Errorf("unsupported consolidation action %q", r.Action)
 	}

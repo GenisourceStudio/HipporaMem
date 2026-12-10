@@ -2,8 +2,14 @@ package ports
 
 import (
 	"context"
+	"errors"
 
 	"hippora/internal/core/domain"
+)
+
+var (
+	ErrNotFound = errors.New("core resource not found")
+	ErrIdempotencyConflict = errors.New("idempotency key already belongs to a different operation")
 )
 
 // Repository methods use resource-specific names so the interfaces can be
@@ -25,6 +31,10 @@ type OperationRepository interface {
 	FindOperationByIdempotencyKey(context.Context, string) (domain.MemoryOperation, error)
 }
 
+type MigrationRunner interface {
+	Migrate(context.Context) error
+}
+
 type UnitOfWork interface {
 	WithinTransaction(context.Context, func(Transaction) error) error
 }
@@ -40,5 +50,6 @@ type CoreStorage interface {
 	RelationRepository
 	OperationRepository
 	UnitOfWork
+	MigrationRunner
 	Close() error
 }

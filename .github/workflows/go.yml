@@ -130,6 +130,28 @@ jobs:
             -baseline-run-id ci-fixture-a \
             -candidate-run-id ci-fixture-b \
             -gates /tmp/consolidation-quality-gates.json > /tmp/unified-evaluation-gated-comparison.json
+          go run ./cmd/eval-registry \
+            -command summarize \
+            -registry /tmp/memory-evaluation-registry.jsonl \
+            -run-ids ci-fixture-a,ci-fixture-b > /tmp/unified-evaluation-repeated-summary.json
+          test -s /tmp/unified-evaluation-repeated-summary.json
+          cat > /tmp/repeated-quality-gates.json <<'EOF'
+          {
+            "action_accuracy": {
+              "min_mean": 0.0,
+              "max_std_dev": 1.0
+            },
+            "confidence_ece": {
+              "max_mean": 1.0
+            }
+          }
+          EOF
+          go run ./cmd/eval-registry \
+            -command summarize \
+            -registry /tmp/memory-evaluation-registry.jsonl \
+            -run-ids ci-fixture-a,ci-fixture-b \
+            -gates /tmp/repeated-quality-gates.json > /tmp/unified-evaluation-repeated-gated-summary.json
+          test -s /tmp/unified-evaluation-repeated-gated-summary.json
           cat > /tmp/provenance-dataset.jsonl <<'EOF'
           {"version":"provenance-v1","case":{"id":"case-1","description":"A synthetic no-op fixture","expected_action":"noop"}}
           EOF

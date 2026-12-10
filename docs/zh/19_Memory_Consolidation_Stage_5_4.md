@@ -1,0 +1,140 @@
+# Memory Consolidation — Stage 5.4 Safe Execution
+
+**状态：** 执行边界设计冻结；本文件不是执行器已实现的声明。  
+**前置条件：** Stage 5.1 Domain Contract、Stage 5.2 Matcher、Stage 5.3 LLM Adjudicator。
+
+## 1. 核心原则
+
+LLM Decision 是不可信的建议，不是写入命令。只有 Core Application 可以执行 Memory 变更。执行器必须在同一个 Core Unit of Work 中完成目标复核、所有 canonical writes 和 Consolidation Operation Ledger 写入。
+
+禁止在 Consolidation 层直接调用多个独立的 `MemoryService.Update` / `RelationService.Create` 来模拟原子事务。
+
+## 2. 分层与依赖
+
+```text
+Matcher → Adjudicator → Decision → Plan
+                               |
+                               v
+                  Consolidation Application
+                               |
+                    Core Consolidation Port
+                               |
+                               v
+                  Core Application Service
+                               |
+                    Core Unit of Work
+                    /       |       \
+               Memories Relations Operations
+```
+
+- Consolidation Application 负责提交 Plan、执行策略和审核状态。
+- Core Application 提供原子执行用例，接收 Core DTO；Core 不导入 Consolidation 包。
+- Core Unit of Work 是唯一事务边界。
+- SQLite 只是 Core Storage Adapter；不能把 SQL 事务逻辑写入 Consolidation。
+- LLM Provider 不参与执行阶段。
+
+## 3. 执行前校验（必须在事务内）
+
+执行命令至少包含 Plan ID、Scope、Candidate、Decision、Idempotency Key。
+
+在任何写操作之前，Core 必须：
+
+1. 校验请求结构和 Candidate。
+2. 检查 Idempotency Key：相同 Key + 相同 Fingerprint 返回原结果；不同 Fingerprint 返回冲突。
+3. 重新读取 Decision 引用的全部目标 Memory。
+4. 对每个目标精确比较 Memory ID、Scope、Active Status 和 UpdatedAt。
+5. 任一目标不存在、已归档/删除、Scope 改变或 UpdatedAt 不一致，整个事务失败，返回明确的 stale-plan/conflict 错误。
+6. 对关系端点再次验证 Scope 和生命周期。
+7. 不允许调用方绕过上述校验直接传入更新后的 Memory 对象。
+
+SQLite 当前使用 `BEGIN IMMEDIATE`，可以在事务开始后完成读取和写入，避免读后写升级竞争。其他 Storage Adapter 必须提供等价的原子并发保证。
+
+## 4. 六种 Action 的执行语义
+
+| Action | 执行语义 | 是否写入 |
+|---|---|---|
+| CREATE | 根据 Plan.Candidate 在指定 Scope 创建新 Memory | 是 |
+| UPDATE | 将唯一目标更新为 Decision.Proposed 的完整内容 | 是 |
+| MERGE | 明确指定一个 Survivor；将 Proposed 写入 Survivor，并归档其余目标 | 是 |
+| RELATE | 创建 Plan.Candidate，并从新 Memory 向 Decision.Relations 指定目标创建关系 | 是 |
+| NOOP | 返回无变更结果 | 否 |
+| CONFLICT | 返回冲突结果，交由上层审核 | 否 |
+
+### 4.1 必须补齐的 Decision 契约
+
+当前 Decision 的 Merge 目标列表没有明确的 Survivor，不能依赖数组顺序猜测。因此执行前必须新增显式 `SurvivorID`，且该 ID 必须属于 Targets。
+
+RELATE 的 Candidate 是新建 Memory；关系方向固定为新 Memory → 既有目标。关系的 TargetID 必须属于已校验的 Targets。模型不能指定任意 From ID。
+
+UPDATE / MERGE 的 Proposed 必须是完整候选快照，不接受不明确的部分字段补丁。Core 应按明确字段映射构建 Memory，保留目标的 ID、Scope、CreatedAt 等系统字段。
+
+### 4.2 Merge 的风险边界
+
+- Survivor 必须显式指定，不得使用 LLM 返回数组的第一个元素作为隐式约定。
+- 所有被归档目标与 Survivor 必须属于相同 Scope，且都通过 revision 校验。
+- 归档和 Survivor 更新必须在同一事务中完成。
+- 关系是否迁移、是否保留历史关系需要单独策略；Stage 5.4 默认不自动重写既有关系。
+- 若目标关系存在唯一约束冲突，整个 Merge 事务回滚。
+
+## 5. 幂等与 Operation Ledger
+
+新增独立的 Consolidation Operation 类型，记录：
+
+- Operation ID / Type。
+- Plan ID（写入 fingerprint 或受控 metadata，不写入敏感原始 Session 内容）。
+- Idempotency Key / Fingerprint。
+- 结果 Memory ID（CREATE / RELATE 为新 Memory；UPDATE / MERGE 为 Survivor）。
+- Applied 状态、摘要和时间。
+
+同一个 Plan 的重放必须返回同一个结果，不得重复创建 Memory 或 Relation。相同 Key 对应不同请求必须返回 `ErrIdempotencyConflict`。
+
+所有 Memory、Relation、Archive 和 Operation 记录必须处于同一事务。事务失败不得留下部分结果。
+
+## 6. 向量索引与派生数据
+
+Vector Index 不是 canonical source of truth。
+
+- canonical transaction 成功提交后，才同步 Vector Index。
+- 向量索引失败不能回滚已提交的 canonical transaction。
+- 返回明确的“canonical commit succeeded, derived index sync failed”错误，并允许用相同幂等键重试修复。
+- 重放幂等操作时也要允许触发派生索引修复。
+- FTS5 继续由 SQLite canonical transaction 内的触发器维护。
+
+## 7. 不可执行与人工审核
+
+- NOOP：无写入，返回确定性结果。
+- CONFLICT：不写入，返回冲突证据供后续审核。
+- 低置信度、未审核、过期 Plan：默认不得执行。
+- Stage 5.4 只提供执行入口的必要策略门禁，不实现完整审批 UI、队列或后台任务。
+- 不允许把 LLM confidence 直接视为授权。执行策略必须独立于模型输出。
+
+## 8. Stage 5.4 实施拆分
+
+1. **5.4.1 Domain Contract**：增加 Merge Survivor、Plan ID/Fingerprint、执行结果与 stale-plan 错误。
+2. **5.4.2 Core DTO / Port**：定义不依赖 Consolidation Domain 的 Core 执行请求。
+3. **5.4.3 Atomic Core Application**：在单一 Unit of Work 中实现 Create / Update / Merge / Relate。
+4. **5.4.4 Idempotency**：扩展 Operation Type 和 ledger，覆盖同事务重放。
+5. **5.4.5 Derived Index Repair**：提交后同步向量索引，支持重放修复。
+6. **5.4.6 Tests**：覆盖 stale timestamp、scope mismatch、archived/deleted target、并发更新、事务中途失败、幂等重放、重复关系和向量同步失败。
+
+## 9. 明确非目标
+
+- 不改变 Agent → Core 现有写入链路。
+- 不自动触发 Consolidation。
+- 不实现完整人工审核产品。
+- 不引入跨进程任务队列或分布式锁。
+- 不自动迁移、重写或删除历史关系。
+- 不将 LLM Prompt / Provider 依赖引入 Core。
+
+## 10. 验收标准
+
+- Core 包不依赖 Consolidation 包。
+- 执行前目标版本复核发生在同一事务中。
+- 所有 canonical writes 与 operation ledger 原子提交。
+- 任一校验或写入失败时无部分提交。
+- 幂等重放不重复产生数据。
+- stale plan 不得覆盖新版本 Memory。
+- 向量索引失败可通过相同请求安全修复。
+- CREATE / UPDATE / MERGE / RELATE 均有成功、失败、回滚和重放测试。
+- NOOP / CONFLICT 不产生 Memory 写入。
+- 现有 Agent 写入路径行为不变。

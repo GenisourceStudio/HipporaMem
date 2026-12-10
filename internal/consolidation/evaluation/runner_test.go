@@ -74,8 +74,8 @@ func TestBenchmarkRunnerRegistryComparisonEndToEnd(t *testing.T) {
 
 func TestRunBenchmarkManifestRequiresKindForExternalDataset(t *testing.T) {
 	dir:=t.TempDir()
-	_ = os.WriteFile(filepath.Join(dir,"dataset.jsonl"),[]byte(`{"version":"v1","case":{"id":"c1","description":"noop","expected_action":"noop"}}`+"\\n"),0o644)
-	_ = os.WriteFile(filepath.Join(dir,"predictions.jsonl"),[]byte(`{"case_id":"c1","action":"noop","confidence":1}`+"\\n"),0o644)
+	_ = os.WriteFile(filepath.Join(dir,"dataset.jsonl"),[]byte(`{"version":"v1","case":{"id":"c1","description":"noop","expected_action":"noop"}}`+"\n"),0o644)
+	_ = os.WriteFile(filepath.Join(dir,"predictions.jsonl"),[]byte(`{"case_id":"c1","action":"noop","confidence":1}`+"\n"),0o644)
 	raw,_:=json.Marshal(BenchmarkManifest{Version:"v1",Runs:[]BenchmarkRun{{ID:"r",DatasetPath:"dataset.jsonl",PredictionsPath:"predictions.jsonl"}}})
 	manifestPath:=filepath.Join(dir,"manifest.json")
 	_ = os.WriteFile(manifestPath,raw,0o644)
@@ -84,8 +84,8 @@ func TestRunBenchmarkManifestRequiresKindForExternalDataset(t *testing.T) {
 
 func TestRunBenchmarkManifestPropagatesHumanCuratedKind(t *testing.T) {
 	dir:=t.TempDir()
-	_ = os.WriteFile(filepath.Join(dir,"dataset.jsonl"),[]byte(`{"version":"v1","case":{"id":"c1","description":"noop","expected_action":"noop"}}`+"\\n"),0o644)
-	_ = os.WriteFile(filepath.Join(dir,"predictions.jsonl"),[]byte(`{"case_id":"c1","action":"noop","confidence":1}`+"\\n"),0o644)
+	_ = os.WriteFile(filepath.Join(dir,"dataset.jsonl"),[]byte(`{"version":"v1","case":{"id":"c1","description":"noop","expected_action":"noop"}}`+"\n"),0o644)
+	_ = os.WriteFile(filepath.Join(dir,"predictions.jsonl"),[]byte(`{"case_id":"c1","action":"noop","confidence":1}`+"\n"),0o644)
 	raw,_:=json.Marshal(BenchmarkManifest{Version:"v1",Runs:[]BenchmarkRun{{ID:"r",DatasetPath:"dataset.jsonl",DatasetKind:DatasetKindHumanCurated,PredictionsPath:"predictions.jsonl"}}})
 	manifestPath:=filepath.Join(dir,"manifest.json")
 	_ = os.WriteFile(manifestPath,raw,0o644)

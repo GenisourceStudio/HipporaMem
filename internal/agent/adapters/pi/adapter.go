@@ -223,7 +223,7 @@ func (a *Adapter) Normalize(_ context.Context,ref contract.SessionRef,record con
 		content=strings.TrimSpace(entry.Summary); actor="assistant"; eventType="session.compaction"
 	case "branch_summary":
 		content=strings.TrimSpace(entry.Summary); actor="assistant"; eventType="session.branch_summary"
-	case "custom_message":
+	case "custom", "custom_message":
 		text,err:=extractText(entry.Content)
 		if err!=nil { return nil,fmt.Errorf("extract Pi custom message text: %w",err) }
 		content=strings.TrimSpace(text); actor="assistant"; eventType="session.custom_message"

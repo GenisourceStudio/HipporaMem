@@ -18,6 +18,7 @@ func releaseRegisteredRuns(registryPath, baselineRegistryPath, baselineID, runID
 	if err:=benchmark.ValidateProfileForRun(profile,benchmark.RunRecord{Domain:baseline.Domain,DatasetKind:baseline.DatasetKind,DatasetVersion:baseline.DatasetVersion});err!=nil{return benchmark.ReleaseArtifact{},fmt.Errorf("baseline profile: %w",err)}
 	parts:=strings.Split(runIDsCSV,",")
 	if len(parts)<2{return benchmark.ReleaseArtifact{},fmt.Errorf("release requires at least two repeated candidate run IDs")}
+	baselineRun,err:=benchmark.FindRun(registryPath,baseline.RunID);if err!=nil{return benchmark.ReleaseArtifact{},err}
 	comparisons:=make([]benchmark.Comparison,0,len(parts))
 	runEvidence:=make([]benchmark.ReleaseRunEvidence,0,len(parts))
 	var comparisonFailures []benchmark.GateFailure
@@ -36,5 +37,5 @@ func releaseRegisteredRuns(registryPath, baselineRegistryPath, baselineID, runID
 	decision,err:=benchmark.DecideRelease(comparisons,repeated.Summary,comparisonFailures,repeated.GateFailures,*profile.ReleasePolicy)
 	if err!=nil{return benchmark.ReleaseArtifact{},err}
 	profileBytes,err:=os.ReadFile(profilePath);if err!=nil{return benchmark.ReleaseArtifact{},err}
-	return benchmark.NewReleaseArtifact(decision,baseline,runEvidence,profilePath,benchmark.SHA256(profileBytes),comparisons,repeated.Summary,comparisonFailures,repeated.GateFailures)
+	return benchmark.NewReleaseArtifact(decision,baseline,runEvidence,profilePath,benchmark.SHA256(profileBytes),baselineRun.ReportPath,comparisons,repeated.Summary,comparisonFailures,repeated.GateFailures)
 }

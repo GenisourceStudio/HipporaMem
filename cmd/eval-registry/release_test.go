@@ -33,7 +33,7 @@ func TestReleaseRegisteredRunsApproved(t *testing.T) {
 	if err:=os.WriteFile(profile,data,0600);err!=nil{t.Fatal(err)}
 	got,err:=releaseRegisteredRuns(registry,baselines,"trusted-baseline","candidate-a,candidate-b,candidate-c",profile)
 	if err!=nil{t.Fatal(err)}
-	if got.Status!=benchmark.ReleaseApproved{t.Fatalf("expected approved, got %+v",got)}
+	if got.Decision.Status!=benchmark.ReleaseApproved{t.Fatalf("expected approved, got %+v",got)}
 }
 
 func TestReleaseRegisteredRunsRejectsRegression(t *testing.T) {
@@ -55,5 +55,5 @@ func TestReleaseRegisteredRunsRejectsRegression(t *testing.T) {
 	if err:=os.WriteFile(profile,data,0600);err!=nil{t.Fatal(err)}
 	got,err:=releaseRegisteredRuns(registry,baselines,"trusted-baseline","candidate-a,candidate-b",profile)
 	if err!=nil{t.Fatal(err)}
-	if got.Status!=benchmark.ReleaseRejected{t.Fatalf("expected rejected, got %+v",got)}
+	if got.Decision.Status!=benchmark.ReleaseRejected{t.Fatalf("expected rejected, got %+v",got)}
 }

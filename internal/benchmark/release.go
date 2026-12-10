@@ -59,7 +59,7 @@ func DecideRelease(comparisons []Comparison, repeated RepeatedSummary, compariso
 	reject := func(reason string) { decision.Status=ReleaseRejected; decision.Reasons=append(decision.Reasons,reason) }
 	inconclusive := func(reason string) { if decision.Status!=ReleaseRejected { decision.Status=ReleaseInconclusive }; decision.Reasons=append(decision.Reasons,reason) }
 	if len(comparisons)==0 { return ReleaseDecision{},fmt.Errorf("at least one baseline comparison is required") }
-	if repeated.Domain=="" || len(repeated.RunIDs)==0 { return ReleaseDecision{},fmt.Errorf("repeated evaluation evidence is required") }
+	if repeated.Domain=="" || len(repeated.RunIDs)==0 || len(repeated.Metrics)==0 { return ReleaseDecision{},fmt.Errorf("repeated evaluation evidence is incomplete") }
 	if len(repeated.RunIDs)<policy.MinRepeatedRuns { inconclusive(fmt.Sprintf("requires at least %d repeated runs; got %d",policy.MinRepeatedRuns,len(repeated.RunIDs))) }
 	if len(comparisons)!=len(repeated.RunIDs) { return ReleaseDecision{},fmt.Errorf("comparison count %d does not match repeated run count %d",len(comparisons),len(repeated.RunIDs)) }
 	repeatedIDs:=make(map[string]bool,len(repeated.RunIDs))
@@ -75,9 +75,12 @@ func DecideRelease(comparisons []Comparison, repeated RepeatedSummary, compariso
 		comparedIDs[comparison.CandidateRunID]=true
 		if baselineRunID=="" { baselineRunID=comparison.BaselineRunID } else if comparison.BaselineRunID!=baselineRunID { return ReleaseDecision{},fmt.Errorf("release comparisons must share one baseline run") }
 	}
-	for name,metric:=range repeated.Metrics {
-		if metric.SamplesPerRun<policy.MinSamplesPerRun {
-			inconclusive(fmt.Sprintf("metric %q has %d samples per run; requires %d",name,metric.SamplesPerRun,policy.MinSamplesPerRun))
+	metricNames:=make([]string,0,len(repeated.Metrics));for name:=range repeated.Metrics{metricNames=append(metricNames,name)};sort.Strings(metricNames)
+	requiredSamples:=policy.MinSamplesPerRun;if requiredSamples<1{requiredSamples=1}
+	for _,name:=range metricNames {
+		metric:=repeated.Metrics[name]
+		if metric.SamplesPerRun<requiredSamples {
+			inconclusive(fmt.Sprintf("metric %q has %d samples per run; requires %d",name,metric.SamplesPerRun,requiredSamples))
 		}
 	}
 	if policy.RejectOnRegression {
@@ -98,13 +101,13 @@ func DecideRelease(comparisons []Comparison, repeated RepeatedSummary, compariso
 		assessment:=ConfidenceAssessment{Metric:name,Direction:metric.Direction,Lower:metric.CI95Lower,Upper:metric.CI95Upper}
 		switch metric.Direction {
 		case MetricHigherIsBetter:
-			if gate.Min==nil { return ReleaseDecision{},fmt.Errorf("higher-is-better confidence gate %q requires min",name) }
+			if gate.Min==nil || gate.Max!=nil { return ReleaseDecision{},fmt.Errorf("higher-is-better confidence gate %q requires min only",name) }
 			assessment.Threshold=*gate.Min;assessment.Operator="ci95_lower >= min"
 			if metric.CI95Upper<*gate.Min { assessment.Status=ReleaseRejected;reject(fmt.Sprintf("metric %q confidence interval is below minimum",name))
 			} else if metric.CI95Lower<*gate.Min { assessment.Status=ReleaseInconclusive;inconclusive(fmt.Sprintf("metric %q confidence interval overlaps minimum",name))
 			} else { assessment.Status=ReleaseApproved }
 		case MetricLowerIsBetter:
-			if gate.Max==nil { return ReleaseDecision{},fmt.Errorf("lower-is-better confidence gate %q requires max",name) }
+			if gate.Max==nil || gate.Min!=nil { return ReleaseDecision{},fmt.Errorf("lower-is-better confidence gate %q requires max only",name) }
 			assessment.Threshold=*gate.Max;assessment.Operator="ci95_upper <= max"
 			if metric.CI95Lower>*gate.Max { assessment.Status=ReleaseRejected;reject(fmt.Sprintf("metric %q confidence interval is above maximum",name))
 			} else if metric.CI95Upper>*gate.Max { assessment.Status=ReleaseInconclusive;inconclusive(fmt.Sprintf("metric %q confidence interval overlaps maximum",name))

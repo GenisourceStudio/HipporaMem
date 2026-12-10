@@ -231,3 +231,30 @@ func TestVerifyReproductionArchiveRejectsUnexpectedEntriesAndSymlinks(t *testing
 		if _, err := VerifyReproductionArchive(archiveDir); err == nil { t.Fatal("expected unexpected snapshot entry to fail") }
 	})
 }
+
+
+func TestVerifyReproductionArchiveRequiresExactManifestReportSet(t *testing.T) {
+	dir := t.TempDir()
+	reportPath := filepath.Join(dir, "report.json")
+	historyPath := filepath.Join(dir, "history.jsonl")
+	report := NewReproductionReport("decision-archive-exact-set", nil, nil, os.ErrNotExist)
+	if err := WriteReproductionReport(reportPath, report); err != nil { t.Fatal(err) }
+	record, err := NewReproductionHistoryRecord(reportPath, report, time.Date(2026, 12, 11, 1, 2, 3, 0, time.UTC))
+	if err != nil { t.Fatal(err) }
+	if err := AppendReproductionHistory(historyPath, record); err != nil { t.Fatal(err) }
+	archiveDir := filepath.Join(dir, "archive")
+	if _, err := ArchiveReproductionHistory(historyPath, archiveDir); err != nil { t.Fatal(err) }
+
+	t.Run("unregistered valid-looking report", func(t *testing.T) {
+		unregisteredID := strings.Repeat("a", 64)
+		if unregisteredID == record.ReproductionID { t.Fatal("unexpected test ID collision") }
+		if err := os.WriteFile(filepath.Join(archiveDir, unregisteredID+".json"), []byte("{}"), 0o600); err != nil { t.Fatal(err) }
+		if _, err := VerifyReproductionArchive(archiveDir); err == nil { t.Fatal("expected unregistered report to fail") }
+		if err := os.Remove(filepath.Join(archiveDir, unregisteredID+".json")); err != nil { t.Fatal(err) }
+	})
+
+	t.Run("manifest report missing", func(t *testing.T) {
+		if err := os.Remove(filepath.Join(archiveDir, record.ReproductionID+".json")); err != nil { t.Fatal(err) }
+		if _, err := VerifyReproductionArchive(archiveDir); err == nil { t.Fatal("expected missing manifest report to fail") }
+	})
+}

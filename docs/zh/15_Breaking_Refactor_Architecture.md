@@ -238,7 +238,14 @@ fingerprint 是规范化操作请求的哈希，用于检测同一个幂等键�
 
 ### 5.2 Agent Integration-owned 数据
 
-`adapter_checkpoints` 由 Agent Integration 模块拥有，可与 Core 共用 SQLite 文件，但不得视为 Core Memory Schema。
+`adapter_checkpoints` 由 Agent Integration 模块拥有，可与 Core 共用同一个 SQLite 文件，但不得视为 Core Memory Schema。Agent Integration 使用独立的 `adapter_schema_migrations` 维护自己的 Migration 版本。
+
+建议字段：
+- adapter_name、agent_id、session_id
+- cursor_value、source_fingerprint
+- last_event_key、updated_at
+
+Checkpoint 只保存增量读取和恢复所需的元数据，禁止保存 RawRecord Payload、SessionEvent 正文或完整 Session。Core Schema Migration 不负责创建或升级 Agent Integration 的表。
 
 建议字段：
 - adapter_name、agent_id、session_id

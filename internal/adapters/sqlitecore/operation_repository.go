@@ -1,0 +1,63 @@
+package sqlitecore
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"time"
+
+	"hippora/internal/core/domain"
+	"hippora/internal/core/ports"
+)
+
+type operationRepository struct { q sqlExecutor }
+
+func (r *operationRepository) AppendOperation(ctx context.Context, operation domain.MemoryOperation) error {
+	if err := operation.Validate(); err != nil { return fmt.Errorf("validate memory operation: %w", err) }
+	created := operation.CreatedAt
+	if created.IsZero() { created = time.Now().UTC() }
+	_, err := r.q.ExecContext(ctx, `INSERT INTO memory_operations(
+		id, operation_type, target_memory_id, idempotency_key, status, summary, created_at
+	) VALUES(?,?,?,?,?,?,?)`,
+		string(operation.ID), string(operation.Type), string(operation.TargetMemoryID),
+		operation.IdempotencyKey, string(operation.Status), operation.Summary, formatTime(created))
+	if err == nil { return nil }
+
+	existing, lookupErr := r.FindOperationByIdempotencyKey(ctx, operation.IdempotencyKey)
+	if lookupErr != nil {
+		if errors.Is(lookupErr, ports.ErrNotFound) { return fmt.Errorf("insert memory operation: %w", err) }
+		return fmt.Errorf("resolve operation idempotency conflict: %w", lookupErr)
+	}
+	if existing.Type == operation.Type &&
+		existing.TargetMemoryID == operation.TargetMemoryID &&
+		existing.Status == operation.Status &&
+		existing.Summary == operation.Summary {
+		// At-least-once replay of an already committed logical operation.
+		return nil
+	}
+	return ports.ErrIdempotencyConflict
+}
+
+func (r *operationRepository) FindOperationByIdempotencyKey(ctx context.Context, key string) (domain.MemoryOperation, error) {
+	var operation domain.MemoryOperation
+	var id, operationType, targetID, status, createdAt string
+	err := r.q.QueryRowContext(ctx, `SELECT id, operation_type, target_memory_id,
+		idempotency_key, status, summary, created_at
+		FROM memory_operations WHERE idempotency_key=?`, key).Scan(
+		&id, &operationType, &targetID, &operation.IdempotencyKey,
+		&status, &operation.Summary, &createdAt)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) { return domain.MemoryOperation{}, notFound("memory operation") }
+		return domain.MemoryOperation{}, fmt.Errorf("find memory operation: %w", err)
+	}
+	operation.ID = domain.OperationID(id)
+	operation.Type = domain.OperationType(operationType)
+	operation.TargetMemoryID = domain.MemoryID(targetID)
+	operation.Status = domain.OperationStatus(status)
+	operation.CreatedAt, err = time.Parse(timestampLayout, createdAt)
+	if err != nil { return domain.MemoryOperation{}, fmt.Errorf("parse operation created_at: %w", err) }
+	return operation, nil
+}
+
+var _ ports.OperationRepository = (*operationRepository)(nil)

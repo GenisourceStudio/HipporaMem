@@ -1,3 +1,18 @@
+### Stage 2 — Core Memory Engine：基础能力和可选 Vector 路径已实现（高级排序仍未完成）
+
+- **Memory Lifecycle**：Create / Get / Update / Archive / Restore / Soft Delete；Memory 规范数据与 Operation Ledger 原子提交，幂等键使用请求指纹。
+- **Memory Graph**：Relation 创建、查询、幂等重放；不存在或已删除的 Memory 不能成为新 Relation 端点。
+- **FTS5 Retrieval**：Core SQLite Trigger 保持 Memory FTS 索引同步；基于明确 Visible Scope 检索。
+- **Multi-route + RRF**：默认 FTS5；可选 Route 统一通过 Core Port 接入，RRF 以排名融合，不比较不同 Route 的原始分数；每路候选融合前再次过滤 Scope / lifecycle。
+- **Graph Expansion**：融合后进行有界深度和扇出扩展；每个邻居再次校验 Scope / lifecycle。
+- **Context Bundle**：支持可注入 Token Estimator、Token Budget、Truncated 状态和入选 Memory IDs。
+- **Vector Ports / Adapters**：Core 只依赖 VectorEmbedder / VectorIndex / MemoryVectorIndexer Ports；已有 LexVec 和 Ollama 通过 Bridge 接入。
+- **SQLite Vector Index**：可选独立 Schema / Migration；与 Core 共用文件但拥有独立表生命周期。条件写入校验 Memory UpdatedAt；查询回连规范 Memory 检查 revision、Scope 和 lifecycle。
+- **在线同步与重建**：Memory 事务提交后更新派生向量索引；失败不会回滚规范 Memory，可通过相同幂等请求重试。`RebuildVectorIndex` 使用稳定 ID 游标回填历史 active/archived Memories，版本匹配向量跳过，旧版本不能覆盖新版本。
+- **Composition Root**：默认 FTS5-only；显式配置 `EmbeddingProvider=lexvec` 或 `EmbeddingProvider=ollama` 才启用 Vector Route，并由 RRF 融合。Ollama 在启动阶段解析模型 Manifest Digest。
+
+仍未完成 Vector ANN / 独立向量数据库、Reranker、Entity/Tag/Recency Route、Memory Merge 和关系类型策略。当前没有完成真实 Ollama 服务联调或大规模召回质量/性能基准；Vector Route 的自动化验证以 fake Embedder、SQLite 和 CI 为主。
+
 ### Stage 3 — Agent Adapter：基础链路和 Core 首次接入已实现（真实本机联调未完成）
 
 - **Adapter Contract**：定义 SessionRef、Cursor、RawRecord、ReadBatch、SessionEvent、SourceLocator、AgentAdapter、CheckpointStore、EventProcessor。

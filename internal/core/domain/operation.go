@@ -39,7 +39,14 @@ type MemoryOperation struct {
 
 func (o MemoryOperation) Validate() error {
 	if o.ID == "" { return errors.New("operation ID is required") }
-	if o.Type == "" { return errors.New("operation type is required") }
+	switch o.Type {
+	case OperationMemoryCreated, OperationMemoryUpdated, OperationMemoryDeleted,
+		OperationMemoryArchived, OperationMemoryRestored, OperationRelationCreated:
+	default:
+		return fmt.Errorf("unsupported operation type %q", o.Type)
+	}
+	if o.TargetMemoryID == "" { return errors.New("operation target memory ID is required") }
+	if o.ResultObjectID == "" { return errors.New("operation result object ID is required") }
 	if o.IdempotencyKey == "" { return errors.New("operation idempotency key is required") }
 	if o.Fingerprint == "" { return errors.New("operation fingerprint is required") }
 	if o.Status != OperationApplied { return fmt.Errorf("unsupported operation status %q", o.Status) }

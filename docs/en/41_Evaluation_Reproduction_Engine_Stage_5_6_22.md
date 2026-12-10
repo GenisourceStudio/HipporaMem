@@ -261,3 +261,17 @@ Archive snapshot verification now validates the complete provenance record:
 - Duplicate Reproduction IDs, IDs absent from the manifest, and altered identity metadata are rejected.
 
 Tests cover a tampered snapshot Decision ID and a missing snapshot file. These checks establish internal consistency with the current archive evidence; they do not provide signatures, trusted timestamps, or authentication of the source actor.
+
+
+## Stage 5.6.35 — Archive Reproduction Identity Derivation
+
+Archive verification now recomputes each Reproduction ID from the Manifest report digest and RecordedAt:
+
+`SHA256(report_sha256 + "\\n" + UTC(RecordedAt).RFC3339Nano)`
+
+- RecordedAt must be a valid RFC3339Nano timestamp.
+- The recomputed ID must exactly match the Reproduction ID in the Manifest.
+- This check runs after report digest and report identity validation; failures are included in the per-record verification result.
+- A regression test tampers with RecordedAt in both the Manifest and Snapshot, keeping those fields mutually consistent but leaving the derived Reproduction ID unchanged; verification must reject the archive.
+
+This closes the archive-level identity derivation gap and aligns it with restore verification. It remains an internal consistency check and does not provide digital signatures, trusted timestamps, or source-actor authentication.

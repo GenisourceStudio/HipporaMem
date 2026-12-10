@@ -23,7 +23,7 @@ type sqlExecutor interface {
 
 type Store struct { db *sql.DB }
 
-type transaction struct { q *sql.Tx }
+type transaction struct { q sqlExecutor }
 
 func Open(ctx context.Context, path string) (*Store, error) {
 	if strings.TrimSpace(path) == "" { return nil, fmt.Errorf("sqlite database path is required") }
@@ -95,11 +95,35 @@ func (s *Store) Migrate(ctx context.Context) error { return migrate(ctx, s.db) }
 
 func (s *Store) WithinTransaction(ctx context.Context, fn func(ports.Transaction) error) error {
 	if fn == nil { return fmt.Errorf("transaction callback is required") }
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil { return fmt.Errorf("begin core transaction: %w", err) }
-	defer func() { _ = tx.Rollback() }()
-	if err := fn(&transaction{q: tx}); err != nil { return err }
-	if err := tx.Commit(); err != nil { return fmt.Errorf("commit core transaction: %w", err) }
+	conn, err := s.db.Conn(ctx)
+	if err != nil { return fmt.Errorf("acquire Core SQLite connection: %w", err) }
+	defer conn.Close()
+
+	// These PRAGMAs are connection-local. Set them on the exact connection
+	// before beginning the write transaction.
+	if _, err := conn.ExecContext(ctx, "PRAGMA foreign_keys=ON"); err != nil {
+		return fmt.Errorf("enable foreign keys on Core connection: %w", err)
+	}
+	if _, err := conn.ExecContext(ctx, "PRAGMA busy_timeout=5000"); err != nil {
+		return fmt.Errorf("configure Core busy timeout: %w", err)
+	}
+	// BEGIN IMMEDIATE acquires the SQLite writer reservation before any
+	// repository reads occur. This avoids deferred read-to-write lock upgrade
+	// failures when multiple goroutines concurrently write through one Store.
+	if _, err := conn.ExecContext(ctx, "BEGIN IMMEDIATE"); err != nil {
+		return fmt.Errorf("begin immediate Core transaction: %w", err)
+	}
+	committed := false
+	defer func() {
+		if !committed {
+			_, _ = conn.ExecContext(context.Background(), "ROLLBACK")
+		}
+	}()
+	if err := fn(&transaction{q: conn}); err != nil { return err }
+	if _, err := conn.ExecContext(ctx, "COMMIT"); err != nil {
+		return fmt.Errorf("commit Core transaction: %w", err)
+	}
+	committed = true
 	return nil
 }
 

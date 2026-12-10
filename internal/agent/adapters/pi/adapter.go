@@ -115,7 +115,10 @@ func (a *Adapter) Discover(ctx context.Context) ([]contract.SessionRef,error) {
 		}
 		if closeErr!=nil { return fmt.Errorf("close Pi session header %s: %w",absolute,closeErr) }
 		if header.Type!="session" || header.ID=="" { return fmt.Errorf("invalid Pi session header in %s",absolute) }
-		sessions=append(sessions,contract.SessionRef{AgentID:AgentID,SessionID:header.ID,SourceID:absolute})
+		sessions=append(sessions,contract.SessionRef{
+			AgentID:AgentID,SessionID:header.ID,SourceID:absolute,
+			Metadata:map[string]string{"workspace_path":header.CWD,"source_format":"pi"},
+		})
 		return nil
 	})
 	if err!=nil { return nil,fmt.Errorf("discover Pi sessions: %w",err) }
@@ -235,7 +238,10 @@ func (a *Adapter) Normalize(_ context.Context,ref contract.SessionRef,record con
 	if content=="" { return nil,nil }
 	occurredAt,err:=timeParse(entry.Timestamp)
 	if err!=nil { return nil,fmt.Errorf("parse Pi entry timestamp %q: %w",entry.Timestamp,err) }
-	metadata:=map[string]string{"pi.entry_type":entry.Type}
+	metadata:=copyStringMap(ref.Metadata)
+		if metadata==nil { metadata=map[string]string{} }
+		metadata["pi.entry_type"]=entry.Type
+		metadata["source_format"]="pi"
 	if entry.ParentID!=nil { metadata["pi.parent_id"]=*entry.ParentID }
 	if entry.CustomType!="" { metadata["pi.custom_type"]=entry.CustomType }
 	event:=contract.SessionEvent{
@@ -300,6 +306,13 @@ func bytesTrimNewline(line []byte)[]byte {
 	if len(line)>0 && line[len(line)-1]=='\n' { line=line[:len(line)-1] }
 	if len(line)>0 && line[len(line)-1]=='\r' { line=line[:len(line)-1] }
 	return line
+}
+
+func copyStringMap(source map[string]string) map[string]string {
+	if len(source)==0 { return nil }
+	clone:=make(map[string]string,len(source))
+	for key,value:=range source { clone[key]=value }
+	return clone
 }
 
 func sourceFingerprint(path string,header sessionHeader)string {

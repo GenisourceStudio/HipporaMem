@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"path/filepath"
 	"sort"
 	"strings"
 	"time"
@@ -53,6 +54,37 @@ func BuildGoldRelease(version string, source Dataset, annotations []Annotation, 
 	return GoldRelease{Dataset:gold,Manifest:m},nil
 }
 
+// VerifyGoldReleaseEvidence verifies the manifest against the original source
+// dataset and the exact annotation/adjudication evidence used to build the release.
+// VerifyGoldRelease alone checks the packaged dataset and manifest identity;
+// this stronger function also validates provenance digests.
+func VerifyGoldReleaseEvidence(release GoldRelease, source Dataset, annotations []Annotation, adjudications []Adjudication) error {
+	if err := VerifyGoldRelease(release); err != nil { return err }
+	sourceValidation, err := ValidateDataset(source)
+	if err != nil { return fmt.Errorf("validate source dataset: %w", err) }
+	if source.Version != release.Manifest.SourceDatasetVersion || sourceValidation.Fingerprint != release.Manifest.SourceDatasetFingerprint {
+		return fmt.Errorf("source dataset does not match release provenance")
+	}
+	gold, err := BuildGoldDataset(release.Manifest.DatasetVersion, source, annotations, adjudications)
+	if err != nil { return fmt.Errorf("rebuild gold dataset from evidence: %w", err) }
+	goldValidation, err := ValidateDataset(gold)
+	if err != nil { return err }
+	if goldValidation.Fingerprint != release.Manifest.DatasetFingerprint {
+		return fmt.Errorf("gold dataset does not match annotation evidence")
+	}
+	annotationBytes, err := canonicalAnnotations(annotations)
+	if err != nil { return err }
+	adjudicationBytes, err := canonicalAdjudications(adjudications)
+	if err != nil { return err }
+	if hashBytes(annotationBytes) != release.Manifest.AnnotationSetSHA256 {
+		return fmt.Errorf("annotation evidence SHA-256 mismatch")
+	}
+	if hashBytes(adjudicationBytes) != release.Manifest.AdjudicationSetSHA256 {
+		return fmt.Errorf("adjudication evidence SHA-256 mismatch")
+	}
+	return nil
+}
+
 func VerifyGoldRelease(release GoldRelease) error {
 	m:=release.Manifest
 	if m.Kind!=DatasetKindHumanCurated { return fmt.Errorf("gold release kind must be human_curated") }
@@ -68,11 +100,16 @@ func VerifyGoldRelease(release GoldRelease) error {
 
 func WriteGoldRelease(directory string, release GoldRelease) error {
 	if err:=VerifyGoldRelease(release);err!=nil{return err}
-	if err:=os.MkdirAll(directory,0755);err!=nil{return err}
+	parent := filepath.Dir(directory)
+	if err := os.MkdirAll(parent, 0755); err != nil { return err }
+	if err := os.Mkdir(directory, 0755); err != nil { return fmt.Errorf("create immutable release directory: %w", err) }
+	created := true
+	defer func() { if created { _ = os.RemoveAll(directory) } }()
 	datasetBytes,err:=json.MarshalIndent(release.Dataset,"","  ");if err!=nil{return err}
 	manifestBytes,err:=json.MarshalIndent(release.Manifest,"","  ");if err!=nil{return err}
 	if err:=writeFileAtomic(directory+"/dataset.json",datasetBytes,0444);err!=nil{return err}
 	if err:=writeFileAtomic(directory+"/manifest.json",manifestBytes,0444);err!=nil{return err}
+	created = false
 	return nil
 }
 

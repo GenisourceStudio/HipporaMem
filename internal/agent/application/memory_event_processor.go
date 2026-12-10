@@ -84,16 +84,17 @@ func (p *MemoryEventProcessor) Process(ctx context.Context,event contract.Sessio
 		if err:=p.policy.ValidateCandidate(candidate);err!=nil {
 			return fmt.Errorf("candidate %d rejected by %s Domain Policy: %w",index,p.policy.Name(),err)
 		}
-		metadata:=copyMetadata(candidate.Metadata)
+		// Only trusted integration metadata is persisted. Provider-generated
+		// free-form metadata is intentionally excluded until a typed Extension
+		// owns evidence/provenance retention rules.
+		metadata:=map[string]string{}
 		metadata["domain_policy"]=p.policy.Name()
 		metadata["source_agent_id"]=event.AgentID
 		metadata["source_session_id"]=event.SessionID
 		metadata["source_event_id"]=event.EventID
 		metadata["source_event_type"]=event.EventType
 		if !event.OccurredAt.IsZero() { metadata["source_occurred_at"]=event.OccurredAt.UTC().Format("2006-01-02T15:04:05.999999999Z07:00") }
-		for key,value:=range event.Metadata {
-			if strings.HasPrefix(key,"workspace_") { metadata[key]=value }
-		}
+		
 
 		idempotencyKey:=candidateIdempotencyKey(event,index)
 		_,err:=p.memories.Create(ctx,coreapp.CreateMemoryInput{

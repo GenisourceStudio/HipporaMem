@@ -28,6 +28,7 @@ func TestRequireHumanApprovalPolicy(t *testing.T) {
 	approvedAt := now.Add(time.Second)
 	record.ApprovedAt = &approvedAt
 	record.ApprovedBy = "human-reviewer"
+	record.UpdatedAt = approvedAt
 	if err := record.Validate(); err != nil { t.Fatal(err) }
 	if err := policy.AuthorizeExecution(context.Background(), record); err != nil {
 		t.Fatalf("approved plan was denied: %v", err)

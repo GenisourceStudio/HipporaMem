@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"flag"
 	"fmt"
+	"math"
 	"os"
 
 	"hippora/internal/consolidation/evaluation"
@@ -83,8 +84,8 @@ func main() {
 		if *comparisonPath != "" { if err := os.WriteFile(*comparisonPath, encoded, 0o644); err != nil { fail("write comparison: %v", err) } } else { fmt.Fprintln(os.Stdout, string(encoded)) }
 	} else if *comparisonPath != "" { fail("-comparison requires -baseline") }
 	ptr := func(v float64) *float64 { if v < 0 { return nil }; return &v }
-	for _, v := range []struct{name string; value float64}{{"min-action-accuracy",*minAction},{"min-target-accuracy",*minTarget},{"min-survivor-accuracy",*minSurvivor},{"max-brier",*maxBrier},{"max-ece",*maxECE}} { if v.value < -1 || v.value > 1 { fail("-%s must be -1 (disabled) or within [0,1]",v.name) } }
-	for _, v := range []struct{name string; value float64}{{"max-mutation-fp",*maxFP},{"max-mutation-fn",*maxFN}} { if v.value < -1 { fail("-%s must be -1 (disabled) or non-negative",v.name) } }
+	for _, v := range []struct{name string; value float64}{{"min-action-accuracy",*minAction},{"min-target-accuracy",*minTarget},{"min-survivor-accuracy",*minSurvivor},{"max-brier",*maxBrier},{"max-ece",*maxECE}} { if math.IsNaN(v.value) || math.IsInf(v.value,0) || (v.value != -1 && (v.value < 0 || v.value > 1)) { fail("-%s must be -1 (disabled) or within [0,1]",v.name) } }
+	for _, v := range []struct{name string; value float64}{{"max-mutation-fp",*maxFP},{"max-mutation-fn",*maxFN}} { if math.IsNaN(v.value) || math.IsInf(v.value,0) || (v.value != -1 && v.value < 0) { fail("-%s must be -1 (disabled) or non-negative",v.name) } }
 	gates := evaluation.QualityGates{MinActionAccuracy:ptr(*minAction),MinTargetSelectionAccuracy:ptr(*minTarget),MinSurvivorSelectionAccuracy:ptr(*minSurvivor),MaxMutationFalsePositives:ptr(*maxFP),MaxMutationFalseNegatives:ptr(*maxFN),MaxConfidenceBrierScore:ptr(*maxBrier),MaxConfidenceECE:ptr(*maxECE)}
 	for _, failure := range evaluation.EvaluateQualityGates(report.Overall,gates) { fmt.Fprintf(os.Stderr,"quality gate failed: %s = %.6f must be %s %.6f\n",failure.Metric,failure.Actual,failure.Operator,failure.Threshold); os.Exit(2) }
 	if *sliceGatesPath != "" {

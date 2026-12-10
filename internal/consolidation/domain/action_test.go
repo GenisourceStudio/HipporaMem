@@ -28,8 +28,12 @@ func TestDecisionValidateActions(t *testing.T) {
 		{"relate", Decision{Action: ActionRelate, Targets: []TargetSnapshot{validTarget("m1")}, Relations: []RelationProposal{{TargetID: "m1", Type: core.RelationRefines, Weight: 0.8}}, Confidence: 0.9}, false},
 		{"noop", Decision{Action: ActionNoop, Confidence: 0.9}, false},
 		{"conflict", Decision{Action: ActionConflict, Targets: []TargetSnapshot{validTarget("m1")}, Confidence: 0.9}, false},
+		{"create with target", Decision{Action: ActionCreate, Targets: []TargetSnapshot{validTarget("m1")}, Confidence: 0.9}, true},
 		{"update without proposal", Decision{Action: ActionUpdate, Targets: []TargetSnapshot{validTarget("m1")}, Confidence: 0.9}, true},
 		{"merge one target", Decision{Action: ActionMerge, Targets: []TargetSnapshot{validTarget("m1")}, Proposed: ptrCandidate(validCandidate()), Confidence: 0.9}, true},
+		{"relate without relation", Decision{Action: ActionRelate, Targets: []TargetSnapshot{validTarget("m1")}, Confidence: 0.9}, true},
+		{"noop with target", Decision{Action: ActionNoop, Targets: []TargetSnapshot{validTarget("m1")}, Confidence: 0.9}, true},
+		{"conflict with proposal", Decision{Action: ActionConflict, Targets: []TargetSnapshot{validTarget("m1")}, Proposed: ptrCandidate(validCandidate()), Confidence: 0.9}, true},
 		{"unknown action", Decision{Action: "surprise", Confidence: 0.9}, true},
 	}
 	for _, tt := range tests {
@@ -81,13 +85,22 @@ func TestDecisionRejectsDuplicateTargetsAndInvalidConfidence(t *testing.T) {
 
 func TestPlanValidation(t *testing.T) {
 	scope := core.Scope{Type: core.ScopePersonal}
-	plan := Plan{ID: "plan-1", Scope: scope, Candidate: validCandidate(), Decision: Decision{Action: ActionCreate, Confidence: 0.8}}
+	plan := Plan{
+		ID: "plan-1", Scope: scope, Candidate: validCandidate(),
+		Decision: Decision{Action: ActionCreate, Confidence: 0.8},
+		CreatedAt: time.Date(2026, 12, 10, 0, 0, 0, 0, time.UTC),
+	}
 	if err := plan.Validate(); err != nil {
 		t.Fatalf("valid plan rejected: %v", err)
 	}
 	plan.ID = ""
 	if err := plan.Validate(); err == nil {
 		t.Fatal("plan without ID should be rejected")
+	}
+	plan.ID = "plan-1"
+	plan.CreatedAt = time.Time{}
+	if err := plan.Validate(); err == nil {
+		t.Fatal("plan without creation time should be rejected")
 	}
 }
 

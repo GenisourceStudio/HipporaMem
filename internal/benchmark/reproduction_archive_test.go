@@ -300,3 +300,76 @@ func TestVerifyReproductionArchiveRejectsSnapshotProvenanceTampering(t *testing.
 		if _, err := VerifyReproductionArchive(archiveDir); err == nil { t.Fatal("expected archive without snapshots to fail") }
 	})
 }
+
+
+func TestVerifyReproductionArchiveRejectsRecordedAtIdentityTampering(t *testing.T) {
+	dir := t.TempDir()
+	reportPath := filepath.Join(dir, "report.json")
+	historyPath := filepath.Join(dir, "history.jsonl")
+	report := NewReproductionReport("decision-archive-recorded-at", nil, nil, os.ErrNotExist)
+	if err := WriteReproductionReport(reportPath, report); err != nil {
+		t.Fatal(err)
+	}
+	recordedAt := time.Date(2026, 12, 11, 1, 2, 3, 0, time.UTC)
+	record, err := NewReproductionHistoryRecord(reportPath, report, recordedAt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := AppendReproductionHistory(historyPath, record); err != nil {
+		t.Fatal(err)
+	}
+	archiveDir := filepath.Join(dir, "archive")
+	archived, err := ArchiveReproductionHistory(historyPath, archiveDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Change RecordedAt in both the manifest and snapshot so their fields
+	// remain mutually consistent, while the derived ReproductionID is stale.
+	manifestPath := filepath.Join(archiveDir, "manifest.jsonl")
+	manifestBytes, err := os.ReadFile(manifestPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var manifestRecord ReproductionArchiveRecord
+	if err := json.Unmarshal([]byte(strings.TrimSpace(string(manifestBytes))), &manifestRecord); err != nil {
+		t.Fatal(err)
+	}
+	manifestRecord.RecordedAt = recordedAt.Add(time.Minute).Format(time.RFC3339Nano)
+	changedManifest, err := json.Marshal(manifestRecord)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(manifestPath, append(changedManifest, '\\n'), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	snapshotPath := filepath.Join(archiveDir, "snapshots", archived.SnapshotID+".json")
+	snapshotBytes, err := os.ReadFile(snapshotPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var snapshot ReproductionArchiveSnapshot
+	if err := json.Unmarshal(snapshotBytes, &snapshot); err != nil {
+		t.Fatal(err)
+	}
+	snapshot.Records[0].RecordedAt = manifestRecord.RecordedAt
+	changedSnapshot, err := json.MarshalIndent(snapshot, "", "  ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(snapshotPath, changedSnapshot, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	verification, err := VerifyReproductionArchive(archiveDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if verification.Total != 1 || verification.Verified != 0 || verification.Failed != 1 {
+		t.Fatalf("expected RecordedAt identity tampering to fail: %+v", verification)
+	}
+	if len(verification.Failures) != 1 || !strings.Contains(verification.Failures[0].Error, "reproduction ID") {
+		t.Fatalf("expected reproduction ID derivation failure, got: %+v", verification.Failures)
+	}
+}

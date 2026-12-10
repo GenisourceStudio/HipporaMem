@@ -247,3 +247,17 @@ A dedicated Plan Lifecycle persistence boundary has been added:
 - SQLite repository tests cover persistence across reopen, fingerprint stability, compare-and-swap, terminal-state protection, rejection-reason validation, and immutable Plan IDs.
 
 **Boundary:** The Core canonical transaction and Plan Lifecycle update are currently separate transactions. If a crash occurs between Core commit and the Plan state update, callers must replay the same Plan / Key to converge the state; cross-adapter atomicity is not claimed. The post-review action for a NeedsReview result still requires a separate approval policy and execution intent. This stage does not misrepresent a model conflict as Applied.
+
+
+### Stage 5.5.2 — Human Approval & Execution Policy
+
+An explicit approval mechanism is layered onto Plan Lifecycle:
+
+- PlanRecord now carries ApprovedAt / ApprovedBy. Approval does not change the Prepared state and never executes the Plan by itself.
+- PlanRepository exposes a one-time Approve operation. Only a Prepared, not-yet-approved Plan can be approved; the operation uses a transaction and state checks to reject duplicate approvals.
+- A separate ExecutionPolicy Port governs authorization. LLM confidence is a quality threshold; ExecutionPolicy is the execution authorization boundary. They are independent.
+- AllowPreparedExecution preserves the default flow where a prepared Plan may execute. RequireHumanApproval requires both ApprovedAt and ApprovedBy.
+- Bootstrap Config adds ConsolidationRequireApproval. When enabled, callers must invoke ApproveConsolidationPlan after PrepareConsolidation and before ExecuteConsolidationPlan.
+- Tests cover approval without execution, duplicate-approval rejection, persisted approval metadata, and the RequireHumanApproval gate.
+
+The approver actor is supplied by the caller. Authentication and authorization of that identity remain the responsibility of the hosting application; this stage does not implement an approval UI, user directory, or permission system.

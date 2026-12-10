@@ -141,7 +141,7 @@ func ensureOperationColumns(ctx context.Context, tx *sql.Tx) error {
 	if err := rows.Close(); err != nil { return fmt.Errorf("close memory_operations column rows: %w", err) }
 
 	if !columns["result_object_id"] {
-		if _, err := tx.ExecContext(ctx, "ALTER TABLE memory_operations ADD COLUMN result_object_id TEXT NOT NULL DEFAULT ''"); err != nil {
+		if _, err := tx.ExecContext(ctx, "ALTER TABLE memory_operations ADD COLUMN result_object_id TEXT NOT NULL DEFAULT 'legacy-unavailable' CHECK(length(result_object_id) > 0)"); err != nil {
 			return fmt.Errorf("add operation result_object_id: %w", err)
 		}
 	}

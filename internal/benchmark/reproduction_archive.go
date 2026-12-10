@@ -24,10 +24,23 @@ type ReproductionArchiveRecord struct {
 	RecordedAt string `json:"recorded_at"`
 }
 
+type ReproductionArchiveSnapshot struct {
+	SchemaVersion string `json:"schema_version"`
+	ArchiveID string `json:"archive_id"`
+	CreatedAt time.Time `json:"created_at"`
+	SourceRegistryPath string `json:"source_registry_path"`
+	SourceRegistrySHA256 string `json:"source_registry_sha256"`
+	IncludedReproductionIDs []string `json:"included_reproduction_ids"`
+	Records []ReproductionArchiveRecord `json:"records"`
+}
+
 type ReproductionArchiveResult struct {
 	Total int `json:"total"`
 	Archived int `json:"archived"`
 	AlreadyArchived int `json:"already_archived"`
+	SnapshotID string `json:"snapshot_id"`
+	SnapshotPath string `json:"snapshot_path"`
+	SourceRegistrySHA256 string `json:"source_registry_sha256"`
 }
 
 type ReproductionArchiveVerification struct {

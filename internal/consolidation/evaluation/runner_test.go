@@ -71,3 +71,28 @@ func TestBenchmarkRunnerRegistryComparisonEndToEnd(t *testing.T) {
 	if err!=nil{t.Fatal(err)}
 	if comparison.DatasetVersion!="v1" || comparison.Metrics["action_accuracy"].Regression {t.Fatalf("unexpected comparison: %+v",comparison)}
 }
+
+func TestRunBenchmarkManifestRequiresKindForExternalDataset(t *testing.T) {
+	dir:=t.TempDir()
+	_ = os.WriteFile(filepath.Join(dir,"dataset.jsonl"),[]byte(`{"version":"v1","case":{"id":"c1","description":"noop","expected_action":"noop"}}`+"\\n"),0o644)
+	_ = os.WriteFile(filepath.Join(dir,"predictions.jsonl"),[]byte(`{"case_id":"c1","action":"noop","confidence":1}`+"\\n"),0o644)
+	raw,_:=json.Marshal(BenchmarkManifest{Version:"v1",Runs:[]BenchmarkRun{{ID:"r",DatasetPath:"dataset.jsonl",PredictionsPath:"predictions.jsonl"}}})
+	manifestPath:=filepath.Join(dir,"manifest.json")
+	_ = os.WriteFile(manifestPath,raw,0o644)
+	if _,err:=RunBenchmarkManifest(manifestPath,filepath.Join(dir,"out"),filepath.Join(dir,"registry.jsonl"));err==nil { t.Fatal("expected external dataset kind to be required") }
+}
+
+func TestRunBenchmarkManifestPropagatesHumanCuratedKind(t *testing.T) {
+	dir:=t.TempDir()
+	_ = os.WriteFile(filepath.Join(dir,"dataset.jsonl"),[]byte(`{"version":"v1","case":{"id":"c1","description":"noop","expected_action":"noop"}}`+"\\n"),0o644)
+	_ = os.WriteFile(filepath.Join(dir,"predictions.jsonl"),[]byte(`{"case_id":"c1","action":"noop","confidence":1}`+"\\n"),0o644)
+	raw,_:=json.Marshal(BenchmarkManifest{Version:"v1",Runs:[]BenchmarkRun{{ID:"r",DatasetPath:"dataset.jsonl",DatasetKind:DatasetKindHumanCurated,PredictionsPath:"predictions.jsonl"}}})
+	manifestPath:=filepath.Join(dir,"manifest.json")
+	_ = os.WriteFile(manifestPath,raw,0o644)
+	entries,err:=RunBenchmarkManifest(manifestPath,filepath.Join(dir,"out"),filepath.Join(dir,"registry.jsonl"))
+	if err!=nil { t.Fatal(err) }
+	if len(entries)!=1 || entries[0].DatasetKind!=DatasetKindHumanCurated { t.Fatalf("dataset kind not propagated: %+v",entries) }
+	stored,err:=LoadExperimentRegistry(filepath.Join(dir,"registry.jsonl"))
+	if err!=nil { t.Fatal(err) }
+	if len(stored)!=1 || stored[0].DatasetKind!=DatasetKindHumanCurated { t.Fatalf("registry dataset kind mismatch: %+v",stored) }
+}

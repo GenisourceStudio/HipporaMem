@@ -40,3 +40,13 @@ func TestRepeatedSummaryOmitsSurvivorMetricWhenNotApplicable(t *testing.T) {
 	got,err:=SummarizeRepeatedReports([]Report{r,r});if err!=nil{t.Fatal(err)}
 	if _,ok:=got.Metrics["survivor_selection_accuracy"];ok{t.Fatal("survivor metric must be omitted when no survivor samples exist")}
 }
+
+func TestSummarizeRepeatedReportsRejectsDifferentDatasetKinds(t *testing.T) {
+	d:=Dataset{Version:"v1",Cases:[]Case{{ID:"a",Description:"noop",ExpectedAction:consolidation.ActionNoop}}}
+	p:=[]Prediction{{CaseID:"a",Action:consolidation.ActionNoop,Confidence:.9}}
+	synthetic,err:=BuildReport(d,p,Experiment{},10)
+	if err!=nil { t.Fatal(err) }
+	curated:=synthetic
+	curated.DatasetKind=DatasetKindHumanCurated
+	if _,err:=SummarizeRepeatedReports([]Report{synthetic,curated});err==nil { t.Fatal("expected mixed dataset kinds to be rejected") }
+}

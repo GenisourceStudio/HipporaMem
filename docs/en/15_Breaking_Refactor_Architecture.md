@@ -297,7 +297,18 @@ Core provides one shared retrieval pipeline:
 6. Reranking using relevance, importance, confidence, freshness, and access signals.
 7. Context assembly under a token budget.
 
-Each Recall Route returns Memory candidates in descending relevance order. Core ignores incomparable raw scores across routes and applies rank-based RRF. Scope, deleted-state, and Archived visibility are rechecked before fusion. Bounded Graph Expansion runs after multi-route fusion and is constrained by depth, fan-out, and total candidate count. The current implementation includes FTS5 + a pluggable Route Contract + RRF; concrete Vector/Tag/Recency routes are not wired yet. Vector capability is added behind independent Vector Ports/Adapters. Do not introduce a dedicated vector database or ANN service before scale measurements justify it.
+Each Recall Route returns Memory candidates in descending relevance order. Core ignores incomparable raw scores across routes and applies rank-based RRF. Scope, deleted-state, and Archived visibility are rechecked before fusion. Bounded Graph Expansion runs after multi-route fusion and is constrained by depth, fan-out, and total candidate count.
+
+Implemented:
+- FTS5 is the default keyword-recall Route; Vector is optional and fused with FTS5 using RRF.
+- Core defines only Vector / VectorEmbedder / VectorIndex Ports and does not depend on concrete model or database implementations.
+- The optional SQLite Vector Index owns independent `vector_index_schema_migrations` and `memory_vectors` tables. It shares the SQLite file with Core but has an independent schema lifecycle.
+- LexVec provides a local lexical-vector baseline without a model service. The Ollama Adapter resolves the model manifest digest before use and isolates vector namespaces by model identity.
+- Vector writes occur after the canonical Core Memory/Operation transaction commits. A derived-index failure does not roll back Memory; an idempotent retry can repair the index.
+- Vector upserts verify Memory `UpdatedAt`; queries join canonical Core Memory and re-apply Scope, lifecycle, and revision checks to prevent stale-vector overwrite or leakage.
+- `RebuildVectorIndex` backfills active/archived Memories using ID pagination. Current vectors are skipped, and an old snapshot cannot overwrite a newer revision.
+
+Vector ANN / a dedicated vector database, Reranker, Entity/Tag/Recency Routes, and Memory Merge are not implemented. LexVec/Ollama Adapters have test coverage, but live Ollama service validation and retrieval-quality benchmarks have not been performed. Do not introduce a dedicated ANN service before scale measurements justify it.
 
 ## 8. Storage Port
 

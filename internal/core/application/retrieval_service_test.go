@@ -3,6 +3,7 @@ package application_test
 import (
 	"context"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -152,4 +153,48 @@ func retrievedIDs(items []application.RetrievalItem) []string {
 	ids := make([]string, 0, len(items))
 	for _, item := range items { ids = append(ids, string(item.Memory.ID)) }
 	return ids
+}
+
+func TestRetrievalContextBundleHonorsTokenBudget(t *testing.T) {
+	store := openRetrievalStore(t)
+	ctx := context.Background()
+	scope := domain.Scope{Type:domain.ScopeProject, ID:"project-context"}
+	seedCoreMemory(t, store, "context-a", "retrievalbudget first fact", scope, domain.MemoryActive)
+	seedCoreMemory(t, store, "context-b", "retrievalbudget second fact", scope, domain.MemoryActive)
+
+	estimator := application.TokenEstimator(func(text string) int {
+		if strings.TrimSpace(text) == "" { return 0 }
+		return 1
+	})
+	service := application.NewRetrievalService(store, estimator)
+	result, err := service.Search(ctx, application.RetrievalInput{
+		Query:"retrievalbudget", VisibleScopes:[]domain.Scope{scope}, TopK:10, TokenBudget:1,
+	})
+	if err != nil { t.Fatalf("retrieval with token budget: %v", err) }
+	if len(result.Items) != 2 { t.Fatalf("retrieved items = %d, want 2", len(result.Items)) }
+	if len(result.Context.MemoryIDs) != 1 { t.Fatalf("context memory IDs = %v, want one item", result.Context.MemoryIDs) }
+	if result.Context.EstimatedTokens != 1 || result.Context.TokenBudget != 1 {
+		t.Fatalf("unexpected context budget accounting: %+v", result.Context)
+	}
+	if !result.Context.Truncated { t.Fatal("context should be marked truncated when an item is omitted") }
+	if strings.TrimSpace(result.Context.Text) == "" { t.Fatal("context text should not be empty") }
+}
+
+func TestRetrievalContextBundleWithoutBudgetIncludesAllItems(t *testing.T) {
+	store := openRetrievalStore(t)
+	ctx := context.Background()
+	scope := domain.Scope{Type:domain.ScopeProject, ID:"project-context-all"}
+	seedCoreMemory(t, store, "context-all-a", "contextcomplete first fact", scope, domain.MemoryActive)
+	seedCoreMemory(t, store, "context-all-b", "contextcomplete second fact", scope, domain.MemoryActive)
+
+	service := application.NewRetrievalService(store, func(text string) int { return len([]rune(text)) })
+	result, err := service.Search(ctx, application.RetrievalInput{
+		Query:"contextcomplete", VisibleScopes:[]domain.Scope{scope}, TopK:10,
+	})
+	if err != nil { t.Fatal(err) }
+	if len(result.Context.MemoryIDs) != 2 { t.Fatalf("context IDs = %v, want both memories", result.Context.MemoryIDs) }
+	if result.Context.Truncated { t.Fatal("unbounded context should not be marked truncated") }
+	if result.Context.EstimatedTokens <= 0 || result.Context.TokenBudget != 0 {
+		t.Fatalf("unexpected unbounded context accounting: %+v", result.Context)
+	}
 }

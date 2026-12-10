@@ -24,13 +24,13 @@ func TestDecisionValidateActions(t *testing.T) {
 	}{
 		{"create", Decision{Action: ActionCreate, Confidence: 0.9}, false},
 		{"update", Decision{Action: ActionUpdate, Targets: []TargetSnapshot{validTarget("m1")}, Proposed: ptrCandidate(validCandidate()), Confidence: 0.9}, false},
-		{"merge", Decision{Action: ActionMerge, Targets: []TargetSnapshot{validTarget("m1"), validTarget("m2")}, Proposed: ptrCandidate(validCandidate()), Confidence: 0.9}, false},
+		{"merge", Decision{Action: ActionMerge, SurvivorID: "m1", Targets: []TargetSnapshot{validTarget("m1"), validTarget("m2")}, Proposed: ptrCandidate(validCandidate()), Confidence: 0.9}, false},
 		{"relate", Decision{Action: ActionRelate, Targets: []TargetSnapshot{validTarget("m1")}, Relations: []RelationProposal{{TargetID: "m1", Type: core.RelationRefines, Weight: 0.8}}, Confidence: 0.9}, false},
 		{"noop", Decision{Action: ActionNoop, Confidence: 0.9}, false},
 		{"conflict", Decision{Action: ActionConflict, Targets: []TargetSnapshot{validTarget("m1")}, Confidence: 0.9}, false},
 		{"create with target", Decision{Action: ActionCreate, Targets: []TargetSnapshot{validTarget("m1")}, Confidence: 0.9}, true},
 		{"update without proposal", Decision{Action: ActionUpdate, Targets: []TargetSnapshot{validTarget("m1")}, Confidence: 0.9}, true},
-		{"merge one target", Decision{Action: ActionMerge, Targets: []TargetSnapshot{validTarget("m1")}, Proposed: ptrCandidate(validCandidate()), Confidence: 0.9}, true},
+		{"merge one target", Decision{Action: ActionMerge, SurvivorID: "m1", Targets: []TargetSnapshot{validTarget("m1")}, Proposed: ptrCandidate(validCandidate()), Confidence: 0.9}, true},
 		{"relate without relation", Decision{Action: ActionRelate, Targets: []TargetSnapshot{validTarget("m1")}, Confidence: 0.9}, true},
 		{"noop with target", Decision{Action: ActionNoop, Targets: []TargetSnapshot{validTarget("m1")}, Confidence: 0.9}, true},
 		{"conflict with proposal", Decision{Action: ActionConflict, Targets: []TargetSnapshot{validTarget("m1")}, Proposed: ptrCandidate(validCandidate()), Confidence: 0.9}, true},
@@ -72,11 +72,12 @@ func TestDecisionRejectsUnpinnedRelationTarget(t *testing.T) {
 
 func TestDecisionRejectsDuplicateTargetsAndInvalidConfidence(t *testing.T) {
 	scope := core.Scope{Type: core.ScopeProject, ID: "p1"}
-	decision := Decision{Action: ActionMerge, Targets: []TargetSnapshot{validTarget("m1"), validTarget("m1")}, Proposed: ptrCandidate(validCandidate()), Confidence: 0.8}
+	decision := Decision{Action: ActionMerge, SurvivorID: "m1", Targets: []TargetSnapshot{validTarget("m1"), validTarget("m1")}, Proposed: ptrCandidate(validCandidate()), Confidence: 0.8}
 	if err := decision.Validate(scope); err == nil {
 		t.Fatal("duplicate targets should be rejected")
 	}
 	decision.Targets = []TargetSnapshot{validTarget("m1"), validTarget("m2")}
+	decision.SurvivorID = "m1"
 	decision.Confidence = 1.1
 	if err := decision.Validate(scope); err == nil {
 		t.Fatal("confidence above one should be rejected")
@@ -105,3 +106,33 @@ func TestPlanValidation(t *testing.T) {
 }
 
 func ptrCandidate(candidate core.MemoryCandidate) *core.MemoryCandidate { return &candidate }
+
+
+func TestMergeRequiresExplicitTargetSurvivor(t *testing.T) {
+	scope := core.Scope{Type: core.ScopeProject, ID: "p1"}
+	base := Decision{Action: ActionMerge, Targets: []TargetSnapshot{validTarget("m1"), validTarget("m2")}, Proposed: ptrCandidate(validCandidate()), Confidence: .8}
+	if err := base.Validate(scope); err == nil { t.Fatal("merge without survivor must fail") }
+	base.SurvivorID = "missing"
+	if err := base.Validate(scope); err == nil { t.Fatal("survivor outside targets must fail") }
+	base.SurvivorID = "m1"
+	if err := base.Validate(scope); err != nil { t.Fatalf("valid survivor rejected: %v", err) }
+	base.Action = ActionUpdate
+	base.Targets = []TargetSnapshot{validTarget("m1")}
+	if err := base.Validate(scope); err == nil { t.Fatal("non-merge decision must reject survivor") }
+}
+
+func TestPlanFingerprintNormalizesTargetAndRelationOrdering(t *testing.T) {
+	scope := core.Scope{Type: core.ScopeProject, ID: "p1"}
+	p1 := Plan{ID:"plan-a", Scope:scope, Candidate:validCandidate(), CreatedAt:time.Date(2026,12,10,0,0,0,0,time.UTC),
+		Decision:Decision{Action:ActionMerge, SurvivorID:"m1", Targets:[]TargetSnapshot{validTarget("m1"),validTarget("m2")}, Proposed:ptrCandidate(validCandidate()), Confidence:.8}}
+	p2 := p1
+	p2.ID = "plan-b"
+	p2.CreatedAt = p2.CreatedAt.Add(time.Hour)
+	p2.Decision.Targets = []TargetSnapshot{validTarget("m2"),validTarget("m1")}
+	f1, err := p1.Fingerprint(); if err != nil { t.Fatal(err) }
+	f2, err := p2.Fingerprint(); if err != nil { t.Fatal(err) }
+	if f1 != f2 { t.Fatalf("equivalent plans have different fingerprints: %s != %s", f1, f2) }
+	p2.Decision.SurvivorID = "m2"
+	f3, err := p2.Fingerprint(); if err != nil { t.Fatal(err) }
+	if f1 == f3 { t.Fatal("different survivor must change fingerprint") }
+}

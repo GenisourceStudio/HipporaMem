@@ -526,7 +526,7 @@ func TestVerifyReproductionArchiveRejectsInvalidManifestRecordSchema(t *testing.
 			if err != nil {
 				t.Fatal(err)
 			}
-			if err := os.WriteFile(manifestPath, append(changed, '\\n'), 0o600); err != nil {
+			if err := os.WriteFile(manifestPath, append(changed, '\n'), 0o600); err != nil {
 				t.Fatal(err)
 			}
 			if _, err := VerifyReproductionArchive(archiveDir); err == nil {

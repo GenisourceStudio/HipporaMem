@@ -6,7 +6,7 @@ import (
 	"fmt"
 )
 
-const schemaVersion = 1
+const schemaVersion = 2
 
 var schemaMigrations = []struct {
 	version int
@@ -51,9 +51,7 @@ var schemaMigrations = []struct {
 			id TEXT PRIMARY KEY,
 			operation_type TEXT NOT NULL,
 			target_memory_id TEXT NOT NULL DEFAULT '',
-			result_object_id TEXT NOT NULL DEFAULT '',
 			idempotency_key TEXT NOT NULL UNIQUE,
-			fingerprint TEXT NOT NULL CHECK(length(fingerprint) > 0),
 			status TEXT NOT NULL CHECK(status = 'applied'),
 			summary TEXT NOT NULL,
 			created_at TEXT NOT NULL
@@ -84,6 +82,7 @@ var schemaMigrations = []struct {
 			DELETE FROM memory_fts WHERE memory_id = old.id;
 		END`,
 	}},
+	{version: 2, statements: nil},
 }
 
 func migrate(ctx context.Context, db *sql.DB) error {
@@ -102,10 +101,17 @@ func migrate(ctx context.Context, db *sql.DB) error {
 		if migration.version <= current { continue }
 		tx, err := db.BeginTx(ctx, nil)
 		if err != nil { return fmt.Errorf("begin schema migration %d: %w", migration.version, err) }
-		for _, statement := range migration.statements {
-			if _, err := tx.ExecContext(ctx, statement); err != nil {
+		if migration.version == 2 {
+			if err := ensureOperationColumns(ctx, tx); err != nil {
 				_ = tx.Rollback()
 				return fmt.Errorf("apply core schema migration %d: %w", migration.version, err)
+			}
+		} else {
+			for _, statement := range migration.statements {
+				if _, err := tx.ExecContext(ctx, statement); err != nil {
+					_ = tx.Rollback()
+					return fmt.Errorf("apply core schema migration %d: %w", migration.version, err)
+				}
 			}
 		}
 		if _, err := tx.ExecContext(ctx, "INSERT INTO core_schema_migrations(version, applied_at) VALUES(?, strftime('%Y-%m-%dT%H:%M:%fZ','now'))", migration.version); err != nil {
@@ -113,6 +119,36 @@ func migrate(ctx context.Context, db *sql.DB) error {
 			return fmt.Errorf("record core schema migration %d: %w", migration.version, err)
 		}
 		if err := tx.Commit(); err != nil { return fmt.Errorf("commit core schema migration %d: %w", migration.version, err) }
+	}
+	return nil
+}
+
+func ensureOperationColumns(ctx context.Context, tx *sql.Tx) error {
+	columns := map[string]bool{}
+	rows, err := tx.QueryContext(ctx, "PRAGMA table_info(memory_operations)")
+	if err != nil { return fmt.Errorf("inspect memory_operations columns: %w", err) }
+	for rows.Next() {
+		var cid, notNull, primaryKey int
+		var name, columnType string
+		var defaultValue any
+		if err := rows.Scan(&cid, &name, &columnType, &notNull, &defaultValue, &primaryKey); err != nil {
+			_ = rows.Close()
+			return fmt.Errorf("read memory_operations columns: %w", err)
+		}
+		columns[name] = true
+	}
+	if err := rows.Err(); err != nil { _ = rows.Close(); return fmt.Errorf("iterate memory_operations columns: %w", err) }
+	if err := rows.Close(); err != nil { return fmt.Errorf("close memory_operations column rows: %w", err) }
+
+	if !columns["result_object_id"] {
+		if _, err := tx.ExecContext(ctx, "ALTER TABLE memory_operations ADD COLUMN result_object_id TEXT NOT NULL DEFAULT ''"); err != nil {
+			return fmt.Errorf("add operation result_object_id: %w", err)
+		}
+	}
+	if !columns["fingerprint"] {
+		if _, err := tx.ExecContext(ctx, "ALTER TABLE memory_operations ADD COLUMN fingerprint TEXT NOT NULL DEFAULT 'legacy-unavailable' CHECK(length(fingerprint) > 0)"); err != nil {
+			return fmt.Errorf("add operation fingerprint: %w", err)
+		}
 	}
 	return nil
 }

@@ -268,6 +268,15 @@ jobs:
             -command verify-reproduction-history \
             -reproduction-registry /tmp/reproduction-history.jsonl > /tmp/reproduction-history-audit.json
           jq -e '.total == 1 and .verified == 1 and .failed == 0' /tmp/reproduction-history-audit.json
+          go run ./cmd/eval-registry \
+            -command archive-reproduction-history \
+            -reproduction-registry /tmp/reproduction-history.jsonl \
+            -reproduction-archive /tmp/reproduction-archive > /tmp/reproduction-archive-result.json
+          jq -e '.total == 1 and .archived == 1' /tmp/reproduction-archive-result.json
+          go run ./cmd/eval-registry \
+            -command verify-reproduction-archive \
+            -reproduction-archive /tmp/reproduction-archive > /tmp/reproduction-archive-verification.json
+          jq -e '.total == 1 and .verified == 1 and .failed == 0' /tmp/reproduction-archive-verification.json
           cat > /tmp/provenance-dataset.jsonl <<'EOF'
           {"version":"provenance-v1","case":{"id":"case-1","description":"A synthetic no-op fixture","expected_action":"noop"}}
           EOF

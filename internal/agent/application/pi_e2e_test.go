@@ -115,6 +115,12 @@ func TestPiSessionToCoreMemoryEndToEndForBothDomainPolicies(t *testing.T) {
 			if memory.Metadata["domain_policy"]!=test.policy.Name() {
 				t.Fatalf("memory policy metadata = %q, want %q",memory.Metadata["domain_policy"],test.policy.Name())
 			}
+			if strings.Contains(memory.SourceRef,sessionDir) || strings.Contains(memory.SourceRef,root) {
+				t.Fatalf("local session path leaked into persisted SourceRef: %q",memory.SourceRef)
+			}
+			if !strings.HasPrefix(memory.SourceRef,"agent://pi/session/") {
+				t.Fatalf("expected opaque Pi source URI, got %q",memory.SourceRef)
+			}
 
 			replay,err:=runtime.SyncDiscoveredSessions(ctx)
 			if err!=nil { t.Fatalf("sync already-checkpointed Pi session: %v",err) }

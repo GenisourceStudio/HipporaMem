@@ -110,3 +110,22 @@ The command first validates JSONL registry structure, schema, and duplicate IDs.
 The output includes `total`, `verified`, `failed`, and per-record `failures`. A malformed registry causes a direct command error. If the registry is readable but one or more reports fail integrity checks, the command still emits the audit summary and exits non-zero. The audit does not modify the registry or reports.
 
 Use this command in CI, before archiving, or for periodic integrity checks. It validates reports referenced by the current registry; it does not establish whether an authorized operator previously rewrote the registry. SHA-256 is not a signature or protection against malicious tampering. CI uses synthetic fixtures.
+
+
+## Stage 5.6.26 — Reproduction Archive & Lifecycle
+
+A portable archive directory and JSONL manifest are now available. The archive command first verifies the source History Registry and every source report, copies each report into the archive directory using the stable filename `reproduction_id.json`, and appends a manifest entry containing the original Decision ID, status, reason code, relative report filename, SHA-256, and RecordedAt.
+
+```bash
+go run ./cmd/eval-registry \
+  -command archive-reproduction-history \
+  -reproduction-registry artifacts/reproduction-history.jsonl \
+  -reproduction-archive artifacts/reproduction-archive
+go run ./cmd/eval-registry \
+  -command verify-reproduction-archive \
+  -reproduction-archive artifacts/reproduction-archive
+```
+
+Archiving copies; it never moves or deletes source reports and never rewrites the original History Registry. Repeated execution is idempotent: matching IDs and digests are counted as already archived; conflicting digests or destination contents fail. Archive report files use exclusive creation, and the manifest is append-only. Verification checks manifest structure, duplicate IDs, report readability, SHA-256, schema, and identity fields, returning a non-zero exit code when evidence is damaged.
+
+The manifest uses filenames relative to the archive directory, so the directory can be copied as one archive unit. Automatic source deletion, retention policies, cross-process locking, and remote object storage are not included. Back up the archive directory independently. SHA-256 provides integrity checking, not signatures or protection against malicious tampering. CI uses synthetic fixtures.

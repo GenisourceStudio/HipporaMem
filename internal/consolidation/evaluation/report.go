@@ -33,6 +33,7 @@ type SliceMetrics struct {
 
 type Report struct {
 	GeneratedAt time.Time `json:"generated_at"`
+	DatasetKind DatasetKind `json:"dataset_kind"`
 	DatasetFingerprint string `json:"dataset_fingerprint"`
 	CalibrationBins int `json:"calibration_bins"`
 	Experiment Experiment `json:"experiment"`
@@ -71,7 +72,7 @@ func BuildReport(dataset Dataset, predictions []Prediction, experiment Experimen
 	fingerprint, err := DatasetFingerprint(dataset)
 	if err != nil { return Report{}, fmt.Errorf("fingerprint dataset: %w", err) }
 	report := Report{
-		GeneratedAt: time.Now().UTC(), DatasetFingerprint: fingerprint, CalibrationBins: bins, Experiment: experiment, Overall: overall,
+		GeneratedAt: time.Now().UTC(), DatasetKind: DatasetKindSynthetic, DatasetFingerprint: fingerprint, CalibrationBins: bins, Experiment: experiment, Overall: overall,
 		ByExpectedAction: map[string]SliceMetrics{}, ByLabel: map[string]SliceMetrics{},
 	}
 	actionCases := map[string][]Case{}
@@ -118,7 +119,7 @@ func BuildReport(dataset Dataset, predictions []Prediction, experiment Experimen
 }
 
 func RenderMarkdown(w io.Writer, r Report) error {
-	if _,err:=fmt.Fprintf(w,"# Consolidation Evaluation Report\n\n- Generated: %s\n- Dataset: %s\n- Model: %s / %s\n- Prompt: %s\n- Schema: %s\n\n",r.GeneratedAt.Format(time.RFC3339),r.Experiment.DatasetVersion,emptyDash(r.Experiment.ModelProvider),emptyDash(r.Experiment.ModelVersion),emptyDash(r.Experiment.PromptVersion),emptyDash(r.Experiment.SchemaVersion));err!=nil{return err}
+	if _,err:=fmt.Fprintf(w,"# Consolidation Evaluation Report\n\n- Generated: %s\n- Dataset: %s (%s)\n- Model: %s / %s\n- Prompt: %s\n- Schema: %s\n\n",r.GeneratedAt.Format(time.RFC3339),r.Experiment.DatasetVersion,r.DatasetKind,emptyDash(r.Experiment.ModelProvider),emptyDash(r.Experiment.ModelVersion),emptyDash(r.Experiment.PromptVersion),emptyDash(r.Experiment.SchemaVersion));err!=nil{return err}
 	if err:=writeMetricsTable(w,"## Overall",r.Overall);err!=nil{return err}
 	if _,err:=fmt.Fprintln(w,"\n## By expected action\n\n| Action | Samples | Action Acc. | Target Acc. | Survivor Acc. | FP | FN | Brier | ECE |\n|---|---:|---:|---:|---:|---:|---:|---:|---:|");err!=nil{return err}
 	actions:=sortedKeys(r.ByExpectedAction)

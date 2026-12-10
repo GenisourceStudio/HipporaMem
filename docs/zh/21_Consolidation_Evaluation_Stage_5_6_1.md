@@ -20,7 +20,7 @@
 - `noop`：不写入。
 - `conflict`：存在冲突，暂不执行写入。
 
-案例同时记录目标 ID、预期 Survivor 和可用于分层分析的 Labels。目标 ID 的顺序不敏感，但集合必须完全一致。
+案例同时记录目标 ID、预期 Survivor 和可用于分层分析的 Labels。目标 ID 的顺序不敏感，但集合必须完全一致。Merge 的 Survivor 单独计分。
 
 ## 3. 数据格式
 
@@ -38,7 +38,7 @@ JSONL 每行一个案例；首行可包含 Dataset Version：
 | 指标 | 定义 |
 |---|---|
 | Action Accuracy | 预测 Action 与人工标注 Action 完全一致的比例 |
-| Target Selection Accuracy | 预测目标 ID 集合与标注集合完全一致的比例 |
+| Target Selection Accuracy | 预测目标 ID 集合与标注集合完全一致的比例 |\n| Survivor Selection Accuracy | Merge 案例中 Survivor 与标注完全一致的比例（仅统计有 Survivor 标注的样本） |
 | Mutation False Positive | 预期 Noop/Conflict，却预测为 Create/Update/Merge/Relate |
 | Mutation False Negative | 预期需要写入/建立关系，却预测为 Noop/Conflict |
 | Brier Score | 对“Action 是否正确”这一二元结果计算置信度均方误差 |
@@ -65,7 +65,7 @@ Fake Adjudicator 测试只能验证接口和评测器，不得作为模型延迟
 ## 6. 当前实现
 
 - `evaluation.LoadJSONL`：加载并校验 JSONL 数据集。
-- `evaluation.Evaluate`：校验预测完整性，计算上述离线指标。
+- `evaluation.Evaluate`：校验预测完整性，计算上述离线指标。\n- `evaluation.LoadBuiltinDataset`：加载内嵌版本化合成数据集。
 - 单元测试覆盖数据格式错误、重复 ID、缺失预测、置信度越界和指标计算。
 - 数据集包含 12 个合成案例，覆盖六类 Action、重复、更新、冲突、Scope 边界和多目标关系。
 

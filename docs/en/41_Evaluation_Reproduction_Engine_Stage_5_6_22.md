@@ -180,3 +180,22 @@ Manifest report filenames must exactly match `<64-character-hex-reproduction_id>
 CI validates portability by moving the entire archive directory and then inspecting and restoring it from the new location. Manifest and snapshot paths are archive-relative; the snapshot's `source_registry_path` is provenance metadata, not a dependency for restore. Since the snapshot does not contain the original Registry bytes, restore is not an exact reconstruction of that Registry.
 
 This implementation targets a local single-machine filesystem. The staging directory is created under the destination's parent so publication can use a same-filesystem directory rename. Cross-filesystem atomic copy, cross-process locking, and remote object storage are not provided.
+
+## Stage 5.6.29 — Restore Provenance Manifest & Verification
+
+Each restore now writes a `restore-manifest.json` into the destination directory. It records:
+- Restore manifest schema version and UTC creation time;
+- SHA-256 of the source archive manifest;
+- Each restored Reproduction ID, filename, and restored file SHA-256.
+
+The restored output can be verified without access to the source archive:
+
+```bash
+go run ./cmd/eval-registry \
+  -command verify-restored-reproduction-history \
+  -restore-dir artifacts/restored-reproductions
+```
+
+The verifier checks the manifest schema, source digest format, duplicate IDs, constrained filenames, report existence, and SHA-256 values. It returns total / verified / failed / failures. CI covers post-restore verification and detection of a tampered restored report.
+
+The restore manifest is an auditable integrity inventory, not a digital signature. The source archive manifest digest identifies the bytes observed at restore time. SHA-256 alone does not provide authenticity or tamper resistance if an attacker can modify both restored reports and the restore manifest.

@@ -199,3 +199,17 @@ go run ./cmd/eval-registry \
 The verifier checks the manifest schema, source digest format, duplicate IDs, constrained filenames, report existence, and SHA-256 values. It returns total / verified / failed / failures. CI covers post-restore verification and detection of a tampered restored report.
 
 The restore manifest is an auditable integrity inventory, not a digital signature. The source archive manifest digest identifies the bytes observed at restore time. SHA-256 alone does not provide authenticity or tamper resistance if an attacker can modify both restored reports and the restore manifest.
+
+## Stage 5.6.30 — Restore Identity & Provenance Verification
+
+The restore manifest now carries the original Decision ID, Status, Reason Code, and RecordedAt for each restored report, in addition to its filename and SHA-256.
+
+The `verify-restored-reproduction-history` command now:
+1. Verifies each restored file's SHA-256.
+2. Parses the Reproduction Report and checks its schema, Decision ID, Status, and Reason Code against the restore manifest.
+3. Parses the original RecordedAt and recomputes the Reproduction ID using the History Registry rule (report digest + UTC RFC3339Nano timestamp).
+4. Rejects altered identity metadata, invalid timestamps or statuses, and IDs inconsistent with the recorded provenance.
+
+The restored directory is therefore more than a collection of hash-checked JSON files: it contains enough metadata to independently re-validate Reproduction History identity relationships. Tests cover detection of a modified Status in the restore manifest.
+
+Boundary: this verifies consistency between reports and the restore manifest, not who originally issued the manifest. An attacker able to rewrite both a report and its manifest can recompute hashes; without a digital signature or external trust anchor, authenticity is not guaranteed.

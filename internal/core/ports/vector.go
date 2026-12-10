@@ -39,6 +39,7 @@ type StoredVector struct {
 // the requested scopes, and has the same UpdatedAt value as the indexed
 // snapshot. This prevents stale derived vectors from leaking into retrieval.
 type VectorIndex interface {
+	HasCurrent(context.Context, domain.MemoryID, string, time.Time) (bool, error)
 	PutIfCurrent(context.Context,domain.Memory,string,[]byte) (bool,error)
 	DeleteMemory(context.Context,domain.MemoryID) error
 	ListVectors(context.Context,string,[]domain.Scope,bool) ([]StoredVector,error)

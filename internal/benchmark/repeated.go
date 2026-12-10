@@ -53,7 +53,10 @@ func SummarizeSnapshots(snapshots []MetricSnapshot) (RepeatedSummary, error) {
 	if err := ValidateDatasetKind(first.DatasetKind); err != nil { return RepeatedSummary{}, err }
 	seen := map[string]bool{}
 	values := make(map[string][]float64, len(first.Metrics))
-	for name := range first.Metrics { values[name] = make([]float64, 0, len(snapshots)) }
+	for name := range first.Metrics {
+		if name == "" { return RepeatedSummary{}, fmt.Errorf("metric name cannot be empty") }
+		values[name] = make([]float64, 0, len(snapshots))
+	}
 	runIDs := make([]string, 0, len(snapshots))
 	names := make([]string, 0, len(first.Metrics))
 	for name := range first.Metrics { names = append(names, name) }
@@ -88,7 +91,9 @@ func SummarizeSnapshots(snapshots []MetricSnapshot) (RepeatedSummary, error) {
 		var sumSquares float64
 		for _, value := range series { delta := value-mean; sumSquares += delta*delta }
 		stddev := math.Sqrt(sumSquares/(n-1))
+		if !finite(mean) || !finite(stddev) { return RepeatedSummary{}, fmt.Errorf("metric %q produced non-finite summary statistics", name) }
 		margin := studentT95(len(series)-1)*stddev/math.Sqrt(n)
+		if !finite(margin) { return RepeatedSummary{}, fmt.Errorf("metric %q produced a non-finite confidence interval", name) }
 		var cv *float64
 		if mean != 0 { value := stddev/math.Abs(mean); cv = &value }
 		summary.Metrics[name] = RepeatedMetricSummary{Runs:len(series),Mean:mean,StdDev:stddev,Min:min,Max:max,CI95Lower:mean-margin,CI95Upper:mean+margin,CoefficientOfVariation:cv,Direction:first.Metrics[name].Direction,SamplesPerRun:first.Metrics[name].Samples}
@@ -115,6 +120,8 @@ func EvaluateRepeatedGates(summary RepeatedSummary, gates map[string]RepeatedMet
 		if gate.MinMean==nil && gate.MaxMean==nil && gate.MaxStdDev==nil && gate.MaxCoefficientOfVariation==nil {
 			return nil,fmt.Errorf("repeated quality gate for %q has no threshold",name)
 		}
+		if gate.MinMean!=nil && gate.MaxMean!=nil && *gate.MinMean>*gate.MaxMean { return nil,fmt.Errorf("minimum mean exceeds maximum mean for %q",name) }
+		if gate.MaxStdDev!=nil && *gate.MaxStdDev<0 { return nil,fmt.Errorf("maximum standard deviation for %q must be non-negative",name) }
 		for _, item := range thresholds {
 			if item.value==nil { continue }
 			if !finite(*item.value) { return nil,fmt.Errorf("repeated quality gate threshold for %q is not finite",name) }

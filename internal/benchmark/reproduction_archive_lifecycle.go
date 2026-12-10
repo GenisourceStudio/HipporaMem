@@ -247,6 +247,7 @@ func VerifyReproductionRestore(outputDir string) (ReproductionRestoreVerificatio
 		if record.File != "" { allowed[record.File] = true }
 	}
 	result := ReproductionRestoreVerification{Total: len(manifest.Records), Failures: make([]string, 0)}
+	invalidEntries := make(map[string]bool)
 	for _, entry := range entries {
 		if !allowed[entry.Name()] {
 			result.Failed++
@@ -255,6 +256,7 @@ func VerifyReproductionRestore(outputDir string) (ReproductionRestoreVerificatio
 		}
 		info, err := entry.Info()
 		if err != nil || !info.Mode().IsRegular() {
+			invalidEntries[entry.Name()] = true
 			result.Failed++
 			result.Failures = append(result.Failures, fmt.Sprintf("restore entry is not a regular file: %s", entry.Name()))
 		}
@@ -278,6 +280,12 @@ func VerifyReproductionRestore(outputDir string) (ReproductionRestoreVerificatio
 		default:
 			result.Failed++
 			result.Failures = append(result.Failures, fmt.Sprintf("%s: invalid status", record.ReproductionID))
+			continue
+		}
+		// A non-regular directory entry has already been counted above.
+		// Do not count the same symlink/device violation again while checking
+		// the manifest record that references it.
+		if invalidEntries[record.File] {
 			continue
 		}
 		filePath := filepath.Join(outputDir, record.File)

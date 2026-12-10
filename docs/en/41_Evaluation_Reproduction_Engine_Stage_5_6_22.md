@@ -300,3 +300,17 @@ Archive manifest loading now rejects records with invalid structure or fields:
 - Existing SchemaVersion, ReproductionID, ReportFile, and duplicate-ID checks remain enforced.
 
 Regression tests cover malformed digests, empty decision IDs, unknown statuses, and invalid timestamps. These checks run before archived report reads and snapshot alignment, preventing invalid manifest records from entering subsequent verification.
+
+
+## Stage 5.6.38 — Archive Snapshot Coverage Integrity
+
+Archive verification now requires every Reproduction record in the manifest to be covered by at least one registry snapshot.
+
+- Track the Reproduction IDs covered while validating snapshots.
+- After all snapshots are validated, ensure every manifest record has coverage.
+- Any uncovered manifest record causes archive verification to fail.
+- Multiple snapshots may contain the same record; coverage is required at least once, not in every snapshot.
+
+A regression test creates an archive with two Reproduction records, tampers with its snapshot by removing one record and its corresponding ID, and verifies that the missing coverage is detected.
+
+This check guarantees complete reference coverage between the archive manifest and snapshot set. It does not cryptographically authenticate the original registry file contents.

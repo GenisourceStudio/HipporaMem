@@ -189,3 +189,45 @@ func TestVerifyReproductionRestoreRejectsUnexpectedFilesAndSymlinks(t *testing.T
 	if err != nil { t.Fatal(err) }
 	if symlinkResult.Failed != 1 { t.Fatalf("expected symlink report to fail verification: %+v", symlinkResult) }
 }
+
+
+func TestVerifyReproductionArchiveRejectsUnexpectedEntriesAndSymlinks(t *testing.T) {
+	newArchive := func(t *testing.T) (string, string) {
+		t.Helper()
+		dir := t.TempDir()
+		reportPath := filepath.Join(dir, "report.json")
+		historyPath := filepath.Join(dir, "history.jsonl")
+		report := NewReproductionReport("decision-archive-directory", nil, nil, os.ErrNotExist)
+		if err := WriteReproductionReport(reportPath, report); err != nil { t.Fatal(err) }
+		record, err := NewReproductionHistoryRecord(reportPath, report, time.Date(2026, 12, 11, 1, 2, 3, 0, time.UTC))
+		if err != nil { t.Fatal(err) }
+		if err := AppendReproductionHistory(historyPath, record); err != nil { t.Fatal(err) }
+		archiveDir := filepath.Join(dir, "archive")
+		if _, err := ArchiveReproductionHistory(historyPath, archiveDir); err != nil { t.Fatal(err) }
+		return archiveDir, dir
+	}
+	t.Run("untracked root file", func(t *testing.T) {
+		archiveDir, _ := newArchive(t)
+		if err := os.WriteFile(filepath.Join(archiveDir, "untracked.txt"), []byte("extra"), 0o600); err != nil { t.Fatal(err) }
+		if _, err := VerifyReproductionArchive(archiveDir); err == nil { t.Fatal("expected untracked root entry to fail") }
+	})
+	t.Run("symlinked report", func(t *testing.T) {
+		archiveDir, dir := newArchive(t)
+		entries, err := os.ReadDir(archiveDir)
+		if err != nil { t.Fatal(err) }
+		var reportName string
+		for _, entry := range entries { if strings.HasSuffix(entry.Name(), ".json") { reportName = entry.Name(); break } }
+		if reportName == "" { t.Fatal("archive report not found") }
+		reportPath := filepath.Join(archiveDir, reportName)
+		if err := os.Remove(reportPath); err != nil { t.Fatal(err) }
+		external := filepath.Join(dir, "external.json")
+		if err := os.WriteFile(external, []byte("{}"), 0o600); err != nil { t.Fatal(err) }
+		if err := os.Symlink(external, reportPath); err != nil { t.Skipf("symlinks unavailable: %v", err) }
+		if _, err := VerifyReproductionArchive(archiveDir); err == nil { t.Fatal("expected symlinked report to fail") }
+	})
+	t.Run("unexpected snapshot entry", func(t *testing.T) {
+		archiveDir, _ := newArchive(t)
+		if err := os.WriteFile(filepath.Join(archiveDir, "snapshots", "extra.txt"), []byte("extra"), 0o600); err != nil { t.Fatal(err) }
+		if _, err := VerifyReproductionArchive(archiveDir); err == nil { t.Fatal("expected unexpected snapshot entry to fail") }
+	})
+}

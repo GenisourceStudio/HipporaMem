@@ -63,6 +63,31 @@ jobs:
             -repeated-reports /tmp/consolidation-repeated.json \
             -repeated-summary /tmp/consolidation-repeated-summary.json
 
+      - name: Smoke test benchmark manifest runner and experiment registry
+        run: |
+          cat > /tmp/benchmark-manifest.json <<EOF
+          {
+            "version": "v1",
+            "runs": [
+              {
+                "id": "ci-fixture",
+                "predictions_path": "$GITHUB_WORKSPACE/internal/consolidation/evaluation/testdata/predictions_v1.example.jsonl",
+                "model_provider": "synthetic-fixture",
+                "model_version": "fixture-v1",
+                "prompt_version": "fixture-prompt-v1",
+                "schema_version": "decision-v1"
+              }
+            ]
+          }
+          EOF
+          go run ./cmd/eval-consolidation \
+            -manifest /tmp/benchmark-manifest.json \
+            -out-dir /tmp/consolidation-benchmark \
+            -registry /tmp/consolidation-experiments.jsonl
+          test -s /tmp/consolidation-benchmark/ci-fixture.json
+          test -s /tmp/consolidation-benchmark/ci-fixture.md
+          test -s /tmp/consolidation-experiments.jsonl
+
       - name: Run race detector
         run: go test -race ./...
 

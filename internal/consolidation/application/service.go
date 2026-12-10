@@ -29,6 +29,7 @@ type Options struct {
 	MinConfidence float64
 	Now func() time.Time
 	PlanRepository consolidationports.PlanRepository
+	ExecutionPolicy consolidationports.ExecutionPolicy
 }
 
 type Result struct {
@@ -42,6 +43,7 @@ type Service struct {
 	executor coreports.ConsolidationExecutor
 	options Options
 	plans consolidationports.PlanRepository
+	policy consolidationports.ExecutionPolicy
 }
 
 func NewService(matcher consolidationports.Matcher, adjudicator consolidationports.Adjudicator, executor coreports.ConsolidationExecutor, options Options) (*Service, error) {
@@ -53,7 +55,7 @@ func NewService(matcher consolidationports.Matcher, adjudicator consolidationpor
 	if options.MinConfidence == 0 { options.MinConfidence = 0.7 }
 	if options.MinConfidence < 0 || options.MinConfidence > 1 { return nil, errors.New("minimum consolidation confidence must be within [0,1]") }
 	if options.Now == nil { options.Now = time.Now }
-	return &Service{matcher:matcher, adjudicator:adjudicator, executor:executor, options:options, plans:options.PlanRepository}, nil
+	return &Service{matcher:matcher, adjudicator:adjudicator, executor:executor, options:options, plans:options.PlanRepository, policy:options.ExecutionPolicy}, nil
 }
 
 // Prepare runs matching and adjudication, then persists and returns an immutable
@@ -137,6 +139,9 @@ func (s *Service) ExecutePlan(ctx context.Context, plan consolidation.Plan, idem
 		if stored.Status != consolidation.PlanPrepared && stored.Status != consolidation.PlanApplied {
 			return Result{}, ErrPlanNotExecutable
 		}
+		policy := s.policy
+		if policy == nil { policy = consolidationports.AllowPreparedExecution{} }
+		if err := policy.AuthorizeExecution(ctx, stored); err != nil { return Result{}, fmt.Errorf("consolidation execution policy denied plan: %w", err) }
 	}
 	fingerprint,err:=plan.Fingerprint()
 	if err!=nil { return Result{},fmt.Errorf("fingerprint consolidation plan: %w",err) }
@@ -186,6 +191,14 @@ func (s *Service) GetPlan(ctx context.Context, planID string) (consolidation.Pla
 	if err := s.ready(); err != nil { return consolidation.PlanRecord{}, err }
 	if s.plans == nil { return consolidation.PlanRecord{}, errors.New("consolidation plan repository is not configured") }
 	return s.plans.Get(ctx, planID)
+}
+
+// ApprovePlan records an explicit human approval. Approval does not execute
+// the plan; execution remains a separate operation guarded by ExecutionPolicy.
+func (s *Service) ApprovePlan(ctx context.Context, planID, actor string) (consolidation.PlanRecord, error) {
+	if err := s.ready(); err != nil { return consolidation.PlanRecord{}, err }
+	if s.plans == nil { return consolidation.PlanRecord{}, errors.New("consolidation plan repository is not configured") }
+	return s.plans.Approve(ctx, planID, actor, s.options.Now().UTC())
 }
 
 // RejectPlan records an explicit human rejection. Rejection is terminal.

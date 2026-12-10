@@ -11,6 +11,7 @@ import (
 	"hippora/internal/adapters/sqlitecore"
 	"hippora/internal/core/application"
 	"hippora/internal/core/domain"
+	"hippora/internal/core/ports"
 )
 
 func openRetrievalStore(t *testing.T) *sqlitecore.Store {
@@ -235,7 +236,7 @@ func TestRetrievalFusesIndependentRoutesWithRRFAndReappliesScope(t *testing.T) {
 		name:"semantic",
 		memories:[]domain.Memory{shared,shared,semanticOnly,hidden,deleted,archived},
 	}
-	service,err:=application.NewRetrievalServiceWithRoutes(store,[]application.MemorySearchRoute{semanticRoute})
+	service,err:=application.NewRetrievalServiceWithRoutes(store,[]ports.MemorySearchRoute{semanticRoute})
 	if err!=nil { t.Fatalf("create multi-route retrieval service: %v",err) }
 	result,err:=service.Search(ctx,application.RetrievalInput{
 		Query:"rrfanchor",

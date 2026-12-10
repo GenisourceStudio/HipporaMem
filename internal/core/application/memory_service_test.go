@@ -105,6 +105,12 @@ func TestUpdateAndLifecycleTransitions(t *testing.T) {
 	if _, err := service.Get(ctx, created.Memory.ID); !errors.Is(err, ports.ErrNotFound) {
 		t.Fatalf("Get deleted memory error = %v, want ErrNotFound", err)
 	}
+	deleteReplay, err := service.Delete(ctx, created.Memory.ID, "delete/event-3")
+	if err != nil { t.Fatalf("replay delete: %v", err) }
+	if !deleteReplay.Duplicate { t.Fatal("replayed delete should be marked duplicate") }
+	if deleteReplay.Memory.Content != "" || deleteReplay.Memory.Metadata != nil || deleteReplay.Memory.Tags != nil {
+		t.Fatalf("deleted replay must return a content-free tombstone: %+v", deleteReplay.Memory)
+	}
 	if _, err := service.Restore(ctx, created.Memory.ID, "invalid-restore/event-3"); err == nil {
 		t.Fatal("deleted memory must not be restorable")
 	}

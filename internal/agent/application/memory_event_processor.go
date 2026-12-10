@@ -94,7 +94,7 @@ func (p *MemoryEventProcessor) Process(ctx context.Context,event contract.Sessio
 	if sourceRef!="" { sourceRef+="#" }
 	sourceRef+=event.Source.RecordID
 
-	for _,candidate:=range candidates {
+	for index,candidate:=range candidates {
 		if err:=p.policy.ValidateCandidate(candidate);err!=nil {
 			return fmt.Errorf("candidate %d rejected by %s Domain Policy: %w",index,p.policy.Name(),err)
 		}

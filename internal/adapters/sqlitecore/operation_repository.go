@@ -18,10 +18,10 @@ func (r *operationRepository) AppendOperation(ctx context.Context, operation dom
 	created := operation.CreatedAt
 	if created.IsZero() { created = time.Now().UTC() }
 	_, err := r.q.ExecContext(ctx, `INSERT INTO memory_operations(
-		id, operation_type, target_memory_id, idempotency_key, status, summary, created_at
-	) VALUES(?,?,?,?,?,?,?)`,
+		id, operation_type, target_memory_id, idempotency_key, fingerprint, status, summary, created_at
+	) VALUES(?,?,?,?,?,?,?,?)`,
 		string(operation.ID), string(operation.Type), string(operation.TargetMemoryID),
-		operation.IdempotencyKey, string(operation.Status), operation.Summary, formatTime(created))
+		operation.IdempotencyKey, operation.Fingerprint, string(operation.Status), operation.Summary, formatTime(created))
 	if err == nil { return nil }
 
 	existing, lookupErr := r.FindOperationByIdempotencyKey(ctx, operation.IdempotencyKey)
@@ -32,6 +32,7 @@ func (r *operationRepository) AppendOperation(ctx context.Context, operation dom
 	if existing.Type == operation.Type &&
 		existing.TargetMemoryID == operation.TargetMemoryID &&
 		existing.Status == operation.Status &&
+		existing.Fingerprint == operation.Fingerprint &&
 		existing.Summary == operation.Summary {
 		// At-least-once replay of an already committed logical operation.
 		return nil
@@ -43,10 +44,10 @@ func (r *operationRepository) FindOperationByIdempotencyKey(ctx context.Context,
 	var operation domain.MemoryOperation
 	var id, operationType, targetID, status, createdAt string
 	err := r.q.QueryRowContext(ctx, `SELECT id, operation_type, target_memory_id,
-		idempotency_key, status, summary, created_at
+		idempotency_key, fingerprint, status, summary, created_at
 		FROM memory_operations WHERE idempotency_key=?`, key).Scan(
 		&id, &operationType, &targetID, &operation.IdempotencyKey,
-		&status, &operation.Summary, &createdAt)
+		&operation.Fingerprint, &status, &operation.Summary, &createdAt)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) { return domain.MemoryOperation{}, notFound("memory operation") }
 		return domain.MemoryOperation{}, fmt.Errorf("find memory operation: %w", err)

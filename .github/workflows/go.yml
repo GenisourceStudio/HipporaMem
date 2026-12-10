@@ -152,6 +152,53 @@ jobs:
             -run-ids ci-fixture-a,ci-fixture-b \
             -gates /tmp/repeated-quality-gates.json > /tmp/unified-evaluation-repeated-gated-summary.json
           test -s /tmp/unified-evaluation-repeated-gated-summary.json
+          cat > /tmp/consolidation-evaluation-profile.json <<'EOF'
+          {
+            "schema_version": "evaluation-profile-v1",
+            "profile_id": "ci-consolidation-synthetic-v1",
+            "domain": "consolidation",
+            "dataset_kind": "synthetic",
+            "dataset_version": "v1",
+            "required_metrics": ["action_accuracy", "confidence_ece"],
+            "comparison_gates": {
+              "action_accuracy": { "min": 0.0 },
+              "confidence_ece": { "max": 1.0 }
+            },
+            "repeated_gates": {
+              "action_accuracy": { "min_mean": 0.0, "max_std_dev": 1.0 }
+            }
+          }
+          EOF
+          go run ./cmd/eval-registry \
+            -command compare \
+            -registry /tmp/memory-evaluation-registry.jsonl \
+            -baseline-run-id ci-fixture-a \
+            -candidate-run-id ci-fixture-b \
+            -profile /tmp/consolidation-evaluation-profile.json > /tmp/profile-comparison.json
+          test -s /tmp/profile-comparison.json
+          go run ./cmd/eval-registry \
+            -command summarize \
+            -registry /tmp/memory-evaluation-registry.jsonl \
+            -run-ids ci-fixture-a,ci-fixture-b \
+            -profile /tmp/consolidation-evaluation-profile.json > /tmp/profile-repeated-summary.json
+          test -s /tmp/profile-repeated-summary.json
+          go run ./cmd/eval-registry \
+            -command promote-baseline \
+            -registry /tmp/memory-evaluation-registry.jsonl \
+            -baseline-registry /tmp/memory-evaluation-baselines.jsonl \
+            -baseline-id ci-consolidation-baseline \
+            -run-id ci-fixture-a > /tmp/promoted-baseline.json
+          test -s /tmp/promoted-baseline.json
+          go run ./cmd/eval-registry \
+            -command verify-baseline \
+            -registry /tmp/memory-evaluation-registry.jsonl \
+            -baseline-registry /tmp/memory-evaluation-baselines.jsonl \
+            -baseline-id ci-consolidation-baseline > /tmp/verified-baseline.json
+          test -s /tmp/verified-baseline.json
+          go run ./cmd/eval-registry \
+            -command list-baselines \
+            -baseline-registry /tmp/memory-evaluation-baselines.jsonl > /tmp/baseline-list.json
+          test -s /tmp/baseline-list.json
           cat > /tmp/provenance-dataset.jsonl <<'EOF'
           {"version":"provenance-v1","case":{"id":"case-1","description":"A synthetic no-op fixture","expected_action":"noop"}}
           EOF

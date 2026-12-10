@@ -5,6 +5,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"hippora/internal/benchmark"
 )
 
 func TestRunBenchmarkManifest(t *testing.T) {
@@ -111,4 +113,19 @@ func TestRunBenchmarkManifestRejectsHumanCuratedEmbeddedFixture(t *testing.T) {
 	manifestPath:=filepath.Join(dir,"manifest.json")
 	_ = os.WriteFile(manifestPath,raw,0o644)
 	if _,err:=RunBenchmarkManifest(manifestPath,filepath.Join(dir,"out"),filepath.Join(dir,"registry.jsonl"));err==nil { t.Fatal("expected embedded fixture provenance mismatch to fail") }
+}
+
+func TestRunBenchmarkManifestPublishesSharedRegistryRecord(t *testing.T) {
+	dir:=t.TempDir()
+	_ = os.WriteFile(filepath.Join(dir,"dataset.jsonl"),[]byte(`{"version":"v1","case":{"id":"c1","description":"create memory","expected_action":"create"}}`+"\n"),0o644)
+	_ = os.WriteFile(filepath.Join(dir,"predictions.jsonl"),[]byte(`{"case_id":"c1","action":"create","confidence":0.9}`+"\n"),0o644)
+	raw,_:=json.Marshal(BenchmarkManifest{Version:"consolidation-runner-v1",Runs:[]BenchmarkRun{{ID:"consolidation-001",DatasetPath:"dataset.jsonl",DatasetKind:DatasetKindSynthetic,PredictionsPath:"predictions.jsonl"}}})
+	manifestPath:=filepath.Join(dir,"manifest.json")
+	_ = os.WriteFile(manifestPath,raw,0o644)
+	sharedPath:=filepath.Join(dir,"shared","registry.jsonl")
+	if _,err:=RunBenchmarkManifest(manifestPath,filepath.Join(dir,"reports"),filepath.Join(dir,"legacy.jsonl"),sharedPath);err!=nil{t.Fatal(err)}
+	records,err:=benchmark.LoadRegistry(sharedPath)
+	if err!=nil{t.Fatal(err)}
+	if len(records)!=1 || records[0].Domain!="consolidation" || records[0].RunID!="consolidation-001" {t.Fatalf("unexpected shared registry entry: %+v",records)}
+	if err:=benchmark.VerifyReportArtifact(records[0]);err!=nil{t.Fatalf("verify shared report artifact: %v",err)}
 }

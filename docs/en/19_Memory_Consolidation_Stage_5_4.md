@@ -223,11 +223,11 @@ Candidate + Scope + Idempotency Key
 - The Application Service coordinates Matcher, Adjudicator, and the Core Consolidation Executor; Core does not depend on Consolidation.
 - Matcher results are revalidated for Memory structure, exact Scope, Active lifecycle, and duplicate IDs before being passed to the model.
 - Decisions below an independently configured confidence threshold are rejected before reaching Core. LLM confidence is not authorization.
-- Plan IDs are deterministically derived from the Idempotency Key. Retries with the same key retain the same Plan ID; the fingerprint still protects execution semantics and semantic changes produce a Core idempotency conflict.
+- Plan IDs are deterministically derived from the Idempotency Key. The Application separates Prepare from ExecutePlan; callers should persist the immutable Plan before execution. Retries must submit the exact same Plan and key. The fingerprint protects execution semantics and semantic changes produce a Core idempotency conflict. Re-running Prepare / Consolidate alone does not guarantee the same decision.
 - Decisions are translated into Core-owned requests and applied only through the ConsolidationExecutor. Vector synchronization remains post-commit.
-- Bootstrap exposes an explicit `Orchestrator.Consolidate` entry point, reusing configured Core Retrieval, the shared LLM Client, and the optional Vector Index. Pi Session ingestion does not automatically trigger Consolidation.
+- Bootstrap exposes explicit `PrepareConsolidation`, `ExecuteConsolidationPlan`, and one-shot `Consolidate` entry points, reusing configured Core Retrieval, the shared LLM Client, and the optional Vector Index. For crash-safe retries, callers should persist the Plan and call `ExecuteConsolidationPlan`. Pi Session ingestion does not automatically trigger Consolidation.
 - The LLM Provider Adapter uses the shared client's `CompleteNoThinking`; no model SDK is introduced into Core or Domain.
-- Application unit tests cover orchestration, low-confidence gating, rejection of cross-scope retrieval results, stable Plan IDs, and error propagation from Matcher / Adjudicator / Executor.
+- Application unit tests cover orchestration, low-confidence gating, rejection of cross-scope retrieval results, replay of the same immutable Plan, rejection of a mismatched key, and error propagation from Matcher / Adjudicator / Executor.
 - A SQLite integration test uses the real Core Retrieval Matcher, a fake Adjudicator, and the real SQLite Consolidation Executor to verify candidate recall through canonical Memory update.
 
 Validation boundary: the integration test uses a fake Adjudicator and does not claim live validation against an external LLM service. Pi Session ingestion is not automatically submitted to Consolidation. Automated tests do not require a live Ollama or external model service.

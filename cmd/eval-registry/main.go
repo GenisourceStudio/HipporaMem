@@ -23,7 +23,7 @@ func main() {
 	gatesPath := flag.String("gates", "", "optional JSON file with domain-specific metric min/max thresholds")
 	runIDs := flag.String("run-ids", "", "comma-separated run IDs for repeated evaluation summarize")
 	baselineRegistry := flag.String("baseline-registry", "artifacts/memory-evaluation-baselines.jsonl", "append-only immutable baseline registry JSONL")
-	baselineID := flag.String("baseline-id", "", "baseline ID for promotion or verification")
+	baselineName := flag.String("baseline-id", "", "baseline ID for promotion or verification")
 	profilePath := flag.String("profile", "", "optional reusable evaluation profile JSON")
 	flag.Parse()
 
@@ -44,13 +44,13 @@ func main() {
 		if *runIDs == "" { fail("-run-ids is required for summarize") }
 		value, err = summarizeRegisteredRuns(*registry,*runIDs,*gatesPath,*profilePath)
 	case "promote-baseline":
-		if *baselineID == "" || *runID == "" { fail("-baseline-id and -run-id are required for promote-baseline") }
-		value, err = benchmark.PromoteBaseline(*registry,*baselineRegistry,*baselineID,*runID)
+		if *baselineName == "" || *runID == "" { fail("-baseline-id and -run-id are required for promote-baseline") }
+		value, err = benchmark.PromoteBaseline(*registry,*baselineRegistry,*baselineName,*runID)
 	case "list-baselines":
 		value, err = benchmark.LoadBaselines(*baselineRegistry)
 	case "verify-baseline":
-		if *baselineID == "" { fail("-baseline-id is required for verify-baseline") }
-		value, err = benchmark.VerifyBaseline(*registry,*baselineRegistry,*baselineID)
+		if *baselineName == "" { fail("-baseline-id is required for verify-baseline") }
+		value, err = benchmark.VerifyBaseline(*registry,*baselineRegistry,*baselineName)
 	default:
 		fail("unsupported command %q; expected list, inspect, verify, compare, summarize, promote-baseline, list-baselines, or verify-baseline", *command)
 	}

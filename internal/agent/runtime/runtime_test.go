@@ -219,6 +219,7 @@ func TestRuntimeCommitsCheckpointAfterEachRawRecord(t *testing.T) {
 		{RecordID:"record-1",Payload:[]byte("raw-one"),CursorAfter:contract.Cursor{Value:"cursor-1"}},
 		{RecordID:"record-2",Payload:[]byte("raw-two"),CursorAfter:contract.Cursor{Value:"cursor-2"}},
 	}
+	adapter.events["record-1"] = testEvents()[:1]
 	adapter.events["record-2"] = []contract.SessionEvent{
 		{EventID:"event-2",AgentID:"agent-a",SessionID:"session-a",EventType:"message",Actor:"assistant",Content:"second",Source:contract.SourceLocator{RecordID:"record-2"}},
 	}

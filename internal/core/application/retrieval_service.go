@@ -11,7 +11,12 @@ import (
 	"hippora/internal/core/ports"
 )
 
-type RetrievalService struct { store ports.CoreStorage }
+type TokenEstimator func(string) int
+
+type RetrievalService struct {
+	store ports.CoreStorage
+	estimateTokens TokenEstimator
+}
 
 type RetrievalInput struct {
 	Query string
@@ -20,6 +25,7 @@ type RetrievalInput struct {
 	TopK int
 	MaxGraphDepth int
 	MaxNeighborsPerNode int
+	TokenBudget int
 }
 
 type RetrievalItem struct {
@@ -30,14 +36,28 @@ type RetrievalItem struct {
 	RelationIDs []domain.RelationID
 }
 
-type RetrievalResult struct { Items []RetrievalItem }
+type ContextBundle struct {
+	Text string
+	MemoryIDs []domain.MemoryID
+	EstimatedTokens int
+	TokenBudget int
+	Truncated bool
+}
 
-func NewRetrievalService(store ports.CoreStorage) *RetrievalService {
-	return &RetrievalService{store: store}
+type RetrievalResult struct {
+	Items []RetrievalItem
+	Context ContextBundle
+}
+
+func NewRetrievalService(store ports.CoreStorage, estimators ...TokenEstimator) *RetrievalService {
+	estimator := TokenEstimator(approximateTokens)
+	if len(estimators) > 0 && estimators[0] != nil { estimator = estimators[0] }
+	return &RetrievalService{store: store, estimateTokens: estimator}
 }
 
 func (s *RetrievalService) Search(ctx context.Context, input RetrievalInput) (RetrievalResult, error) {
 	if s == nil || s.store == nil { return RetrievalResult{}, errors.New("Core storage is not configured") }
+	if s.estimateTokens == nil { return RetrievalResult{}, errors.New("Core token estimator is not configured") }
 	if strings.TrimSpace(input.Query) == "" { return RetrievalResult{}, errors.New("retrieval query is required") }
 	if len(input.VisibleScopes) == 0 { return RetrievalResult{}, errors.New("at least one visible scope is required") }
 	for _, scope := range input.VisibleScopes {
@@ -127,7 +147,8 @@ func (s *RetrievalService) Search(ctx context.Context, input RetrievalInput) (Re
 		return result[i].Memory.UpdatedAt.After(result[j].Memory.UpdatedAt)
 	})
 	if len(result) > topK { result = result[:topK] }
-	return RetrievalResult{Items: result}, nil
+	bundle := s.assembleContext(result, input.TokenBudget)
+	return RetrievalResult{Items: result, Context: bundle}, nil
 }
 
 func reciprocalRank(rank, constant int) float64 {
@@ -139,4 +160,33 @@ func memoryVisible(memory domain.Memory, scopes []domain.Scope) bool {
 		if memory.Scope.Type == scope.Type && memory.Scope.ID == scope.ID { return true }
 	}
 	return false
+}
+
+func (s *RetrievalService) assembleContext(items []RetrievalItem, budget int) ContextBundle {
+	bundle := ContextBundle{TokenBudget: budget, MemoryIDs: make([]domain.MemoryID, 0)}
+	var text strings.Builder
+	for _, item := range items {
+		entry := fmt.Sprintf("[memory_id=%s type=%s scope=%s:%s importance=%.2f]\n%s\n\n",
+			item.Memory.ID, item.Memory.Type, item.Memory.Scope.Type, item.Memory.Scope.ID,
+			item.Memory.Importance, item.Memory.Content)
+		tokens := s.estimateTokens(entry)
+		if tokens < 0 { tokens = 0 }
+		if budget > 0 && bundle.EstimatedTokens+tokens > budget {
+			bundle.Truncated = true
+			continue
+		}
+		text.WriteString(entry)
+		bundle.MemoryIDs = append(bundle.MemoryIDs, item.Memory.ID)
+		bundle.EstimatedTokens += tokens
+	}
+	bundle.Text = strings.TrimSpace(text.String())
+	return bundle
+}
+
+// approximateTokens is a provider-neutral fallback. Production integrations
+// can inject the tokenizer matching the destination model.
+func approximateTokens(value string) int {
+	runes := len([]rune(value))
+	if runes == 0 { return 0 }
+	return (runes + 2) / 3
 }

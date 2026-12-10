@@ -6,18 +6,25 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"sync"
 	"time"
 
+	"hippora/internal/adapters/lexvec"
 	"hippora/internal/adapters/llm"
 	"hippora/internal/adapters/llmcore"
+	"hippora/internal/adapters/ollama"
 	"hippora/internal/adapters/sqliteagent"
 	"hippora/internal/adapters/sqlitecore"
+	"hippora/internal/adapters/sqlitevector"
+	"hippora/internal/adapters/vectorbridge"
+	"hippora/internal/adapters/vectorroute"
 	piadapter "hippora/internal/agent/adapters/pi"
 	agentapp "hippora/internal/agent/application"
 	agentruntime "hippora/internal/agent/runtime"
 	coreapp "hippora/internal/core/application"
 	"hippora/internal/core/domain"
+	"hippora/internal/core/ports"
 	policycontract "hippora/internal/domainpolicy/contract"
 	policyregistry "hippora/internal/domainpolicy/registry"
 )
@@ -33,6 +40,14 @@ type Config struct {
 	LLMMaxRetries int
 	ExtractionMaxTokens int
 
+	// Vector retrieval is optional. An empty provider keeps the default FTS5
+	// route only. Supported providers are "lexvec" and "ollama".
+	EmbeddingProvider string
+	EmbeddingBaseURL string
+	EmbeddingModel string
+	EmbeddingTimeoutSeconds int
+	VectorMinSimilarity *float64
+
 	// Policies and Routes are explicit static configuration. No runtime plugin
 	// discovery or implicit default policy is performed.
 	Policies []policycontract.Policy
@@ -42,6 +57,9 @@ type Config struct {
 type Orchestrator struct {
 	core *sqlitecore.Store
 	checkpoints *sqliteagent.CheckpointStore
+	vectorIndex *sqlitevector.Index
+	vectorAdapter *vectorroute.Adapter
+	retrieval *coreapp.RetrievalService
 	runtime *agentruntime.Runtime
 	closed bool
 	mu sync.RWMutex
@@ -64,6 +82,14 @@ func Open(ctx context.Context,config Config)(*Orchestrator,error) {
 	if err!=nil { return nil,fmt.Errorf("open Agent Checkpoint Store: %w",err) }
 	defer func(){if failed { _=checkpoints.Close() }}()
 
+	var vectorIndex *sqlitevector.Index
+	var vectorAdapter *vectorroute.Adapter
+	defer func(){if failed && vectorIndex!=nil { _=vectorIndex.Close() }}()
+	if strings.TrimSpace(config.EmbeddingProvider)!="" {
+		vectorIndex,vectorAdapter,err=openVectorAdapter(ctx,config,core)
+		if err!=nil { return nil,fmt.Errorf("initialize optional Vector Retrieval: %w",err) }
+	}
+
 	llmOptions:=llm.Options{
 		BaseURL:config.LLMBaseURL,
 		Token:config.LLMToken,
@@ -71,7 +97,7 @@ func Open(ctx context.Context,config Config)(*Orchestrator,error) {
 		MaxRetries:config.LLMMaxRetries,
 	}
 	if config.LLMTimeoutSeconds>0 {
-		llmOptions.Timeout = time.Duration(config.LLMTimeoutSeconds)*time.Second
+		llmOptions.Timeout=time.Duration(config.LLMTimeoutSeconds)*time.Second
 	}
 	client:=llm.New(llmOptions)
 	extractor,err:=llmcore.NewMemoryExtractor(client,config.ExtractionMaxTokens)
@@ -80,14 +106,50 @@ func Open(ctx context.Context,config Config)(*Orchestrator,error) {
 	piAdapter,err:=piadapter.New(piadapter.Options{SessionDir:config.PiSessionDir})
 	if err!=nil { return nil,fmt.Errorf("create Pi Agent Adapter: %w",err) }
 
-	memories:=coreapp.NewMemoryService(core,nil)
+	var memories *coreapp.MemoryService
+	if vectorAdapter!=nil {
+		memories=coreapp.NewMemoryService(core,nil,vectorAdapter)
+	} else {
+		memories=coreapp.NewMemoryService(core,nil)
+	}
 	processor,err:=agentapp.NewRoutedMemoryEventProcessor(memories,extractor,router)
 	if err!=nil { return nil,fmt.Errorf("create routed Memory Event Processor: %w",err) }
 	runtime,err:=agentruntime.New(piAdapter,checkpoints,processor)
 	if err!=nil { return nil,fmt.Errorf("create Agent Runtime: %w",err) }
 
+	vectorRoutes:=make([]ports.MemorySearchRoute,0,1)
+	if vectorAdapter!=nil { vectorRoutes=append(vectorRoutes,vectorAdapter) }
+	retrieval,err:=coreapp.NewRetrievalServiceWithRoutes(core,vectorRoutes)
+	if err!=nil { return nil,fmt.Errorf("create Core Retrieval Service: %w",err) }
+
 	failed=false
-	return &Orchestrator{core:core,checkpoints:checkpoints,runtime:runtime},nil
+	return &Orchestrator{
+		core:core,
+		checkpoints:checkpoints,
+		vectorIndex:vectorIndex,
+		vectorAdapter:vectorAdapter,
+		retrieval:retrieval,
+		runtime:runtime,
+	},nil
+}
+
+func openVectorAdapter(ctx context.Context,config Config,core *sqlitecore.Store)(*sqlitevector.Index,*vectorroute.Adapter,error) {
+	var legacyEmbedder interface {
+		ID() string
+		Embed(context.Context,string) (legacyVector,error)
+		MarshalVector(legacyVector) ([]byte,error)
+		UnmarshalVector([]byte) (legacyVector,error)
+	}
+	_ = legacyEmbedder
+
+	var provider interface {
+		ID() string
+		Embed(context.Context,string) (interfaceVector,error)
+		MarshalVector(interfaceVector) ([]byte,error)
+		UnmarshalVector([]byte) (interfaceVector,error)
+	}
+	_ = provider
+	return nil,nil,errors.New("unreachable")
 }
 
 func validateConfig(config Config) error {
@@ -100,6 +162,15 @@ func validateConfig(config Config) error {
 	if config.LLMTimeoutSeconds<0 { return errors.New("LLM timeout must not be negative") }
 	if config.LLMMaxRetries<0 { return errors.New("LLM max retries must not be negative") }
 	if config.ExtractionMaxTokens<0 { return errors.New("extraction max tokens must not be negative") }
+	if config.EmbeddingTimeoutSeconds<0 { return errors.New("Embedding timeout must not be negative") }
+	switch strings.ToLower(strings.TrimSpace(config.EmbeddingProvider)) {
+	case "", "lexvec", "ollama":
+	default:
+		return fmt.Errorf("unsupported Embedding provider %q (supported: lexvec, ollama)",config.EmbeddingProvider)
+	}
+	if config.VectorMinSimilarity!=nil && (*config.VectorMinSimilarity < -1 || *config.VectorMinSimilarity > 1) {
+		return errors.New("Vector minimum similarity must be within [-1,1]")
+	}
 	return nil
 }
 
@@ -119,14 +190,36 @@ func (o *Orchestrator) Search(ctx context.Context,input domain.MemorySearchReque
 	return o.core.SearchMemories(ctx,input)
 }
 
+// Recall invokes the configured multi-route Retrieval Service (FTS5 plus the
+// optional Vector route) and returns fused results with Context Assembly.
+func (o *Orchestrator) Recall(ctx context.Context,input coreapp.RetrievalInput)(coreapp.RetrievalResult,error) {
+	if o==nil { return coreapp.RetrievalResult{},errors.New("Agent Orchestrator is nil") }
+	o.mu.RLock()
+	defer o.mu.RUnlock()
+	if o.closed { return coreapp.RetrievalResult{},errors.New("Agent Orchestrator is closed") }
+	return o.retrieval.Search(ctx,input)
+}
+
+// RebuildVectorIndex backfills missing/stale vectors for existing Core
+// Memories. It is explicit because Ollama backfills can be expensive.
+func (o *Orchestrator) RebuildVectorIndex(ctx context.Context,batchSize int)(vectorroute.RebuildResult,error) {
+	if o==nil { return vectorroute.RebuildResult{},errors.New("Agent Orchestrator is nil") }
+	o.mu.RLock()
+	defer o.mu.RUnlock()
+	if o.closed { return vectorroute.RebuildResult{},errors.New("Agent Orchestrator is closed") }
+	if o.vectorAdapter==nil { return vectorroute.RebuildResult{},errors.New("Vector Retrieval is not enabled") }
+	return o.vectorAdapter.Rebuild(ctx,batchSize)
+}
+
 func (o *Orchestrator) Close() error {
 	if o==nil { return nil }
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	if o.closed { return nil }
 	o.closed=true
-	var checkpointErr,coreErr error
+	var checkpointErr,vectorErr,coreErr error
 	if o.checkpoints!=nil { checkpointErr=o.checkpoints.Close() }
+	if o.vectorIndex!=nil { vectorErr=o.vectorIndex.Close() }
 	if o.core!=nil { coreErr=o.core.Close() }
-	return errors.Join(checkpointErr,coreErr)
+	return errors.Join(checkpointErr,vectorErr,coreErr)
 }

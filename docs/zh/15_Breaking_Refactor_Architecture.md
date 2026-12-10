@@ -176,12 +176,20 @@ Model 调用由 Core 的 `MemoryExtractor` Port 与 Provider Adapter 负责；Do
 
 `internal/agent/application` 是 Agent Contract 与 Core Application 之间的集成层：
 1. 接收内存中的 Unified Session Event。
-2. 选择已注册的 Domain Policy。
+2. 通过静态 Domain Policy Router 选择已注册策略。
 3. 解析 Scope 并调用 MemoryExtractor。
 4. 校验候选后调用 Core Memory Service。
-5. 使用稳定 EventID 和候选序号构造幂等键。
+5. 使用 Event 身份与规范化候选指纹构造幂等键，避免候选排序或新增候选改变原有候选的幂等身份。
+
+静态 Router 支持 AgentID、SessionID、Workspace Path 条件，按匹配条件数量选择最具体规则；不同 Policy 同等匹配时明确报歧义，未匹配时 fail closed，不使用隐式默认策略。多个规则若最终指向同一个 Policy，则允许重叠。
 
 Agent Event Processor 不把 Unified Event 写入 Event Store。Memory 与 Operation Ledger 由 Core 的事务及幂等机制负责。
+
+### 4.4.2 Local Composition Root
+
+`internal/bootstrap` 是单机应用的 Composition Root，负责把 Core SQLite、Agent Checkpoint Store、Pi Adapter、Memory Extractor、静态 Policy Registry/Router 和 Agent Runtime 组装为可启动/关闭的本地 Orchestrator。
+
+Composition Root 依赖具体 Adapter 是预期的依赖方向；Core Domain 和 Core Application 不依赖 Bootstrap 或具体 Adapter。HTTP/MCP Runtime Cutover 仍在后续阶段。
 
 ### 4.5 Independent Extensions
 

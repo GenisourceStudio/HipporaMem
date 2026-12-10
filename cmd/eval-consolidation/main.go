@@ -32,6 +32,7 @@ func main() {
 	registryPath := flag.String("registry", "artifacts/consolidation-experiments.jsonl", "append-only experiment registry JSONL")
 	compareRuns := flag.String("compare-runs", "", "compare two registered run IDs: baseline,candidate")
 	datasetPath := flag.String("dataset", "", "JSONL dataset path (default: embedded v1 fixture)")
+	datasetKind := flag.String("dataset-kind", "", "dataset provenance: synthetic or human_curated (required with -dataset)")
 	predictionsPath := flag.String("predictions", "", "JSONL predictions file (required)")
 	jsonPath := flag.String("json", "", "write machine-readable report to this path")
 	markdownPath := flag.String("markdown", "", "write Markdown report to this path")
@@ -150,6 +151,13 @@ func main() {
 		if err == nil { dataset, err = evaluation.LoadJSONL(f); _ = f.Close() }
 	}
 	if err != nil { fail("load dataset: %v", err) }
+	kind := evaluation.DatasetKind(*datasetKind)
+	if *datasetPath == "" {
+		if kind != "" && kind != evaluation.DatasetKindSynthetic { fail("embedded fixture only supports -dataset-kind synthetic") }
+		kind = evaluation.DatasetKindSynthetic
+	} else if kind != evaluation.DatasetKindSynthetic && kind != evaluation.DatasetKindHumanCurated {
+		fail("-dataset-kind is required with -dataset and must be synthetic or human_curated")
+	}
 	pf, err := os.Open(*predictionsPath)
 	if err != nil { fail("open predictions: %v", err) }
 	predictions, err := evaluation.LoadPredictionsJSONL(pf)
@@ -161,6 +169,7 @@ func main() {
 		PromptVersion:*promptVersion, SchemaVersion:*schemaVersion,
 	}, *bins)
 	if err != nil { fail("evaluate: %v", err) }
+	report.DatasetKind = kind
 
 	if *jsonPath != "" {
 		b, err := json.MarshalIndent(report, "", "  ")

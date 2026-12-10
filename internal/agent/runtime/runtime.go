@@ -64,15 +64,15 @@ func (r *Runtime) SyncSession(ctx context.Context, ref contract.SessionRef) (Syn
 	result := SyncResult{RecordsRead:len(batch.Records), Checkpoint:checkpoint.Cursor}
 	for _, record := range batch.Records {
 		if record.RecordID == "" { return result, errors.New("Agent Adapter returned a raw record without RecordID") }
-		if record.CursorAfter.Value == "" {
-			return result, fmt.Errorf("Agent record %q has no post-record cursor", record.RecordID)
+		if record.CursorAfter.Value == "" || record.CursorAfter.Value == checkpoint.Cursor.Value {
+			return result, fmt.Errorf("Agent record %q has no advancing post-record cursor", record.RecordID)
 		}
 		events, err := r.adapter.Normalize(ctx, ref, record)
 		if err != nil { return result, fmt.Errorf("normalize Agent record %q: %w", record.RecordID, err) }
 
 		lastEventKey := checkpoint.LastEventKey
 		for _, event := range events {
-			if err := validateEvent(ref, event); err != nil {
+			if err := validateEvent(ref, record.RecordID, event); err != nil {
 				return result, fmt.Errorf("validate normalized Agent event from record %q: %w", record.RecordID, err)
 			}
 			if err := r.processor.Process(ctx, event); err != nil {
@@ -93,14 +93,24 @@ func (r *Runtime) SyncSession(ctx context.Context, ref contract.SessionRef) (Syn
 		checkpoint = next
 		result.Checkpoint = next.Cursor
 	}
+	if len(batch.Records) == 0 {
+		next := checkpoint
+		next.SourceFingerprint = batch.SourceFingerprint
+		next.UpdatedAt = r.now().UTC()
+		if err := r.checkpoints.Save(ctx, next); err != nil {
+			return result, fmt.Errorf("save checkpoint for empty Agent batch: %w", err)
+		}
+		result.Checkpoint = next.Cursor
+	}
 	return result, nil
 }
 
-func validateEvent(ref contract.SessionRef, event contract.SessionEvent) error {
+func validateEvent(ref contract.SessionRef, recordID string, event contract.SessionEvent) error {
 	if event.EventID == "" { return errors.New("normalized event ID is required for idempotent replay") }
 	if event.AgentID != ref.AgentID { return errors.New("normalized event AgentID does not match session") }
 	if event.SessionID != ref.SessionID { return errors.New("normalized event SessionID does not match session") }
 	if event.EventType == "" { return errors.New("normalized event type is required") }
 	if event.Source.RecordID == "" { return errors.New("normalized event source RecordID is required") }
+	if event.Source.RecordID != recordID { return errors.New("normalized event source RecordID does not match raw record") }
 	return nil
 }

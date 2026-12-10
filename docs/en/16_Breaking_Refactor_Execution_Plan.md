@@ -40,6 +40,6 @@ Both policies are minimal runnable baselines. Complex multi-Agent routing, Polic
 
 1. Accept the latest HEAD complete CI result.
 2. Perform read-only verification on the user's real local Pi Session directory; do not copy or modify source Session files.
-3. Complete remaining Stage 2 capabilities: Vector Retrieval, RRF, multi-route fusion, Reranking, Memory Merge, and relation-type policy.
+3. Reuse and adapt the existing LexVec/Ollama Embedders and SQLite Vector Index behind new Core Vector Ports/Adapters; then implement Reranking, Memory Merge, and relation-type policy.
 4. Implement the independent Extension Contract / Registry and the first optional Extension.
 5. Rebind HTTP / MCP to the new Core Application API, then remove the old Runtime, old Schema, and legacy modules.

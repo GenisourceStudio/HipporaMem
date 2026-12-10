@@ -1,0 +1,140 @@
+# Memory Consolidation — Stage 5.4 Safe Execution
+
+**Status:** Execution boundary design is frozen. This document does not claim that an executor is implemented.  
+**Prerequisites:** Stage 5.1 Domain Contract, Stage 5.2 Matcher, Stage 5.3 LLM Adjudicator.
+
+## 1. Core Principle
+
+An LLM Decision is untrusted advice, not a write command. Only the Core Application may execute Memory mutations. Target revalidation, canonical writes, and the Consolidation Operation Ledger must share one Core Unit of Work.
+
+Do not simulate atomicity by calling multiple independent `MemoryService.Update` / `RelationService.Create` methods from Consolidation.
+
+## 2. Layers and Dependencies
+
+```text
+Matcher → Adjudicator → Decision → Plan
+                               |
+                               v
+                  Consolidation Application
+                               |
+                    Core Consolidation Port
+                               |
+                               v
+                  Core Application Service
+                               |
+                    Core Unit of Work
+                    /       |       \
+               Memories Relations Operations
+```
+
+- Consolidation Application owns Plan submission, execution policy, and review state.
+- Core Application exposes an atomic use case with Core DTOs; Core must not import Consolidation.
+- Core Unit of Work is the only transaction boundary.
+- SQLite remains a Core Storage Adapter; SQL transaction logic must not leak into Consolidation.
+- LLM Providers are not involved during execution.
+
+## 3. Pre-execution Validation (Inside the Transaction)
+
+The command must include at least Plan ID, Scope, Candidate, Decision, and Idempotency Key.
+
+Before any write, Core must:
+
+1. Validate the request and candidate structure.
+2. Check the idempotency key: same key + same fingerprint returns the original result; a different fingerprint returns a conflict.
+3. Reload every Memory referenced by the Decision.
+4. Compare each target's Memory ID, exact Scope, Active status, and UpdatedAt.
+5. If any target is missing, archived/deleted, out of scope, or has a different UpdatedAt, fail the entire transaction with a clear stale-plan/conflict error.
+6. Revalidate relation endpoints for Scope and lifecycle.
+7. Never let callers bypass these checks by passing already-mutated Memory objects.
+
+SQLite currently uses `BEGIN IMMEDIATE`, allowing reads and writes after the transaction begins and avoiding deferred read-to-write upgrade races. Other Storage Adapters must provide equivalent atomic concurrency guarantees.
+
+## 4. Execution Semantics for All Six Actions
+
+| Action | Execution semantics | Writes? |
+|---|---|---|
+| CREATE | Create a new Memory from Plan.Candidate in the requested Scope | Yes |
+| UPDATE | Replace the single target with the complete Decision.Proposed content | Yes |
+| MERGE | Update an explicitly designated Survivor with Proposed and archive the remaining targets | Yes |
+| RELATE | Create Plan.Candidate and relations from the new Memory to the targets in Decision.Relations | Yes |
+| NOOP | Return a no-change result | No |
+| CONFLICT | Return a conflict result for later review | No |
+
+### 4.1 Required Decision Contract Changes
+
+The current Decision does not identify a Merge Survivor. Execution must not infer one from target array order. Add an explicit `SurvivorID`, and require it to be one of the Targets.
+
+For RELATE, Candidate is a newly created Memory; relation direction is fixed as new Memory → existing target. Every relation TargetID must be among the validated Targets. The model cannot choose an arbitrary source ID.
+
+UPDATE / MERGE Proposed must be a complete candidate snapshot, not an ambiguous partial patch. Core maps explicit fields while preserving system-owned target fields such as ID, Scope, and CreatedAt.
+
+### 4.2 Merge Risk Boundaries
+
+- Survivor must be explicit; never silently treat the first LLM-returned target as canonical.
+- Survivor and every archived target must share the exact Scope and pass revision validation.
+- Survivor update and secondary-target archival must commit in one transaction.
+- Relation migration/retention requires a separate policy. Stage 5.4 does not rewrite existing relations by default.
+- A uniqueness conflict on a relation must roll back the entire Merge transaction.
+
+## 5. Idempotency and Operation Ledger
+
+Add a dedicated Consolidation Operation type recording:
+
+- Operation ID / Type.
+- Plan ID (in fingerprint or controlled metadata; never raw sensitive Session content).
+- Idempotency Key / Fingerprint.
+- Result Memory ID (new Memory for CREATE / RELATE; Survivor for UPDATE / MERGE).
+- Applied status, summary, and timestamp.
+
+Replaying the same Plan must return the same result without creating duplicate Memories or Relations. Reusing a key for a different request must return `ErrIdempotencyConflict`.
+
+All Memory, Relation, Archive, and Operation records must be in the same transaction. A failed transaction must leave no partial writes.
+
+## 6. Vector Index and Derived Data
+
+The Vector Index is not the canonical source of truth.
+
+- Synchronize the Vector Index only after the canonical transaction commits.
+- A vector indexing failure must not roll back the canonical transaction.
+- Return a clear “canonical commit succeeded, derived index sync failed” error and allow repair by retrying with the same idempotency key.
+- Idempotent replay must also be able to trigger derived-index repair.
+- FTS5 remains maintained by triggers inside the SQLite canonical transaction.
+
+## 7. Non-executable Outcomes and Human Review
+
+- NOOP: no writes; return a deterministic result.
+- CONFLICT: no writes; return conflict evidence for later review.
+- Low-confidence, unreviewed, or stale Plans must not execute by default.
+- Stage 5.4 adds only the necessary policy gate for the execution entry point; it does not implement a full approval UI, queue, or background worker.
+- LLM confidence is not authorization. Execution policy must remain independent of model output.
+
+## 8. Stage 5.4 Implementation Breakdown
+
+1. **5.4.1 Domain Contract:** Add Merge Survivor, Plan ID/Fingerprint, execution results, and stale-plan errors.
+2. **5.4.2 Core DTO / Port:** Define a Core execution request that does not depend on Consolidation Domain.
+3. **5.4.3 Atomic Core Application:** Implement Create / Update / Merge / Relate in one Unit of Work.
+4. **5.4.4 Idempotency:** Extend Operation Type and ledger for same-transaction replay.
+5. **5.4.5 Derived Index Repair:** Sync vector index after commit and support replay repair.
+6. **5.4.6 Tests:** Cover stale timestamps, scope mismatch, archived/deleted targets, concurrent updates, mid-transaction failures, idempotent replay, duplicate relations, and vector sync failures.
+
+## 9. Explicit Non-goals
+
+- No change to the current Agent → Core write path.
+- No automatic Consolidation trigger.
+- No full human-review product.
+- No cross-process job queue or distributed lock.
+- No automatic migration, rewriting, or deletion of historical relations.
+- No LLM Prompt / Provider dependency in Core.
+
+## 10. Acceptance Criteria
+
+- Core packages do not depend on Consolidation packages.
+- Target revision checks occur inside the same transaction.
+- All canonical writes and the operation ledger commit atomically.
+- Any validation or write failure leaves no partial commit.
+- Idempotent replay does not duplicate data.
+- A stale Plan can never overwrite a newer Memory revision.
+- Vector-index failures can be repaired safely using the same request.
+- CREATE / UPDATE / MERGE / RELATE have success, failure, rollback, and replay tests.
+- NOOP / CONFLICT produce no Memory writes.
+- The existing Agent write path remains unchanged.

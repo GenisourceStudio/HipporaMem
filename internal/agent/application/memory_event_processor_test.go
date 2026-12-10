@@ -214,6 +214,7 @@ func TestMemoryEventProcessorCanonicalizesCandidateOrderOnReplay(t *testing.T) {
 	if err:=processor.Process(context.Background(),event);err!=nil { t.Fatalf("first processing: %v",err) }
 	extractor.candidates=[]domain.MemoryCandidate{
 		{Type:"project_fact",Content:"  Alpha fact  ",Confidence:0.9,Importance:0.7},
+		{Type:"project_fact",Content:"Bravo fact",Confidence:0.85,Importance:0.65},
 		{Type:"project_fact",Content:"Zulu fact",Confidence:0.8,Importance:0.6},
 	}
 	if err:=processor.Process(context.Background(),event);err!=nil {
@@ -224,6 +225,16 @@ func TestMemoryEventProcessorCanonicalizesCandidateOrderOnReplay(t *testing.T) {
 	})
 	if err!=nil { t.Fatal(err) }
 	if len(memories)!=1 { t.Fatalf("reordered replay created duplicate Alpha memories: %+v",memories) }
+	zulu,err:=store.SearchMemories(context.Background(),domain.MemorySearchRequest{
+		Query:"Zulu",VisibleScopes:[]domain.Scope{{Type:domain.ScopeProject,ID:"project-stable-order"}},Limit:10,
+	})
+	if err!=nil { t.Fatal(err) }
+	if len(zulu)!=1 { t.Fatalf("candidate position change created duplicate Zulu memories: %+v",zulu) }
+	bravo,err:=store.SearchMemories(context.Background(),domain.MemorySearchRequest{
+		Query:"Bravo",VisibleScopes:[]domain.Scope{{Type:domain.ScopeProject,ID:"project-stable-order"}},Limit:10,
+	})
+	if err!=nil { t.Fatal(err) }
+	if len(bravo)!=1 { t.Fatalf("new candidate was not persisted after replay: %+v",bravo) }
 }
 
 func TestWorkspacePathIsUsedForScopeButNotSentToExtractorOrPersisted(t *testing.T) {

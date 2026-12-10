@@ -1,6 +1,6 @@
 # Memory Consolidation — Stage 5.4 Safe Execution
 
-**Status:** Execution boundary design is frozen. This document does not claim that an executor is implemented.  
+**Status:** Stages 5.4.1–5.4.6 are implemented, including application orchestration, atomic Core execution, idempotent replay, and derived-index repair.  
 **Prerequisites:** Stage 5.1 Domain Contract, Stage 5.2 Matcher, Stage 5.3 LLM Adjudicator.
 
 ## 1. Core Principle
@@ -192,3 +192,42 @@ Post-commit derived vector-index repair is now covered for Consolidation:
 - SQLite Vector Index already uses conditional writes (PutIfCurrent) and revision guards to prevent an older snapshot from overwriting a newer revision. Vector Route rechecks UpdatedAt, Scope, and lifecycle before returning results.
 
 The repair mechanism is synchronous and triggered by replaying the original request; it is not a standalone background queue. The existing Vector Route Rebuild supports stable-ID pagination, bounded batches, and skipping current revisions. An operational rebuild entry point can be addressed in a separate stage.
+
+
+## Stage 5.4.6 — Consolidation Application & Integration
+
+A new `internal/consolidation/application.Service` completes the application-level flow:
+
+```text
+Candidate + Scope + Idempotency Key
+                |
+                v
+      Core Retrieval Matcher
+                |
+                v
+        LLM Adjudicator
+                |
+                v
+      Validated Decision / Plan
+                |
+                v
+      Core Consolidation Port
+                |
+                v
+     Atomic SQLite Unit of Work
+                |
+                v
+      Post-commit Vector Sync
+```
+
+- The Application Service coordinates Matcher, Adjudicator, and the Core Consolidation Executor; Core does not depend on Consolidation.
+- Matcher results are revalidated for Memory structure, exact Scope, Active lifecycle, and duplicate IDs before being passed to the model.
+- Decisions below an independently configured confidence threshold are rejected before reaching Core. LLM confidence is not authorization.
+- Plan IDs are deterministically derived from the Idempotency Key. Retries with the same key retain the same Plan ID; the fingerprint still protects execution semantics and semantic changes produce a Core idempotency conflict.
+- Decisions are translated into Core-owned requests and applied only through the ConsolidationExecutor. Vector synchronization remains post-commit.
+- Bootstrap exposes an explicit `Orchestrator.Consolidate` entry point, reusing configured Core Retrieval, the shared LLM Client, and the optional Vector Index. Pi Session ingestion does not automatically trigger Consolidation.
+- The LLM Provider Adapter uses the shared client's `CompleteNoThinking`; no model SDK is introduced into Core or Domain.
+- Application unit tests cover orchestration, low-confidence gating, rejection of cross-scope retrieval results, stable Plan IDs, and error propagation from Matcher / Adjudicator / Executor.
+- A SQLite integration test uses the real Core Retrieval Matcher, a fake Adjudicator, and the real SQLite Consolidation Executor to verify candidate recall through canonical Memory update.
+
+Validation boundary: the integration test uses a fake Adjudicator and does not claim live validation against an external LLM service. Pi Session ingestion is not automatically submitted to Consolidation. Automated tests do not require a live Ollama or external model service.

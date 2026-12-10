@@ -4,10 +4,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
-	"time"
 	"path/filepath"
 	"sort"
 	"strings"
+	"time"
 )
 
 type ReproductionArchiveSnapshotInfo struct {

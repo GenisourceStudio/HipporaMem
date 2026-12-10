@@ -19,6 +19,7 @@ import (
 	"hippora/internal/adapters/sqlitevector"
 	"hippora/internal/adapters/vectorbridge"
 	"hippora/internal/adapters/vectorroute"
+	"hippora/internal/storage"
 	piadapter "hippora/internal/agent/adapters/pi"
 	agentapp "hippora/internal/agent/application"
 	agentruntime "hippora/internal/agent/runtime"
@@ -134,22 +135,37 @@ func Open(ctx context.Context,config Config)(*Orchestrator,error) {
 }
 
 func openVectorAdapter(ctx context.Context,config Config,core *sqlitecore.Store)(*sqlitevector.Index,*vectorroute.Adapter,error) {
-	var legacyEmbedder interface {
-		ID() string
-		Embed(context.Context,string) (legacyVector,error)
-		MarshalVector(legacyVector) ([]byte,error)
-		UnmarshalVector([]byte) (legacyVector,error)
+	var provider storage.Embedder
+	switch strings.ToLower(strings.TrimSpace(config.EmbeddingProvider)) {
+	case "lexvec":
+		provider=lexvec.NewEmbedder()
+	case "ollama":
+		timeout:=time.Duration(config.EmbeddingTimeoutSeconds)*time.Second
+		ollamaEmbedder:=ollama.NewEmbedder(ollama.Options{
+			BaseURL:config.EmbeddingBaseURL,
+			Model:config.EmbeddingModel,
+			Timeout:timeout,
+		})
+		if err:=ollamaEmbedder.Initialize(ctx);err!=nil {
+			return nil,nil,fmt.Errorf("initialize Ollama embedding identity: %w",err)
+		}
+		provider=ollamaEmbedder
+	default:
+		return nil,nil,fmt.Errorf("unsupported Embedding provider %q",config.EmbeddingProvider)
 	}
-	_ = legacyEmbedder
-
-	var provider interface {
-		ID() string
-		Embed(context.Context,string) (interfaceVector,error)
-		MarshalVector(interfaceVector) ([]byte,error)
-		UnmarshalVector([]byte) (interfaceVector,error)
+	bridge,err:=vectorbridge.New(provider)
+	if err!=nil { return nil,nil,fmt.Errorf("create Core Vector Embedder bridge: %w",err) }
+	index,err:=sqlitevector.Open(ctx,config.DatabasePath)
+	if err!=nil { return nil,nil,fmt.Errorf("open SQLite Vector Index: %w",err) }
+	adapter,err:=vectorroute.New(bridge,index,core)
+	if err!=nil {
+		_=index.Close()
+		return nil,nil,fmt.Errorf("create Core Vector Adapter: %w",err)
 	}
-	_ = provider
-	return nil,nil,errors.New("unreachable")
+	if config.VectorMinSimilarity!=nil {
+		adapter.WithMinimumSimilarity(*config.VectorMinSimilarity)
+	}
+	return index,adapter,nil
 }
 
 func validateConfig(config Config) error {

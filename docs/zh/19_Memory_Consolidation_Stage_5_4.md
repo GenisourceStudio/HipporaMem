@@ -165,3 +165,17 @@ Core 新增 `internal/core/domain/consolidation.go`，定义 Core 自有 Action�
 - FTS5 仍由 SQLite canonical transaction 内的 triggers 维护。
 
 说明：当前阶段的 operation ledger 已记录 CREATE / UPDATE / MERGE / RELATE / CONFLICT；纯 NOOP 没有可关联的 target，受现有 ledger schema 的 target_memory_id 必填约束，暂不写 ledger。完整幂等 replay / conflict 处理留在 Stage 5.4.4。
+
+
+## Stage 5.4.4 — Idempotency & Replay
+
+已实现 Consolidation 的幂等 Ledger 与结果重放：
+
+- 在 Core Unit of Work 开始时，先按 Idempotency Key 查询 Ledger，再校验目标快照。已成功请求的重放不会因首次执行造成的 revision 变化而被误判为 stale。
+- 同 Key + 同 Plan ID + 同 Fingerprint：返回 Ledger 保存的原始 Plan ID、结果状态、Result Memory ID 与提交时间，不重复写入 Memory / Relation。
+- 同 Key 对应不同 Operation Type、Plan ID 或 Fingerprint：返回 ports.ErrIdempotencyConflict，不产生 canonical mutation。
+- NOOP / CONFLICT 也写入 Ledger。其 target_memory_id 使用空值，result_object_id 使用 consolidation:none 哨兵，结果状态单独记录；不会伪造 Memory 目标。
+- SQLite schema version 升级到 v3，新增 plan_id 与 result_status；保留既有 v1/v2 schema 演进路径。
+- 对成功请求的重放，会重新读取本次请求触及的 Memory，并再次执行提交后的 Vector Index 同步；归档 Memory 从向量索引删除。这样向量同步失败后可以用原请求安全重试。
+
+边界：本阶段提供同步重放修复，不引入后台任务队列、持久化重试调度或跨进程 worker。Vector Index 的最终一致性仍由调用方重放原请求或后续修复流程保证。

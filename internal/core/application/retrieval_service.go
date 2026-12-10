@@ -83,7 +83,7 @@ func NewRetrievalServiceWithRoutes(
 	estimator:=TokenEstimator(approximateTokens)
 	if len(estimators)>0 && estimators[0]!=nil { estimator=estimators[0] }
 
-	routes:=make([]MemorySearchRoute,0,len(optionalRoutes)+1)
+	routes:=make([]ports.MemorySearchRoute,0,len(optionalRoutes)+1)
 	routes=append(routes,fts5SearchRoute{store:store})
 	seen:=map[string]bool{"fts5":true}
 	for index,route:=range optionalRoutes {

@@ -31,6 +31,7 @@ func main() {
 	reproductionReport := flag.String("reproduction-report", "", "optional immutable output path for reproduce-release report")
 	reproductionRegistry := flag.String("reproduction-registry", "artifacts/reproduction-history.jsonl", "append-only reproduction history JSONL")
 	reproductionID := flag.String("reproduction-id", "", "reproduction ID for inspect-reproduction or verify-reproduction")
+	archiveDir := flag.String("reproduction-archive", "", "directory for immutable reproduction report archive")
 	reproductionStatus := flag.String("reproduction-status", "", "optional reproduction status filter")
 	baselineName := flag.String("baseline-id", "", "baseline ID for promotion or verification")
 	baselineRef := flag.String("baseline-ref", "", "promoted baseline ID to use as the comparison baseline")
@@ -102,6 +103,12 @@ func main() {
 		if err == nil { value = map[string]any{"history_record":record,"report":report,"verified":true} }
 	case "verify-reproduction-history":
 		value, err = benchmark.VerifyReproductionHistoryRegistry(*reproductionRegistry)
+	case "archive-reproduction-history":
+		if *archiveDir == "" { fail("-reproduction-archive is required for archive-reproduction-history") }
+		value, err = benchmark.ArchiveReproductionHistory(*reproductionRegistry, *archiveDir)
+	case "verify-reproduction-archive":
+		if *archiveDir == "" { fail("-reproduction-archive is required for verify-reproduction-archive") }
+		value, err = benchmark.VerifyReproductionArchive(*archiveDir)
 	case "reproduce-release":
 		if *decisionID=="" { fail("-decision-id is required for reproduce-release") }
 		var report benchmark.ReproductionReport
@@ -118,7 +125,7 @@ func main() {
 			}
 		}
 	default:
-		fail("unsupported command %q; expected list, inspect, verify, compare, summarize, promote-baseline, list-baselines, verify-baseline, release, release-history, inspect-release, verify-release, reproduce-release, reproduction-history, inspect-reproduction, verify-reproduction, or verify-reproduction-history", *command)
+		fail("unsupported command %q; expected list, inspect, verify, compare, summarize, promote-baseline, list-baselines, verify-baseline, release, release-history, inspect-release, verify-release, reproduce-release, reproduction-history, inspect-reproduction, verify-reproduction, verify-reproduction-history, archive-reproduction-history, or verify-reproduction-archive", *command)
 	}
 	if err != nil { fail("%s: %v", *command, err) }
 	encoded, err := json.MarshalIndent(value, "", "  ")
@@ -126,6 +133,7 @@ func main() {
 	fmt.Fprintln(os.Stdout, string(encoded))
 	if result,ok:=value.(comparisonOutput);ok && result.QualityGatePassed!=nil && !*result.QualityGatePassed { os.Exit(1) }
 	if result,ok:=value.(benchmark.ReproductionHistoryVerification);ok && result.Failed > 0 { os.Exit(1) }
+	if result,ok:=value.(benchmark.ReproductionArchiveVerification);ok && result.Failed > 0 { os.Exit(1) }
 	if result,ok:=value.(repeatedOutput);ok && result.QualityGatePassed!=nil && !*result.QualityGatePassed { os.Exit(1) }
 	if result,ok:=value.(benchmark.ReleaseDecision);ok && result.Status!=benchmark.ReleaseApproved { os.Exit(1) }
 	if !releaseApproved { os.Exit(1) }

@@ -64,3 +64,9 @@ Common reason codes:
 - `RUN_EVIDENCE_UNAVAILABLE` / `RUN_HASH_MISMATCH`
 - `REGISTRY_EVIDENCE_UNAVAILABLE`
 - `REPLAY_EXECUTION_FAILED`
+
+Additional reason codes:
+- `ARTIFACT_UNAVAILABLE` / `ARTIFACT_INVALID`
+- `PROFILE_SCHEMA_UNSUPPORTED`
+
+`DECISION_NOT_FOUND` is reserved for a missing Release Decision in the ledger. Missing baseline or run references are classified as `REGISTRY_EVIDENCE_UNAVAILABLE`, keeping the evidence layers distinct.

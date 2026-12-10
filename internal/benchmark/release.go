@@ -63,10 +63,11 @@ func DecideRelease(comparisons []Comparison, repeated RepeatedSummary, compariso
 	if len(repeated.RunIDs)<policy.MinRepeatedRuns { inconclusive(fmt.Sprintf("requires at least %d repeated runs; got %d",policy.MinRepeatedRuns,len(repeated.RunIDs))) }
 	if len(comparisons)!=len(repeated.RunIDs) { return ReleaseDecision{},fmt.Errorf("comparison count %d does not match repeated run count %d",len(comparisons),len(repeated.RunIDs)) }
 	repeatedIDs:=make(map[string]bool,len(repeated.RunIDs))
-	for _,id:=range repeated.RunIDs { repeatedIDs[id]=true }
+	for _,id:=range repeated.RunIDs { if id=="" || repeatedIDs[id] { return ReleaseDecision{},fmt.Errorf("repeated evaluation contains empty or duplicate run IDs") }; repeatedIDs[id]=true }
 	comparedIDs:=make(map[string]bool,len(comparisons))
 	baselineRunID:=""
 	for _,comparison:=range comparisons {
+		if comparison.BaselineRunID=="" || comparison.CandidateRunID=="" || len(comparison.Metrics)==0 { return ReleaseDecision{},fmt.Errorf("release comparison is missing run identity or metrics") }
 		if comparison.Domain!=repeated.Domain || comparison.DatasetKind!=repeated.DatasetKind || comparison.DatasetVersion!=repeated.DatasetVersion || comparison.DatasetFingerprint!=repeated.DatasetFingerprint {
 			return ReleaseDecision{},fmt.Errorf("comparison evidence does not match repeated evaluation provenance")
 		}

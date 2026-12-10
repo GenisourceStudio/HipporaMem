@@ -138,14 +138,6 @@ func FindReproductionHistory(path, reproductionID string) (ReproductionHistoryRe
 func VerifyReproductionHistory(path, reproductionID string) (ReproductionReport, ReproductionHistoryRecord, error) {
 	record, err := FindReproductionHistory(path, reproductionID)
 	if err != nil { return ReproductionReport{}, ReproductionHistoryRecord{}, err }
-	data, err := os.ReadFile(record.ReportPath)
-	if err != nil { return ReproductionReport{}, record, fmt.Errorf("read reproduction report: %w", err) }
-	if SHA256(data) != record.ReportSHA256 { return ReproductionReport{}, record, fmt.Errorf("reproduction report SHA-256 mismatch") }
-	var report ReproductionReport
-	if err := json.Unmarshal(data, &report); err != nil { return ReproductionReport{}, record, fmt.Errorf("decode reproduction report: %w", err) }
-	if report.SchemaVersion != ReproductionReportSchemaVersion { return ReproductionReport{}, record, fmt.Errorf("unsupported reproduction report schema %q", report.SchemaVersion) }
-	if report.OriginalDecisionID != record.OriginalDecisionID || report.Status != record.Status || report.ReasonCode != record.ReasonCode {
-		return ReproductionReport{}, record, fmt.Errorf("reproduction report identity or status mismatch")
-	}
-	return report, record, nil
+	report, err := verifyReproductionHistoryRecord(record)
+	return report, record, err
 }

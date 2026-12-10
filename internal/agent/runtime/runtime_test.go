@@ -22,8 +22,15 @@ func (a *fakeAdapter) Discover(context.Context) ([]contract.SessionRef, error) {
 	return []contract.SessionRef{{AgentID:"agent-a", SessionID:"session-a", SourceID:"source-a"}}, nil
 }
 func (a *fakeAdapter) Read(_ context.Context, _ contract.SessionRef, cursor contract.Cursor) (contract.ReadBatch, error) {
-	if cursor.Value != "" { return contract.ReadBatch{SourceFingerprint:a.batch.SourceFingerprint}, nil }
-	return a.batch, nil
+	start := 0
+	if cursor.Value != "" {
+		start = len(a.batch.Records)
+		for i, record := range a.batch.Records {
+			if record.CursorAfter.Value == cursor.Value { start = i + 1; break }
+		}
+	}
+	records := append([]contract.RawRecord(nil), a.batch.Records[start:]...)
+	return contract.ReadBatch{Records:records, SourceFingerprint:a.batch.SourceFingerprint}, nil
 }
 func (a *fakeAdapter) Normalize(_ context.Context, _ contract.SessionRef, record contract.RawRecord) ([]contract.SessionEvent, error) {
 	return a.events[record.RecordID], nil
@@ -200,4 +207,59 @@ func TestCheckpointContainsNoRawSessionContent(t *testing.T) {
 	// Compile-time shape assertion: Checkpoint has cursor/source metadata only;
 	// raw record payloads and normalized message content are not checkpoint fields.
 	if checkpoint.Cursor.Value == "" || checkpoint.SourceFingerprint == "" { t.Fatal("checkpoint metadata not populated") }
+}
+
+func TestRuntimeCommitsCheckpointAfterEachRawRecord(t *testing.T) {
+	ctx := context.Background()
+	checkpoints := newCheckpointStore()
+	processor := newProcessor()
+	processor.failOnce = "event-2"
+	runtime, adapter := newFixtureRuntime(t,checkpoints,processor)
+	adapter.batch.Records = []contract.RawRecord{
+		{RecordID:"record-1",Payload:[]byte("raw-one"),CursorAfter:contract.Cursor{Value:"cursor-1"}},
+		{RecordID:"record-2",Payload:[]byte("raw-two"),CursorAfter:contract.Cursor{Value:"cursor-2"}},
+	}
+	adapter.events["record-2"] = []contract.SessionEvent{
+		{EventID:"event-2",AgentID:"agent-a",SessionID:"session-a",EventType:"message",Actor:"assistant",Content:"second",Source:contract.SourceLocator{RecordID:"record-2"}},
+	}
+
+	first, err := runtime.SyncSession(ctx,testRef())
+	if err == nil { t.Fatal("expected second record to fail") }
+	if first.Checkpoint.Value != "cursor-1" { t.Fatalf("checkpoint after partial batch = %q, want cursor-1",first.Checkpoint.Value) }
+	stored, err := checkpoints.Load(ctx,testRef(),"fixture-agent")
+	if err != nil { t.Fatal(err) }
+	if stored.Cursor.Value != "cursor-1" { t.Fatalf("stored cursor = %q, want cursor-1",stored.Cursor.Value) }
+
+	second, err := runtime.SyncSession(ctx,testRef())
+	if err != nil { t.Fatalf("resume after first record: %v",err) }
+	if second.RecordsRead != 1 || second.Checkpoint.Value != "cursor-2" {
+		t.Fatalf("resumed sync result = %+v, want one remaining record and cursor-2",second)
+	}
+	if processor.attempts["event-1"] != 1 || processor.attempts["event-2"] != 2 {
+		t.Fatalf("runtime did not resume at last committed record: %+v",processor.attempts)
+	}
+}
+
+func TestRuntimeRequiresStableSourceFingerprint(t *testing.T) {
+	ctx := context.Background()
+	checkpoints := newCheckpointStore()
+	processor := newProcessor()
+	runtime, adapter := newFixtureRuntime(t,checkpoints,processor)
+	adapter.batch.SourceFingerprint = ""
+	if _, err := runtime.SyncSession(ctx,testRef()); err == nil {
+		t.Fatal("source without a stable fingerprint should be rejected")
+	}
+	if len(processor.attempts) != 0 { t.Fatalf("processor should not receive unverified source events: %+v",processor.attempts) }
+	if _, err := checkpoints.Load(ctx,testRef(),"fixture-agent"); !errors.Is(err,contract.ErrCheckpointNotFound) {
+		t.Fatalf("checkpoint should remain absent: %v",err)
+	}
+}
+
+func TestRuntimeRequiresCompleteSessionReference(t *testing.T) {
+	runtime, _ := newFixtureRuntime(t,newCheckpointStore(),newProcessor())
+	ref := testRef()
+	ref.SourceID = ""
+	if _, err := runtime.SyncSession(context.Background(),ref); err == nil {
+		t.Fatal("session reference without SourceID should be rejected")
+	}
 }

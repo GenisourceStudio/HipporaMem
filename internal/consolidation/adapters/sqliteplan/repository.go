@@ -81,7 +81,6 @@ func (r *Repository) List(ctx context.Context, filter consolidation.PlanListFilt
 	args := []any{}
 	clauses := []string{}
 	if filter.Status != nil { clauses = append(clauses, "status=?"); args = append(args, string(*filter.Status)) }
-	if filter.BeforeID > 0 { clauses = append(clauses, "rowid<?"); args = append(args, filter.BeforeID) }
 	if len(clauses) > 0 { query += " WHERE " + strings.Join(clauses, " AND ") }
 	query += " ORDER BY updated_at DESC, rowid DESC LIMIT ?"
 	args = append(args, limit)

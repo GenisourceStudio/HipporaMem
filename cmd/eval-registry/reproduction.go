@@ -8,8 +8,6 @@ import (
 )
 
 func reproduceRegisteredRelease(registryPath, baselineRegistryPath, ledgerPath, decisionID string) (benchmark.ReproductionReport, error) {
-	record, err := benchmark.FindReleaseDecision(ledgerPath, decisionID)
-	if err != nil { return benchmark.ReproductionReport{}, err }
 	original, _, err := benchmark.VerifyReleaseDecision(ledgerPath, decisionID)
 	if err != nil {
 		report := benchmark.NewReproductionReport(decisionID, nil, nil, err)
@@ -25,7 +23,6 @@ func reproduceRegisteredRelease(registryPath, baselineRegistryPath, ledgerPath, 
 		report := benchmark.NewReproductionReport(decisionID, &original, nil, replayErr)
 		return report, nil
 	}
-	_ = record
 	report := benchmark.NewReproductionReport(decisionID, &original, &replayed, nil)
 	return report, nil
 }

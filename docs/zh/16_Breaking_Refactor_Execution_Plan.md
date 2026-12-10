@@ -41,6 +41,6 @@
 
 1. 验收最新 HEAD 的完整 CI。
 2. 在用户本机使用真实 Pi Session 目录完成只读联调；不复制或修改源 Session 文件。
-3. 完成 Stage 2 剩余的 Vector Retrieval、RRF、多路融合、Reranker、Memory Merge 与关系类型策略。
+3. 复用并适配现有 LexVec/Ollama Embedding 与 SQLite Vector Index，为新 Core 实现独立 Vector Ports/Adapter；随后完成 Reranker、Memory Merge 与关系类型策略。
 4. 实现独立 Extension Contract / Registry 和首个可选扩展。
 5. 重接 HTTP / MCP 到新 Core Application API，随后清理旧 Runtime、旧 Schema 和遗留模块。

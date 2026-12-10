@@ -12,7 +12,7 @@ import (
 
 func main() {
 	registry := flag.String("registry", "artifacts/memory-evaluation.jsonl", "shared benchmark registry JSONL")
-	command := flag.String("command", "list", "operation: list, inspect, verify, compare, summarize, promote-baseline, list-baselines, or verify-baseline")
+	command := flag.String("command", "list", "operation: list, inspect, verify, compare, summarize, promote-baseline, list-baselines, verify-baseline, or release")
 	domain := flag.String("domain", "", "optional evaluation domain filter")
 	kind := flag.String("dataset-kind", "", "optional dataset provenance filter")
 	version := flag.String("dataset-version", "", "optional dataset version filter")
@@ -58,8 +58,10 @@ func main() {
 	case "verify-baseline":
 		if *baselineName == "" { fail("-baseline-id is required for verify-baseline") }
 		value, err = benchmark.VerifyBaseline(*registry,*baselineRegistry,*baselineName)
+	case "release":
+		value, err = releaseRegisteredRuns(*registry,*baselineRegistry,*baselineRef,*runIDs,*profilePath)
 	default:
-		fail("unsupported command %q; expected list, inspect, verify, compare, summarize, promote-baseline, list-baselines, or verify-baseline", *command)
+		fail("unsupported command %q; expected list, inspect, verify, compare, summarize, promote-baseline, list-baselines, verify-baseline, or release", *command)
 	}
 	if err != nil { fail("%s: %v", *command, err) }
 	encoded, err := json.MarshalIndent(value, "", "  ")

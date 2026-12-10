@@ -96,3 +96,19 @@ func TestRunBenchmarkManifestPropagatesHumanCuratedKind(t *testing.T) {
 	if err!=nil { t.Fatal(err) }
 	if len(stored)!=1 || stored[0].DatasetKind!=DatasetKindHumanCurated { t.Fatalf("registry dataset kind mismatch: %+v",stored) }
 }
+
+func TestRunBenchmarkManifestRejectsInvalidDatasetKind(t *testing.T) {
+	dir:=t.TempDir()
+	raw,_:=json.Marshal(BenchmarkManifest{Version:"v1",Runs:[]BenchmarkRun{{ID:"r",DatasetKind:DatasetKind("unknown"),PredictionsPath:"predictions.jsonl"}}})
+	manifestPath:=filepath.Join(dir,"manifest.json")
+	_ = os.WriteFile(manifestPath,raw,0o644)
+	if _,err:=RunBenchmarkManifest(manifestPath,filepath.Join(dir,"out"),filepath.Join(dir,"registry.jsonl"));err==nil { t.Fatal("expected invalid dataset kind to fail") }
+}
+
+func TestRunBenchmarkManifestRejectsHumanCuratedEmbeddedFixture(t *testing.T) {
+	dir:=t.TempDir()
+	raw,_:=json.Marshal(BenchmarkManifest{Version:"v1",Runs:[]BenchmarkRun{{ID:"r",DatasetKind:DatasetKindHumanCurated,PredictionsPath:"predictions.jsonl"}}})
+	manifestPath:=filepath.Join(dir,"manifest.json")
+	_ = os.WriteFile(manifestPath,raw,0o644)
+	if _,err:=RunBenchmarkManifest(manifestPath,filepath.Join(dir,"out"),filepath.Join(dir,"registry.jsonl"));err==nil { t.Fatal("expected embedded fixture provenance mismatch to fail") }
+}

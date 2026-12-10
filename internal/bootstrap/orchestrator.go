@@ -28,7 +28,8 @@ import (
 	"hippora/internal/core/ports"
 	"hippora/internal/consolidation/adapters/coreretrieval"
 	"hippora/internal/consolidation/adapters/llmadjudicator"
-	consolidationapp "hippora/internal/consolidation/application"
+	"hippora/internal/consolidation/adapters/sqliteplan"
+		consolidationapp "hippora/internal/consolidation/application"
 	consolidationdomain "hippora/internal/consolidation/domain"
 	policycontract "hippora/internal/domainpolicy/contract"
 	policyregistry "hippora/internal/domainpolicy/registry"
@@ -69,6 +70,7 @@ type Orchestrator struct {
 	vectorAdapter *vectorroute.Adapter
 	retrieval *coreapp.RetrievalService
 	consolidation *consolidationapp.Service
+	planRepository *sqliteplan.Repository
 	runtime *agentruntime.Runtime
 	closed bool
 	mu sync.RWMutex
@@ -86,6 +88,10 @@ func Open(ctx context.Context,config Config)(*Orchestrator,error) {
 	if err!=nil { return nil,fmt.Errorf("open Core Storage: %w",err) }
 	failed:=true
 	defer func(){if failed { _=core.Close() }}()
+
+	planRepository,err:=sqliteplan.Open(ctx,config.DatabasePath)
+	if err!=nil { return nil,fmt.Errorf("open Consolidation Plan Repository: %w",err) }
+	defer func(){if failed { _=planRepository.Close() }}()
 
 	checkpoints,err:=sqliteagent.OpenCheckpointStore(ctx,config.DatabasePath)
 	if err!=nil { return nil,fmt.Errorf("open Agent Checkpoint Store: %w",err) }
@@ -143,6 +149,7 @@ func Open(ctx context.Context,config Config)(*Orchestrator,error) {
 	consolidationService,err:=consolidationapp.NewService(matcher,adjudicator,consolidationExecutor,consolidationapp.Options{
 		MatchLimit:config.ConsolidationMatchLimit,
 		MinConfidence:config.ConsolidationMinConfidence,
+		PlanRepository:planRepository,
 	})
 	if err!=nil { return nil,fmt.Errorf("create Consolidation Application: %w",err) }
 
@@ -154,6 +161,7 @@ func Open(ctx context.Context,config Config)(*Orchestrator,error) {
 		vectorAdapter:vectorAdapter,
 		retrieval:retrieval,
 		consolidation:consolidationService,
+		planRepository:planRepository,
 		runtime:runtime,
 	},nil
 }
@@ -284,15 +292,44 @@ func (o *Orchestrator) Consolidate(ctx context.Context,scope domain.Scope,candid
 	return o.consolidation.Consolidate(ctx,scope,candidate,idempotencyKey)
 }
 
+// GetConsolidationPlan retrieves a persisted plan and its lifecycle state.
+func (o *Orchestrator) GetConsolidationPlan(ctx context.Context, planID string) (consolidationdomain.PlanRecord, error) {
+	if o==nil { return consolidationdomain.PlanRecord{},errors.New("Agent Orchestrator is nil") }
+	o.mu.RLock()
+	defer o.mu.RUnlock()
+	if o.closed { return consolidationdomain.PlanRecord{},errors.New("Agent Orchestrator is closed") }
+	return o.consolidation.GetPlan(ctx,planID)
+}
+
+// RejectConsolidationPlan records an explicit human rejection.
+func (o *Orchestrator) RejectConsolidationPlan(ctx context.Context, planID, reason string) (consolidationdomain.PlanRecord,error) {
+	if o==nil { return consolidationdomain.PlanRecord{},errors.New("Agent Orchestrator is nil") }
+	o.mu.RLock()
+	defer o.mu.RUnlock()
+	if o.closed { return consolidationdomain.PlanRecord{},errors.New("Agent Orchestrator is closed") }
+	return o.consolidation.RejectPlan(ctx,planID,reason)
+}
+
+// MarkConsolidationPlanStale prevents execution of a plan whose source snapshots
+// are no longer considered current.
+func (o *Orchestrator) MarkConsolidationPlanStale(ctx context.Context, planID, reason string) (consolidationdomain.PlanRecord,error) {
+	if o==nil { return consolidationdomain.PlanRecord{},errors.New("Agent Orchestrator is nil") }
+	o.mu.RLock()
+	defer o.mu.RUnlock()
+	if o.closed { return consolidationdomain.PlanRecord{},errors.New("Agent Orchestrator is closed") }
+	return o.consolidation.MarkPlanStale(ctx,planID,reason)
+}
+
 func (o *Orchestrator) Close() error {
 	if o==nil { return nil }
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	if o.closed { return nil }
 	o.closed=true
-	var checkpointErr,vectorErr,coreErr error
+	var checkpointErr,vectorErr,planErr,coreErr error
 	if o.checkpoints!=nil { checkpointErr=o.checkpoints.Close() }
 	if o.vectorIndex!=nil { vectorErr=o.vectorIndex.Close() }
+	if o.planRepository!=nil { planErr=o.planRepository.Close() }
 	if o.core!=nil { coreErr=o.core.Close() }
-	return errors.Join(checkpointErr,vectorErr,coreErr)
+	return errors.Join(checkpointErr,vectorErr,planErr,coreErr)
 }

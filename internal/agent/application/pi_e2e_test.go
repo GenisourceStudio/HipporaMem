@@ -35,7 +35,7 @@ func TestPiSessionToCoreMemoryEndToEndForBothDomainPolicies(t *testing.T) {
 			name:"project-development",
 			sessionID:"pi-project-session",
 			rawText:"We discussed an implementation detail in the coding session.",
-			policy:mustProjectPolicy(t,"project-pi-e2e"),
+			policy:mustMappedProjectPolicy(t,map[string]string{"/tmp/hippora-project":"project-pi-e2e"}),
 			candidate:domain.MemoryCandidate{Type:"project_fact",Content:"The project uses a dedicated Core SQLite adapter.",Confidence:0.97,Importance:0.86},
 			expectedScope:domain.Scope{Type:domain.ScopeProject,ID:"project-pi-e2e"},
 			searchQuery:"dedicated Core SQLite adapter",
@@ -127,9 +127,9 @@ func TestPiSessionToCoreMemoryEndToEndForBothDomainPolicies(t *testing.T) {
 	}
 }
 
-func mustProjectPolicy(t *testing.T,projectID string) *project.Policy {
+func mustMappedProjectPolicy(t *testing.T,mapping map[string]string) *project.Policy {
 	t.Helper()
-	policy,err:=project.New(projectID)
+	policy,err:=project.NewWorkspaceMapped(mapping)
 	if err!=nil { t.Fatal(err) }
 	return policy
 }

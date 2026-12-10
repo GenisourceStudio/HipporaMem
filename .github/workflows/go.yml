@@ -93,6 +93,15 @@ jobs:
                 "model_version": "fixture-v1",
                 "prompt_version": "fixture-prompt-v1",
                 "schema_version": "decision-v1"
+              },
+              {
+                "id": "ci-fixture-c",
+                "dataset_kind": "synthetic",
+                "predictions_path": "$GITHUB_WORKSPACE/internal/consolidation/evaluation/testdata/predictions_v1.example.jsonl",
+                "model_provider": "synthetic-fixture",
+                "model_version": "fixture-v1",
+                "prompt_version": "fixture-prompt-v1",
+                "schema_version": "decision-v1"
               }
             ]
           }
@@ -104,6 +113,7 @@ jobs:
             -shared-registry /tmp/memory-evaluation-registry.jsonl
           test -s /tmp/consolidation-benchmark/ci-fixture-a.json
           test -s /tmp/consolidation-benchmark/ci-fixture-b.json
+          test -s /tmp/consolidation-benchmark/ci-fixture-c.json
           test -s /tmp/consolidation-benchmark/ci-fixture-a.md
           test -s /tmp/consolidation-benchmark/ci-fixture-b.md
           test -s /tmp/consolidation-experiments.jsonl
@@ -166,6 +176,11 @@ jobs:
             },
             "repeated_gates": {
               "action_accuracy": { "min_mean": 0.0, "max_std_dev": 1.0 }
+            },
+            "release_policy": {
+              "min_repeated_runs": 2,
+              "min_samples_per_run": 1,
+              "reject_on_regression": true
             }
           }
           EOF
@@ -199,6 +214,15 @@ jobs:
             -command list-baselines \
             -baseline-registry /tmp/memory-evaluation-baselines.jsonl > /tmp/baseline-list.json
           test -s /tmp/baseline-list.json
+          go run ./cmd/eval-registry \
+            -command release \
+            -registry /tmp/memory-evaluation-registry.jsonl \
+            -baseline-registry /tmp/memory-evaluation-baselines.jsonl \
+            -baseline-ref ci-consolidation-baseline \
+            -run-ids ci-fixture-b,ci-fixture-c \
+            -profile /tmp/consolidation-evaluation-profile.json > /tmp/unified-release-decision.json
+          test -s /tmp/unified-release-decision.json
+          grep -q '"status": "APPROVED"' /tmp/unified-release-decision.json
           cat > /tmp/provenance-dataset.jsonl <<'EOF'
           {"version":"provenance-v1","case":{"id":"case-1","description":"A synthetic no-op fixture","expected_action":"noop"}}
           EOF

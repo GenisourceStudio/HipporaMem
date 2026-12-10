@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"time"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -24,11 +25,34 @@ type ReproductionArchiveInspection struct {
 	Snapshots []ReproductionArchiveSnapshotInfo `json:"snapshots"`
 }
 
+const ReproductionRestoreManifestSchemaVersion = "reproduction-restore-manifest-v1"
+
+type ReproductionRestoreManifestRecord struct {
+	ReproductionID string `json:"reproduction_id"`
+	File string `json:"file"`
+	SHA256 string `json:"sha256"`
+}
+
+type ReproductionRestoreManifest struct {
+	SchemaVersion string `json:"schema_version"`
+	CreatedAt time.Time `json:"created_at"`
+	SourceArchiveManifestSHA256 string `json:"source_archive_manifest_sha256"`
+	Records []ReproductionRestoreManifestRecord `json:"records"`
+}
+
 type ReproductionArchiveRestoreResult struct {
 	Total int `json:"total"`
 	Restored int `json:"restored"`
 	OutputDirectory string `json:"output_directory"`
+	RestoreManifestPath string `json:"restore_manifest_path"`
 	RestoredFiles []string `json:"restored_files"`
+}
+
+type ReproductionRestoreVerification struct {
+	Total int `json:"total"`
+	Verified int `json:"verified"`
+	Failed int `json:"failed"`
+	Failures []string `json:"failures"`
 }
 
 // InspectReproductionArchive reports manifest and snapshot provenance without
@@ -145,6 +169,14 @@ func RestoreReproductionArchive(archiveDir, outputDir string, reproductionIDs []
 		return ReproductionArchiveRestoreResult{}, err
 	}
 	defer os.RemoveAll(stage)
+	archiveManifestBytes, err := os.ReadFile(filepath.Join(archiveDir, "manifest.jsonl"))
+	if err != nil { return ReproductionArchiveRestoreResult{}, err }
+	restoreManifest := ReproductionRestoreManifest{
+		SchemaVersion: ReproductionRestoreManifestSchemaVersion,
+		CreatedAt: time.Now().UTC(),
+		SourceArchiveManifestSHA256: SHA256(archiveManifestBytes),
+		Records: make([]ReproductionRestoreManifestRecord, 0, len(chosen)),
+	}
 	files := make([]string, 0, len(chosen))
 	for _, record := range chosen {
 		source := filepath.Join(archiveDir, record.ReportFile)
@@ -161,6 +193,15 @@ func RestoreReproductionArchive(archiveDir, outputDir string, reproductionIDs []
 			return ReproductionArchiveRestoreResult{}, err
 		}
 		files = append(files, name)
+		restoreManifest.Records = append(restoreManifest.Records, ReproductionRestoreManifestRecord{
+			ReproductionID: record.ReproductionID, File: name, SHA256: SHA256(data),
+		})
+	}
+	manifestBytes, err := json.MarshalIndent(restoreManifest, "", "  ")
+	if err != nil { return ReproductionArchiveRestoreResult{}, err }
+	manifestBytes = append(manifestBytes, '\\n')
+	if err := os.WriteFile(filepath.Join(stage, "restore-manifest.json"), manifestBytes, 0o600); err != nil {
+		return ReproductionArchiveRestoreResult{}, err
 	}
 	if err := os.Rename(stage, outputDir); err != nil {
 		return ReproductionArchiveRestoreResult{}, fmt.Errorf("publish restored directory: %w", err)
@@ -169,6 +210,44 @@ func RestoreReproductionArchive(archiveDir, outputDir string, reproductionIDs []
 		Total: len(chosen),
 		Restored: len(chosen),
 		OutputDirectory: outputDir,
+		RestoreManifestPath: filepath.Join(outputDir, "restore-manifest.json"),
 		RestoredFiles: files,
 	}, nil
+}
+
+
+// VerifyReproductionRestore validates the restore manifest and every restored
+// report without consulting the source archive.
+func VerifyReproductionRestore(outputDir string) (ReproductionRestoreVerification, error) {
+	manifestPath := filepath.Join(outputDir, "restore-manifest.json")
+	data, err := os.ReadFile(manifestPath)
+	if err != nil { return ReproductionRestoreVerification{}, err }
+	var manifest ReproductionRestoreManifest
+	if err := json.Unmarshal(data, &manifest); err != nil { return ReproductionRestoreVerification{}, fmt.Errorf("decode restore manifest: %w", err) }
+	if manifest.SchemaVersion != ReproductionRestoreManifestSchemaVersion || !validReproductionArchiveID(manifest.SourceArchiveManifestSHA256) || manifest.Records == nil {
+		return ReproductionRestoreVerification{}, fmt.Errorf("invalid restore manifest")
+	}
+	result := ReproductionRestoreVerification{Total: len(manifest.Records), Failures: make([]string, 0)}
+	seen := make(map[string]bool, len(manifest.Records))
+	for _, record := range manifest.Records {
+		if !validReproductionArchiveID(record.ReproductionID) || record.File != record.ReproductionID+".json" || seen[record.ReproductionID] || !validReproductionArchiveID(record.SHA256) {
+			result.Failed++
+			result.Failures = append(result.Failures, "invalid or duplicate restore manifest record")
+			continue
+		}
+		seen[record.ReproductionID] = true
+		fileData, err := os.ReadFile(filepath.Join(outputDir, record.File))
+		if err != nil {
+			result.Failed++
+			result.Failures = append(result.Failures, fmt.Sprintf("%s: %v", record.ReproductionID, err))
+			continue
+		}
+		if SHA256(fileData) != record.SHA256 {
+			result.Failed++
+			result.Failures = append(result.Failures, fmt.Sprintf("%s: SHA-256 mismatch", record.ReproductionID))
+			continue
+		}
+		result.Verified++
+	}
+	return result, nil
 }

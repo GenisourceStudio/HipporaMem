@@ -93,3 +93,20 @@ Registry 只追加、不覆盖。查询支持 Decision ID 和 Status 过滤。�
 ### 完整性边界
 
 这是本地单写入者场景的 append-only JSONL 记录。重复 ID 检查采用 load-then-append，不提供跨进程并发事务保证。SHA-256 用于检测报告变化，不是数字签名或恶意管理员防篡改机制。报告路径仍依赖调用时的文件系统布局；移动报告后需要同步处理归档策略，不能把 Registry 视为自包含归档。
+
+
+## Stage 5.6.25 — Reproduction History Integrity Audit
+
+新增只读全量审计命令：
+
+```bash
+go run ./cmd/eval-registry \
+  -command verify-reproduction-history \
+  -reproduction-registry artifacts/reproduction-history.jsonl
+```
+
+该命令先验证 JSONL Registry 的结构、Schema 和重复 ID，再逐条验证引用的 Reproduction Report：文件可读取、SHA-256 匹配、Report Schema 受支持，并且 Decision ID、Status、Reason Code 与 Registry 记录一致。
+
+输出包含 `total`、`verified`、`failed` 和逐条 `failures`。Registry 结构损坏时命令直接报错；Registry 可解析但存在报告完整性失败时，仍输出审计摘要并以非零退出码结束。审计不会修改 Registry 或报告。
+
+该命令适合 CI、归档前检查和定期完整性巡检。它只验证 Registry 当前引用的报告，不验证 Registry 本身是否曾被有权限的操作者重写；SHA-256 也不是签名或防恶意篡改机制。CI 使用 synthetic fixture。

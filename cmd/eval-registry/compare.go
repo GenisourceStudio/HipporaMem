@@ -1,0 +1,62 @@
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+
+	"hippora/internal/benchmark"
+	consolidationeval "hippora/internal/consolidation/evaluation"
+	retrievaleval "hippora/internal/retrieval/evaluation"
+)
+
+type retrievalArtifact struct { Report retrievaleval.Report `json:"report"` }
+
+type comparisonOutput struct {
+	Comparison benchmark.Comparison `json:"comparison"`
+	GateFailures []benchmark.GateFailure `json:"gate_failures,omitempty"`
+	QualityGatePassed *bool `json:"quality_gate_passed,omitempty"`
+}
+
+func compareRegisteredRuns(registryPath, baselineID, candidateID, gatesPath string) (comparisonOutput, error) {
+	baseRecord, err := benchmark.FindRun(registryPath, baselineID)
+	if err != nil { return comparisonOutput{}, fmt.Errorf("baseline: %w",err) }
+	candidateRecord, err := benchmark.FindRun(registryPath, candidateID)
+	if err != nil { return comparisonOutput{}, fmt.Errorf("candidate: %w",err) }
+	if err:=benchmark.VerifyReportArtifact(baseRecord); err!=nil { return comparisonOutput{}, fmt.Errorf("verify baseline artifact: %w",err) }
+	if err:=benchmark.VerifyReportArtifact(candidateRecord); err!=nil { return comparisonOutput{}, fmt.Errorf("verify candidate artifact: %w",err) }
+	if baseRecord.Domain!=candidateRecord.Domain { return comparisonOutput{}, fmt.Errorf("cross-domain comparison is prohibited: %q vs %q",baseRecord.Domain,candidateRecord.Domain) }
+	baseSnapshot,err:=snapshotFromArtifact(baseRecord)
+	if err!=nil { return comparisonOutput{}, fmt.Errorf("adapt baseline: %w",err) }
+	candidateSnapshot,err:=snapshotFromArtifact(candidateRecord)
+	if err!=nil { return comparisonOutput{}, fmt.Errorf("adapt candidate: %w",err) }
+	comparison,err:=benchmark.CompareSnapshots(baseSnapshot,candidateSnapshot)
+	if err!=nil { return comparisonOutput{},err }
+	output:=comparisonOutput{Comparison:comparison}
+	if gatesPath!="" {
+		data,err:=os.ReadFile(gatesPath);if err!=nil{return comparisonOutput{},fmt.Errorf("read quality gates: %w",err)}
+		var gates map[string]benchmark.MetricGate
+		if err:=json.Unmarshal(data,&gates);err!=nil{return comparisonOutput{},fmt.Errorf("decode quality gates: %w",err)}
+		failures,err:=benchmark.EvaluateMetricGates(candidateSnapshot,gates);if err!=nil{return comparisonOutput{},err}
+		passed:=len(failures)==0
+		output.GateFailures=failures
+		output.QualityGatePassed=&passed
+	}
+	return output,nil
+}
+
+func snapshotFromArtifact(record benchmark.RunRecord) (benchmark.MetricSnapshot,error) {
+	data,err:=os.ReadFile(record.ReportPath);if err!=nil{return benchmark.MetricSnapshot{},err}
+	switch record.Domain {
+	case "retrieval":
+		var artifact retrievalArtifact
+		if err:=json.Unmarshal(data,&artifact);err!=nil{return benchmark.MetricSnapshot{},err}
+		return retrievaleval.ToMetricSnapshot(record.RunID,artifact.Report)
+	case "consolidation":
+		var report consolidationeval.Report
+		if err:=json.Unmarshal(data,&report);err!=nil{return benchmark.MetricSnapshot{},err}
+		return consolidationeval.ToMetricSnapshot(record.RunID,report)
+	default:
+		return benchmark.MetricSnapshot{},fmt.Errorf("no metric adapter registered for domain %q",record.Domain)
+	}
+}

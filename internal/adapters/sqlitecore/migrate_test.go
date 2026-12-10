@@ -44,11 +44,18 @@ func TestMigrationV1ToV2AddsOperationColumns(t *testing.T) {
 				)`
 			}
 			if _, err := db.Exec(initialDDL); err != nil { t.Fatal(err) }
-			if _, err := db.Exec(`INSERT INTO memory_operations(
-				id, operation_type, target_memory_id, idempotency_key, status, summary, created_at
-			) VALUES('old-op','memory_created','old-memory','old-key','applied','old operation','2026-01-01T00:00:00Z')`); err != nil {
-				if !alreadyHasColumns { t.Fatal(err) }
+			if alreadyHasColumns {
+				_, err = db.Exec(`INSERT INTO memory_operations(
+					id, operation_type, target_memory_id, result_object_id, idempotency_key, fingerprint,
+					status, summary, created_at
+				) VALUES('old-op','memory_created','old-memory','old-result','old-key','sha256:preserved',
+					'applied','old operation','2026-01-01T00:00:00Z')`)
+			} else {
+				_, err = db.Exec(`INSERT INTO memory_operations(
+					id, operation_type, target_memory_id, idempotency_key, status, summary, created_at
+				) VALUES('old-op','memory_created','old-memory','old-key','applied','old operation','2026-01-01T00:00:00Z')`)
 			}
+			if err != nil { t.Fatal(err) }
 			if _, err := db.Exec("INSERT INTO core_schema_migrations(version,applied_at) VALUES(1,'2026-01-01T00:00:00Z')"); err != nil {
 				t.Fatal(err)
 			}
@@ -65,14 +72,16 @@ func TestMigrationV1ToV2AddsOperationColumns(t *testing.T) {
 			if err := db.QueryRow("SELECT MAX(version) FROM core_schema_migrations").Scan(&version); err != nil { t.Fatal(err) }
 			if version != 2 { t.Fatalf("schema version = %d, want 2", version) }
 
-			if !alreadyHasColumns {
-				var fingerprint, resultID string
-				if err := db.QueryRow("SELECT fingerprint,result_object_id FROM memory_operations WHERE id='old-op'").Scan(&fingerprint,&resultID); err != nil {
-					t.Fatal(err)
+			var fingerprint, resultID string
+			if err := db.QueryRow("SELECT fingerprint,result_object_id FROM memory_operations WHERE id='old-op'").Scan(&fingerprint,&resultID); err != nil {
+				t.Fatal(err)
+			}
+			if alreadyHasColumns {
+				if fingerprint != "sha256:preserved" || resultID != "old-result" {
+					t.Fatalf("existing operation columns changed: fingerprint %q / result %q", fingerprint, resultID)
 				}
-				if fingerprint != "legacy-unavailable" || resultID != "legacy-unavailable" {
-					t.Fatalf("legacy operation defaults = fingerprint %q / result %q", fingerprint, resultID)
-				}
+			} else if fingerprint != "legacy-unavailable" || resultID != "legacy-unavailable" {
+				t.Fatalf("legacy operation defaults = fingerprint %q / result %q", fingerprint, resultID)
 			}
 		})
 	}

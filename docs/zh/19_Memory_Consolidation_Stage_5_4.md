@@ -247,3 +247,17 @@ Candidate + Scope + Idempotency Key
 - 新增 SQLite Repository 重启持久化、Fingerprint 保持、状态 CAS、终态保护、拒绝原因校验和相同 Plan ID 不可覆盖测试。
 
 **边界说明：** Core canonical transaction 与 Plan Lifecycle 状态更新目前是两个独立事务。崩溃发生在 Core commit 与 Plan 状态更新之间时，调用方必须重放同一 Plan / Key 来收敛状态；不声称两个表已实现跨 Adapter 原子事务。NeedsReview 的审批后续动作仍需独立的审批策略与新执行意图，本阶段不把模型冲突结果伪装成 Applied。
+
+
+### Stage 5.5.2 — Human Approval & Execution Policy
+
+在 Plan Lifecycle 上补充独立审批机制：
+
+- PlanRecord 增加 ApprovedAt / ApprovedBy；审批不会改变 Prepared 状态，也不会自动执行 Plan。
+- PlanRepository 增加一次性 Approve 操作；只有 Prepared 且尚未审批的 Plan 可审批，使用事务与状态检查防止重复审批。
+- 新增 ExecutionPolicy Port：LLM confidence 负责质量阈值，ExecutionPolicy 负责执行授权，两者职责完全分离。
+- 默认策略 AllowPreparedExecution 保持显式准备后可执行；RequireHumanApproval 要求 ApprovedAt / ApprovedBy 均存在。
+- Bootstrap Config 增加 ConsolidationRequireApproval。启用后，Prepare 只创建 Prepared Plan，调用方必须先调用 ApproveConsolidationPlan，再调用 ExecuteConsolidationPlan。
+- 新增审批只记录不执行、重复审批拒绝、审批元数据持久化，以及 RequireHumanApproval 门禁测试。
+
+当前审批人为调用方提供的 actor 标识；身份认证与授权仍由上层应用负责，本阶段不实现审批 UI、用户目录或权限系统。

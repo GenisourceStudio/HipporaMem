@@ -1,0 +1,116 @@
+package sqlitecore
+
+import (
+	"context"
+	"database/sql"
+	"fmt"
+)
+
+const schemaVersion = 1
+
+var schemaMigrations = []struct {
+	version int
+	statements []string
+}{
+	{version: 1, statements: []string{
+		`CREATE TABLE memories (
+			id TEXT PRIMARY KEY,
+			memory_type TEXT NOT NULL,
+			content TEXT NOT NULL,
+			scope_type TEXT NOT NULL CHECK (scope_type IN ('personal','project','agent_private')),
+			scope_id TEXT NOT NULL DEFAULT '',
+			importance REAL NOT NULL CHECK (importance >= 0 AND importance <= 1),
+			confidence REAL NOT NULL CHECK (confidence >= 0 AND confidence <= 1),
+			status TEXT NOT NULL CHECK (status IN ('active','archived','deleted')),
+			tags_json TEXT NOT NULL DEFAULT '[]',
+			entities_json TEXT NOT NULL DEFAULT '[]',
+			metadata_json TEXT NOT NULL DEFAULT '{}',
+			source_ref TEXT NOT NULL DEFAULT '',
+			access_count INTEGER NOT NULL DEFAULT 0 CHECK (access_count >= 0),
+			last_accessed_at TEXT,
+			created_at TEXT NOT NULL,
+			updated_at TEXT NOT NULL,
+			deleted_at TEXT
+		)`,
+		`CREATE INDEX idx_memories_scope ON memories(scope_type, scope_id, status)`,
+		`CREATE INDEX idx_memories_updated ON memories(updated_at DESC)`,
+		`CREATE TABLE memory_relations (
+			id TEXT PRIMARY KEY,
+			source_memory_id TEXT NOT NULL REFERENCES memories(id) ON DELETE RESTRICT,
+			target_memory_id TEXT NOT NULL REFERENCES memories(id) ON DELETE RESTRICT,
+			relation_type TEXT NOT NULL,
+			weight REAL NOT NULL CHECK (weight >= 0 AND weight <= 1),
+			metadata_json TEXT NOT NULL DEFAULT '{}',
+			created_at TEXT NOT NULL,
+			CHECK (source_memory_id <> target_memory_id),
+			UNIQUE(source_memory_id, target_memory_id, relation_type)
+		)`,
+		`CREATE INDEX idx_memory_relations_source ON memory_relations(source_memory_id, relation_type)`,
+		`CREATE INDEX idx_memory_relations_target ON memory_relations(target_memory_id, relation_type)`,
+		`CREATE TABLE memory_operations (
+			id TEXT PRIMARY KEY,
+			operation_type TEXT NOT NULL,
+			target_memory_id TEXT NOT NULL DEFAULT '',
+			idempotency_key TEXT NOT NULL UNIQUE,
+			status TEXT NOT NULL CHECK(status = 'applied'),
+			summary TEXT NOT NULL,
+			created_at TEXT NOT NULL
+		)`,
+		`CREATE INDEX idx_memory_operations_target ON memory_operations(target_memory_id, created_at)`,
+		`CREATE VIRTUAL TABLE memory_fts USING fts5(
+			memory_id UNINDEXED,
+			content,
+			tags,
+			entities,
+			tokenize='unicode61'
+		)`,
+		`CREATE TRIGGER memories_fts_insert AFTER INSERT ON memories
+		WHEN new.status <> 'deleted'
+		BEGIN
+			INSERT INTO memory_fts(memory_id, content, tags, entities)
+			VALUES(new.id, new.content, new.tags_json, new.entities_json);
+		END`,
+		`CREATE TRIGGER memories_fts_update AFTER UPDATE ON memories
+		BEGIN
+			DELETE FROM memory_fts WHERE memory_id = old.id;
+			INSERT INTO memory_fts(memory_id, content, tags, entities)
+			SELECT new.id, new.content, new.tags_json, new.entities_json
+			WHERE new.status <> 'deleted';
+		END`,
+		`CREATE TRIGGER memories_fts_delete AFTER DELETE ON memories
+		BEGIN
+			DELETE FROM memory_fts WHERE memory_id = old.id;
+		END`,
+	}},
+}
+
+func migrate(ctx context.Context, db *sql.DB) error {
+	if _, err := db.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS core_schema_migrations (
+		version INTEGER PRIMARY KEY,
+		applied_at TEXT NOT NULL
+	)`); err != nil { return fmt.Errorf("create core migration table: %w", err) }
+	var current int
+	if err := db.QueryRowContext(ctx, "SELECT COALESCE(MAX(version),0) FROM core_schema_migrations").Scan(&current); err != nil {
+		return fmt.Errorf("read core schema version: %w", err)
+	}
+	for _, migration := range schemaMigrations {
+		if migration.version <= current { continue }
+		tx, err := db.BeginTx(ctx, nil)
+		if err != nil { return fmt.Errorf("begin schema migration %d: %w", migration.version, err) }
+		failed := false
+		for _, statement := range migration.statements {
+			if _, err := tx.ExecContext(ctx, statement); err != nil {
+				_ = tx.Rollback()
+				return fmt.Errorf("apply core schema migration %d: %w", migration.version, err)
+			}
+		}
+		if _, err := tx.ExecContext(ctx, "INSERT INTO core_schema_migrations(version, applied_at) VALUES(?, strftime('%Y-%m-%dT%H:%M:%fZ','now'))", migration.version); err != nil {
+			_ = tx.Rollback()
+			return fmt.Errorf("record core schema migration %d: %w", migration.version, err)
+		}
+		if err := tx.Commit(); err != nil { return fmt.Errorf("commit core schema migration %d: %w", migration.version, err) }
+		_ = failed
+	}
+	if current > schemaVersion { return fmt.Errorf("database Core schema version %d is newer than supported version %d", current, schemaVersion) }
+	return nil
+}

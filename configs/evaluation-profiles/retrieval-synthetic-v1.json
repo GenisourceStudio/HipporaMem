@@ -12,10 +12,22 @@
     "hit_rate_at_10"
   ],
   "comparison_gates": {
-    "mrr": { "min": 0.0 },
-    "ndcg_at_10": { "min": 0.0 }
+    "mrr": {
+      "min": 0
+    },
+    "ndcg_at_10": {
+      "min": 0
+    }
   },
   "repeated_gates": {
-    "mrr": { "min_mean": 0.0, "max_std_dev": 1.0 }
+    "mrr": {
+      "min_mean": 0,
+      "max_std_dev": 1
+    }
+  },
+  "release_policy": {
+    "min_repeated_runs": 3,
+    "min_samples_per_run": 1,
+    "reject_on_regression": true
   }
 }

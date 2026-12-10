@@ -109,6 +109,7 @@ func LoadReproductionHistory(path string) ([]ReproductionHistoryRecord, error) {
 
 func QueryReproductionHistory(path string, filter ReproductionHistoryFilter) ([]ReproductionHistoryRecord, error) {
 	records, err := LoadReproductionHistory(path)
+	if os.IsNotExist(err) { return []ReproductionHistoryRecord{}, nil }
 	if err != nil { return nil, err }
 	result := make([]ReproductionHistoryRecord, 0)
 	for _, record := range records {

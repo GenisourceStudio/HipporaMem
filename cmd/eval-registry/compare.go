@@ -47,16 +47,22 @@ func compareRegisteredRuns(registryPath, baselineID, candidateID, gatesPath stri
 
 func snapshotFromArtifact(record benchmark.RunRecord) (benchmark.MetricSnapshot,error) {
 	data,err:=os.ReadFile(record.ReportPath);if err!=nil{return benchmark.MetricSnapshot{},err}
+	var snapshot benchmark.MetricSnapshot
 	switch record.Domain {
 	case "retrieval":
 		var artifact retrievalArtifact
 		if err:=json.Unmarshal(data,&artifact);err!=nil{return benchmark.MetricSnapshot{},err}
-		return retrievaleval.ToMetricSnapshot(record.RunID,artifact.Report)
+		snapshot,err=retrievaleval.ToMetricSnapshot(record.RunID,artifact.Report)
 	case "consolidation":
 		var report consolidationeval.Report
 		if err:=json.Unmarshal(data,&report);err!=nil{return benchmark.MetricSnapshot{},err}
-		return consolidationeval.ToMetricSnapshot(record.RunID,report)
+		snapshot,err=consolidationeval.ToMetricSnapshot(record.RunID,report)
 	default:
 		return benchmark.MetricSnapshot{},fmt.Errorf("no metric adapter registered for domain %q",record.Domain)
 	}
+	if err!=nil{return benchmark.MetricSnapshot{},err}
+	if snapshot.Domain!=record.Domain || snapshot.DatasetKind!=record.DatasetKind || snapshot.DatasetVersion!=record.DatasetVersion || snapshot.DatasetFingerprint!=record.DatasetFingerprint {
+		return benchmark.MetricSnapshot{},fmt.Errorf("report metadata does not match registry record for run %q",record.RunID)
+	}
+	return snapshot,nil
 }

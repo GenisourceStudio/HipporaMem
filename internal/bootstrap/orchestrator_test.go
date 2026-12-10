@@ -39,7 +39,7 @@ func TestOrchestratorComposesPiToCorePipeline(t *testing.T) {
 			http.Error(w,"bad request",http.StatusBadRequest)
 			return
 		}
-		if !strings.Contains(request.System,"project development") {
+		if !strings.Contains(request.System,"project-development") {
 			http.Error(w,"missing policy guidance",http.StatusBadRequest)
 			return
 		}

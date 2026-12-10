@@ -146,6 +146,9 @@ func (p Plan) Validate() error {
 	if p.ID == "" {
 		return errors.New("consolidation plan ID is required")
 	}
+	if p.CreatedAt.IsZero() {
+		return errors.New("consolidation plan creation time is required")
+	}
 	if err := p.Scope.Validate(); err != nil {
 		return fmt.Errorf("invalid plan scope: %w", err)
 	}

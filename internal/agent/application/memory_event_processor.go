@@ -134,9 +134,12 @@ func copyMetadata(input map[string]string) map[string]string {
 
 func stableCandidates(input []domain.MemoryCandidate) []domain.MemoryCandidate {
 	candidates:=append([]domain.MemoryCandidate(nil),input...)
-	sort.Slice(candidates,func(i,j int)bool{
+	for index:=range candidates { candidates[index].Content=strings.TrimSpace(candidates[index].Content) }
+	sort.SliceStable(candidates,func(i,j int)bool{
 		if candidates[i].Type!=candidates[j].Type { return candidates[i].Type<candidates[j].Type }
-		return candidates[i].Content<candidates[j].Content
+		if candidates[i].Content!=candidates[j].Content { return candidates[i].Content<candidates[j].Content }
+		if candidates[i].Importance!=candidates[j].Importance { return candidates[i].Importance>candidates[j].Importance }
+		return candidates[i].Confidence>candidates[j].Confidence
 	})
 	output:=make([]domain.MemoryCandidate,0,len(candidates))
 	seen:=make(map[string]bool,len(candidates))

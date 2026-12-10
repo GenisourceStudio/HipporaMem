@@ -179,3 +179,16 @@ Consolidation idempotency and result replay are implemented:
 - Replaying an applied request reloads every Memory touched by that request and retries post-commit Vector Index synchronization. Archived Memories are removed from the vector index. This allows a caller to safely retry the original request after a vector synchronization failure.
 
 Boundary: this stage provides synchronous replay-based repair. It does not introduce a background queue, persistent retry scheduler, or cross-process worker. Vector Index eventual consistency remains the responsibility of replaying the original request or a later repair workflow.
+
+
+## Stage 5.4.5 — Derived Index Repair
+
+Post-commit derived vector-index repair is now covered for Consolidation:
+
+- The MemoryVectorIndexer runs only after the Canonical Transaction commits. Index failures do not roll back canonical Memory / Relation / Ledger data.
+- Replaying the original request reads the original result from the ledger, reloads the Memories touched by the request, and retries vector synchronization.
+- The replay repair set includes result and target Memories touched by CREATE / UPDATE / MERGE / RELATE. Archived duplicate Memories in MERGE are sent to DeleteMemory.
+- Failure-injection tests cover an initial IndexMemory failure followed by a successful replay without duplicate Memory creation, and an initial archived-vector deletion failure followed by replay repair.
+- SQLite Vector Index already uses conditional writes (PutIfCurrent) and revision guards to prevent an older snapshot from overwriting a newer revision. Vector Route rechecks UpdatedAt, Scope, and lifecycle before returning results.
+
+The repair mechanism is synchronous and triggered by replaying the original request; it is not a standalone background queue. The existing Vector Route Rebuild supports stable-ID pagination, bounded batches, and skipping current revisions. An operational rebuild entry point can be addressed in a separate stage.

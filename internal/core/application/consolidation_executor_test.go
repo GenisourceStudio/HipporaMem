@@ -87,5 +87,11 @@ func TestConsolidationNoopAndConflictDoNotMutateCanonicalData(t *testing.T) {
 	noop:=domain.ConsolidationRequest{PlanID:"noop",Fingerprint:"noop-fp",IdempotencyKey:"noop/key",Scope:scope,Candidate:domain.MemoryCandidate{Type:"fact",Content:"candidate",Confidence:.5,Importance:.5},Action:domain.ConsolidationNoop}
 	result,err:=executor.ExecuteConsolidation(ctx,noop); if err!=nil { t.Fatal(err) }
 	if result.Status!=domain.ConsolidationNoChange { t.Fatalf("noop result: %+v",result) }
-	if _,err:=store.GetMemory(ctx,result.ResultMemoryID); !errors.Is(err,ports.ErrNotFound) { t.Fatalf("noop created canonical memory: %v",err) }
+	memories,err:=store.ListMemoriesForVectorIndex(ctx,"",10); if err!=nil { t.Fatal(err) }; if len(memories)!=0 { t.Fatalf("noop created canonical memories: %+v",memories) }
+
+	conflictTarget:=domain.Memory{ID:"conflict-target",Type:"fact",Content:"unchanged",Scope:scope,Importance:.5,Confidence:.8,Status:domain.MemoryActive,CreatedAt:time.Now().UTC(),UpdatedAt:time.Now().UTC()}
+	if err:=store.CreateMemory(ctx,conflictTarget); err!=nil { t.Fatal(err) }
+	conflict:=domain.ConsolidationRequest{PlanID:"conflict",Fingerprint:"conflict-fp",IdempotencyKey:"conflict/key",Scope:scope,Candidate:domain.MemoryCandidate{Type:"fact",Content:"candidate",Confidence:.5,Importance:.5},Action:domain.ConsolidationConflict,Targets:[]domain.ConsolidationTarget{{MemoryID:conflictTarget.ID,Scope:scope,ExpectedUpdatedAt:conflictTarget.UpdatedAt}}}
+	conflictResult,err:=executor.ExecuteConsolidation(ctx,conflict); if err!=nil { t.Fatal(err) }; if conflictResult.Status!=domain.ConsolidationNeedsReview { t.Fatalf("conflict result: %+v",conflictResult) }
+	unchanged,err:=store.GetMemory(ctx,conflictTarget.ID); if err!=nil { t.Fatal(err) }; if unchanged.Content!="unchanged" { t.Fatalf("conflict mutated canonical memory: %+v",unchanged) }
 }

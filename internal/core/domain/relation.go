@@ -2,6 +2,7 @@ package domain
 
 import (
 	"errors"
+	"math"
 	"fmt"
 	"time"
 )
@@ -40,6 +41,6 @@ func (r MemoryRelation) Validate() error {
 	default:
 		return fmt.Errorf("unsupported relation type %q", r.Type)
 	}
-	if r.Weight < 0 || r.Weight > 1 { return errors.New("relation weight must be within [0,1]") }
+	if math.IsNaN(r.Weight) || math.IsInf(r.Weight, 0) || r.Weight < 0 || r.Weight > 1 { return errors.New("relation weight must be within [0,1]") }
 	return nil
 }

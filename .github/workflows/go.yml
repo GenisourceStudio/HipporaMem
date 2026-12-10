@@ -2,7 +2,7 @@ name: Go CI
 
 on:
   push:
-    branches: [master, "fix/**"]
+    branches: [master, "fix/**", "refactor/**"]
   pull_request:
     branches: [master]
 
@@ -25,6 +25,13 @@ jobs:
 
       - name: Download dependencies
         run: go mod download
+
+      - name: Smoke test unified evaluation registry CLI
+        run: |
+          : > /tmp/memory-evaluation-registry.jsonl
+          go run ./cmd/eval-registry \
+            -command list \
+            -registry /tmp/memory-evaluation-registry.jsonl
 
       - name: Run tests
         run: go test ./...

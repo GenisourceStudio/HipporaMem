@@ -70,5 +70,6 @@ func ValidateProfileMetrics(profile EvaluationProfile, snapshot MetricSnapshot) 
 	for _,name:=range profile.RequiredMetrics{if _,ok:=snapshot.Metrics[name];!ok{return fmt.Errorf("evaluation profile %q requires missing metric %q",profile.ProfileID,name)}}
 	for name:=range profile.ComparisonGates{if _,ok:=snapshot.Metrics[name];!ok{return fmt.Errorf("evaluation profile %q gates missing metric %q",profile.ProfileID,name)}}
 	for name:=range profile.RepeatedGates{if _,ok:=snapshot.Metrics[name];!ok{return fmt.Errorf("evaluation profile %q gates missing metric %q",profile.ProfileID,name)}}
+	if profile.ReleasePolicy!=nil { for name:=range profile.ReleasePolicy.ConfidenceGates { if _,ok:=snapshot.Metrics[name];!ok{return fmt.Errorf("evaluation profile %q confidence-gates missing metric %q",profile.ProfileID,name)} } }
 	return nil
 }

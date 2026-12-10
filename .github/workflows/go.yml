@@ -111,6 +111,24 @@ jobs:
             -compare-runs ci-fixture-a,ci-fixture-b \
             -comparison /tmp/consolidation-run-comparison.json
           test -s /tmp/consolidation-run-comparison.json
+          go run ./cmd/eval-registry \
+            -command compare \
+            -registry /tmp/consolidation-experiments.jsonl \
+            -baseline-run-id ci-fixture-a \
+            -candidate-run-id ci-fixture-b > /tmp/unified-evaluation-comparison.json
+          test -s /tmp/unified-evaluation-comparison.json
+          cat > /tmp/consolidation-quality-gates.json <<'EOF'
+          {
+            "action_accuracy": { "min": 0.0 },
+            "confidence_ece": { "max": 1.0 }
+          }
+          EOF
+          go run ./cmd/eval-registry \
+            -command compare \
+            -registry /tmp/consolidation-experiments.jsonl \
+            -baseline-run-id ci-fixture-a \
+            -candidate-run-id ci-fixture-b \
+            -gates /tmp/consolidation-quality-gates.json > /tmp/unified-evaluation-gated-comparison.json
           cat > /tmp/provenance-dataset.jsonl <<'EOF'
           {"version":"provenance-v1","case":{"id":"case-1","description":"A synthetic no-op fixture","expected_action":"noop"}}
           EOF

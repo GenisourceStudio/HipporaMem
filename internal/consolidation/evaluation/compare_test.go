@@ -15,14 +15,14 @@ func TestCompareReportsDetectsRegressionsByMetricDirection(t *testing.T) {
 		{ID:"c",Description:"merge",ExpectedAction:consolidation.ActionMerge,ExpectedTargetIDs:[]string{"x","y"},ExpectedSurvivorID:"x"},
 	}}
 	basePred := []Prediction{
-		{CaseID:"a",Action:consolidation.ActionCreate,Confidence:.9},
-		{CaseID:"b",Action:consolidation.ActionNoop,Confidence:.9},
-		{CaseID:"c",Action:consolidation.ActionMerge,TargetIDs:[]string{"x","y"},SurvivorID:"x",Confidence:.9},
+		{CaseID:"a",Action:consolidation.ActionCreate,Confidence:.1},
+		{CaseID:"b",Action:consolidation.ActionNoop,Confidence:.1},
+		{CaseID:"c",Action:consolidation.ActionMerge,TargetIDs:[]string{"x","y"},SurvivorID:"x",Confidence:.1},
 	}
 	candidatePred := []Prediction{
-		{CaseID:"a",Action:consolidation.ActionCreate,Confidence:.8},
-		{CaseID:"b",Action:consolidation.ActionCreate,Confidence:.8},
-		{CaseID:"c",Action:consolidation.ActionMerge,TargetIDs:[]string{"x","y"},SurvivorID:"y",Confidence:.8},
+		{CaseID:"a",Action:consolidation.ActionCreate,Confidence:.99},
+		{CaseID:"b",Action:consolidation.ActionCreate,Confidence:.1},
+		{CaseID:"c",Action:consolidation.ActionMerge,TargetIDs:[]string{"x","y"},SurvivorID:"y",Confidence:.99},
 	}
 	base,err:=BuildReport(d,basePred,Experiment{},10);if err!=nil{t.Fatal(err)}
 	candidate,err:=BuildReport(d,candidatePred,Experiment{},10);if err!=nil{t.Fatal(err)}

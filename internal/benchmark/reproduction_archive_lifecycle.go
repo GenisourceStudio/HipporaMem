@@ -230,6 +230,9 @@ func RestoreReproductionArchive(archiveDir, outputDir string, reproductionIDs []
 // report without consulting the source archive.
 func VerifyReproductionRestore(outputDir string) (ReproductionRestoreVerification, error) {
 	manifestPath := filepath.Join(outputDir, "restore-manifest.json")
+	manifestInfo, err := os.Lstat(manifestPath)
+	if err != nil { return ReproductionRestoreVerification{}, err }
+	if !manifestInfo.Mode().IsRegular() { return ReproductionRestoreVerification{}, fmt.Errorf("restore manifest must be a regular file") }
 	data, err := os.ReadFile(manifestPath)
 	if err != nil { return ReproductionRestoreVerification{}, err }
 	var manifest ReproductionRestoreManifest
@@ -237,7 +240,25 @@ func VerifyReproductionRestore(outputDir string) (ReproductionRestoreVerificatio
 	if manifest.SchemaVersion != ReproductionRestoreManifestSchemaVersion || !validReproductionArchiveID(manifest.SourceArchiveManifestSHA256) || manifest.Records == nil {
 		return ReproductionRestoreVerification{}, fmt.Errorf("invalid restore manifest")
 	}
+	entries, err := os.ReadDir(outputDir)
+	if err != nil { return ReproductionRestoreVerification{}, err }
+	allowed := map[string]bool{"restore-manifest.json": true}
+	for _, record := range manifest.Records {
+		if record.File != "" { allowed[record.File] = true }
+	}
 	result := ReproductionRestoreVerification{Total: len(manifest.Records), Failures: make([]string, 0)}
+	for _, entry := range entries {
+		if !allowed[entry.Name()] {
+			result.Failed++
+			result.Failures = append(result.Failures, fmt.Sprintf("unexpected restore directory entry: %s", entry.Name()))
+			continue
+		}
+		info, err := entry.Info()
+		if err != nil || !info.Mode().IsRegular() {
+			result.Failed++
+			result.Failures = append(result.Failures, fmt.Sprintf("restore entry is not a regular file: %s", entry.Name()))
+		}
+	}
 	seen := make(map[string]bool, len(manifest.Records))
 	for _, record := range manifest.Records {
 		if !validReproductionArchiveID(record.ReproductionID) || strings.TrimSpace(record.OriginalDecisionID) == "" || record.File != record.ReproductionID+".json" || seen[record.ReproductionID] || !validReproductionArchiveID(record.SHA256) || record.RecordedAt == "" {
@@ -259,7 +280,14 @@ func VerifyReproductionRestore(outputDir string) (ReproductionRestoreVerificatio
 			result.Failures = append(result.Failures, fmt.Sprintf("%s: invalid status", record.ReproductionID))
 			continue
 		}
-		fileData, err := os.ReadFile(filepath.Join(outputDir, record.File))
+		filePath := filepath.Join(outputDir, record.File)
+		fileInfo, statErr := os.Lstat(filePath)
+		if statErr != nil || !fileInfo.Mode().IsRegular() {
+			result.Failed++
+			result.Failures = append(result.Failures, fmt.Sprintf("%s: restored report is missing or not a regular file", record.ReproductionID))
+			continue
+		}
+		fileData, err := os.ReadFile(filePath)
 		if err != nil {
 			result.Failed++
 			result.Failures = append(result.Failures, fmt.Sprintf("%s: %v", record.ReproductionID, err))

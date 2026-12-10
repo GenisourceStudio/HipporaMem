@@ -72,10 +72,11 @@ func TestPutIfCurrentSkipsStaleMemoryRevision(t *testing.T) {
 	if len(rows)!=1 || rows[0].MemoryID!=memory.ID { t.Fatalf("unexpected indexed vectors: %+v",rows) }
 
 	content:="updated canonical Memory"
+	oldSnapshot:=memory
 	memory.Content=content
 	memory.UpdatedAt=time.Now().UTC().Add(time.Second)
 	if err:=core.UpdateMemory(ctx,memory);err!=nil { t.Fatal(err) }
-	stale,err:=index.PutIfCurrent(ctx,memory,"model-v1",[]byte("stale-vector"))
+	stale,err:=index.PutIfCurrent(ctx,oldSnapshot,"model-v1",[]byte("stale-vector"))
 	if err!=nil { t.Fatal(err) }
 	if stale { t.Fatal("vector for a non-current Memory revision must not be inserted") }
 	rows,err=index.ListVectors(ctx,"model-v1",[]domain.Scope{scope},false)
@@ -111,7 +112,11 @@ func TestListVectorsEnforcesScopeAndLifecycle(t *testing.T) {
 	if err:=core.UpdateMemory(ctx,deleted);err!=nil { t.Fatal(err) }
 
 	for _,memory:=range []domain.Memory{active,archived,other,deleted} {
-		if _,err:=index.PutIfCurrent(ctx,memory,"model-scope",[]byte("vector-"+string(memory.ID)));err!=nil { t.Fatal(err) }
+		ok,err:=index.PutIfCurrent(ctx,memory,"model-scope",[]byte("vector-"+string(memory.ID)))
+		if err!=nil { t.Fatalf("index %s (status=%s updated=%s): %v",memory.ID,memory.Status,memory.UpdatedAt.Format(time.RFC3339Nano),err) }
+		if memory.Status==domain.MemoryActive || memory.Status==domain.MemoryArchived {
+			if !ok { t.Errorf("expected current %s memory %s to be indexed",memory.Status,memory.ID) }
+		}
 	}
 	activeOnly,err:=index.ListVectors(ctx,"model-scope",[]domain.Scope{visible},false)
 	if err!=nil { t.Fatal(err) }

@@ -176,12 +176,20 @@ Both policies must share the same Core Domain, Memory Service, Storage Repositor
 
 `internal/agent/application` is the integration layer between the Agent Contract and Core Application:
 1. Receive an in-memory Unified Session Event.
-2. Select a registered Domain Policy.
+2. Select a registered policy through a static Domain Policy Router.
 3. Resolve Scope and call the MemoryExtractor.
 4. Validate candidates and invoke the Core Memory Service.
-5. Derive idempotency keys from stable EventID and deterministic candidate ordering.
+5. Derive idempotency keys from the event identity and normalized candidate fingerprint, so candidate reordering or insertion does not change existing candidate identities.
+
+The static Router supports AgentID, SessionID, and Workspace Path conditions. It selects the most-specific matching rule; equal-specificity matches across different policies are explicit errors; unmatched sessions fail closed rather than using an implicit default. Overlapping rules that resolve to the same policy are allowed.
 
 The Agent Event Processor does not persist Unified Events in an Event Store. Memory and Operation Ledger durability are handled by Core transactions and idempotency.
+
+### 4.4.2 Local Composition Root
+
+`internal/bootstrap` is the local application's Composition Root. It assembles Core SQLite, Agent Checkpoint Store, Pi Adapter, Memory Extractor, static Policy Registry/Router, and Agent Runtime into a local Orchestrator with explicit startup and shutdown.
+
+The Composition Root is expected to depend on concrete Adapters. Core Domain and Core Application do not depend on Bootstrap or concrete Adapters. HTTP/MCP runtime cutover remains a later stage.
 
 ### 4.5 Independent Extensions
 

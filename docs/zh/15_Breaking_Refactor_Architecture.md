@@ -104,6 +104,18 @@ type AgentAdapter interface {
 
 The Agent Runtime owns CheckpointStore through a separate interface; Adapters do not manage persistence themselves.
 
+### 4.1.1 首个 Adapter：Pi Agent
+
+首个格式适配器位于 `internal/agent/adapters/pi`，读取 Pi Agent 的 JSONL Session 文件。其当前实现边界：
+- Discovery 扫描配置目录（默认 `~/.pi/agent/sessions`）下的 JSONL 会话文件。
+- Reader 只读逐行增量读取，以字节 Offset + 已读前缀 SHA-256 构成 Cursor；未写完的尾行不会提前消费。
+- Source Fingerprint 和 Cursor 前缀校验用于检测会话文件替换、截断或已读内容被改写。
+- Normalizer 首期输出文本消息、工具结果、Compaction、Branch Summary 和 Custom Message。
+- 默认不提取 Thinking 块、图片 Base64 和 Tool Call 参数；它们不会进入默认 Memory 输入正文。
+- 原始行 Payload 只在当前同步批次内存中存在，不写入 Checkpoint 或 Core DB。
+
+当前已实现 Adapter 与合成 JSONL Fixture 测试；尚未完成与 Core Memory Orchestrator 的端到端接线，因此不能将其描述为完整的 Pi Agent 生产集成。其它 Agent 需要独立 Adapter 和对应格式 Fixture 验证。
+
 ### 4.2 Unified Session Event
 
 SessionEvent 是跨 Agent 的短生命周期输入契约，不是持久化领域实体。

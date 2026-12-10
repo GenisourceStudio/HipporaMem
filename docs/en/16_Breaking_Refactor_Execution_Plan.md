@@ -1,3 +1,18 @@
+### Stage 2 — Core Memory Engine: foundational capabilities and optional Vector path implemented (advanced ranking incomplete)
+
+- **Memory Lifecycle**: Create / Get / Update / Archive / Restore / Soft Delete. Canonical Memory and Operation Ledger writes commit atomically; idempotency keys use request fingerprints.
+- **Memory Graph**: Relation create/query/idempotent replay. Missing or deleted Memories cannot be new Relation endpoints.
+- **FTS5 Retrieval**: Core SQLite triggers keep the FTS index in sync with canonical Memory writes; search requires explicit Visible Scopes.
+- **Multi-route + RRF**: FTS5 is the default route. Optional routes use a Core Port and are fused by rank-based RRF, not incomparable raw scores; Scope and lifecycle are rechecked before fusion.
+- **Graph Expansion**: Bounded depth and fan-out run after fusion; each neighbor is checked again for Scope and lifecycle visibility.
+- **Context Bundle**: Injectable Token Estimator, Token Budget, Truncated flag, and selected Memory IDs.
+- **Vector Ports / Adapters**: Core depends only on VectorEmbedder / VectorIndex / MemoryVectorIndexer Ports. Existing LexVec and Ollama providers are bridged into the new interfaces.
+- **SQLite Vector Index**: Optional independent schema/migrations. It shares the database file with Core but owns its tables and lifecycle. Conditional upserts verify Memory UpdatedAt; search joins canonical Memory and checks revision, Scope, and lifecycle.
+- **Online sync and rebuild**: Derived vectors update after the Core Memory transaction commits. Index failures do not roll back canonical Memory and can be retried using the same idempotency key. `RebuildVectorIndex` backfills active/archived Memories using stable ID pagination; current vectors are skipped, and stale snapshots cannot overwrite newer revisions.
+- **Composition Root**: FTS5-only by default. Vector is enabled explicitly with `EmbeddingProvider=lexvec` or `EmbeddingProvider=ollama`, then fused by RRF. Ollama resolves its model manifest digest during startup.
+
+Vector ANN / a dedicated vector database, Reranker, Entity/Tag/Recency Routes, Memory Merge, and relation-type policy remain open. Live Ollama service validation and large-scale retrieval-quality/performance benchmarks have not been completed; automated Vector Route validation uses a fake Embedder, SQLite, and CI.
+
 ### Stage 3 — Agent Adapter: foundation and first Core integration implemented (real local verification incomplete)
 
 - **Adapter Contract**: Defines SessionRef, Cursor, RawRecord, ReadBatch, SessionEvent, SourceLocator, AgentAdapter, CheckpointStore, and EventProcessor.

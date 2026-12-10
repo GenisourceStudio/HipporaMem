@@ -59,6 +59,23 @@ func TestDatabaseFilePermissionsArePrivate(t *testing.T) {
 	}
 }
 
+
+func TestInMemoryStoresAreIsolated(t *testing.T) {
+	first, err := Open(context.Background(), ":memory:")
+	if err != nil { t.Fatalf("open first in-memory Core store: %v", err) }
+	defer first.Close()
+	second, err := Open(context.Background(), ":memory:")
+	if err != nil { t.Fatalf("open second in-memory Core store: %v", err) }
+	defer second.Close()
+
+	if err := first.CreateMemory(context.Background(), memory("first-only", "private first database")); err != nil {
+		t.Fatalf("write first in-memory store: %v", err)
+	}
+	if _, err := second.GetMemory(context.Background(), "first-only"); !errors.Is(err, ports.ErrNotFound) {
+		t.Fatalf("second in-memory store should not share first store data, got %v", err)
+	}
+}
+
 func TestOpenRejectsPrototypeDatabase(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "prototype.db")
 	db, err := sql.Open("sqlite", path)

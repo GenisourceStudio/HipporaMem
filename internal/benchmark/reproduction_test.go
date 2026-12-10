@@ -2,6 +2,7 @@ package benchmark
 
 import (
 	"os"
+	"fmt"
 	"path/filepath"
 	"testing"
 )
@@ -37,4 +38,47 @@ func TestWriteReproductionReportIsImmutable(t *testing.T) {
 	after, err := os.ReadFile(path)
 	if err != nil { t.Fatal(err) }
 	if string(before) != string(after) { t.Fatal("existing reproduction report was modified") }
+}
+
+
+func TestReproductionReportIncludesFieldLevelDifferences(t *testing.T) {
+	original := &ReleaseArtifact{
+		Decision: ReleaseDecision{Status:ReleaseApproved, Reasons:[]string{"all gates passed"}},
+		ProfilePath:"profile.json",
+		ProfileSHA256:"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+	}
+	originalID,err:=releaseDecisionID(*original);if err!=nil{t.Fatal(err)}
+	original.DecisionID=originalID
+	reproduced:=*original
+	reproduced.Decision=ReleaseDecision{Status:ReleaseRejected,Reasons:[]string{"regression detected"}}
+	reproduced.ProfileSHA256="bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+	reproducedID,err:=releaseDecisionID(reproduced);if err!=nil{t.Fatal(err)}
+	reproduced.DecisionID=reproducedID
+
+	report:=NewReproductionReport(originalID,original,&reproduced,nil)
+	if report.Status!=ReproductionDifferent { t.Fatalf("expected DIFFERENT, got %+v",report) }
+	paths:=map[string]bool{}
+	for _,diff:=range report.Differences { paths[diff.Path]=true }
+	for _,path:=range []string{"artifact.decision.status","artifact.decision.reasons[0]","artifact.profile_sha256"} {
+		if !paths[path] { t.Errorf("missing difference path %q in %+v",path,report.Differences) }
+	}
+}
+
+func TestReproductionDifferenceLimit(t *testing.T) {
+	original:=ReleaseArtifact{Decision:ReleaseDecision{Status:ReleaseApproved}}
+	reproduced:=ReleaseArtifact{Decision:ReleaseDecision{Status:ReleaseRejected,Reasons:[]string{"one","two","three"}}}
+	diffs,truncated:=DiffReleaseArtifacts(original,reproduced,1)
+	if len(diffs)!=1 || !truncated { t.Fatalf("expected one diff and truncation, got %d %v",len(diffs),truncated) }
+}
+
+func TestClassifyReproductionError(t *testing.T) {
+	cases:=[]struct{message,want string}{
+		{"release decision \"x\" not found",ReproductionReasonArtifactNotFound},
+		{"release artifact SHA-256 mismatch",ReproductionReasonArtifactHashMismatch},
+		{"baseline report SHA-256 mismatch",ReproductionReasonBaselineHashMismatch},
+		{"read release profile: file does not exist",ReproductionReasonProfileUnavailable},
+		{"run \"candidate-a\" report SHA-256 mismatch",ReproductionReasonRunHashMismatch},
+		{"compare candidate \"candidate-a\": unsupported metric",ReproductionReasonReplayFailed},
+	}
+	for _,tc:=range cases { if got:=ClassifyReproductionError(fmt.Errorf("%s",tc.message));got!=tc.want { t.Errorf("%q: got %s want %s",tc.message,got,tc.want) } }
 }

@@ -18,9 +18,9 @@ func (r *operationRepository) AppendOperation(ctx context.Context, operation dom
 	created := operation.CreatedAt
 	if created.IsZero() { created = time.Now().UTC() }
 	_, err := r.q.ExecContext(ctx, `INSERT INTO memory_operations(
-		id, operation_type, target_memory_id, idempotency_key, fingerprint, status, summary, created_at
-	) VALUES(?,?,?,?,?,?,?,?)`,
-		string(operation.ID), string(operation.Type), string(operation.TargetMemoryID),
+		id, operation_type, target_memory_id, result_object_id, idempotency_key, fingerprint, status, summary, created_at
+	) VALUES(?,?,?,?,?,?,?,?,?)`,
+		string(operation.ID), string(operation.Type), string(operation.TargetMemoryID), operation.ResultObjectID,
 		operation.IdempotencyKey, operation.Fingerprint, string(operation.Status), operation.Summary, formatTime(created))
 	if err == nil { return nil }
 
@@ -31,6 +31,7 @@ func (r *operationRepository) AppendOperation(ctx context.Context, operation dom
 	}
 	if existing.Type == operation.Type &&
 		existing.TargetMemoryID == operation.TargetMemoryID &&
+		existing.ResultObjectID == operation.ResultObjectID &&
 		existing.Status == operation.Status &&
 		existing.Fingerprint == operation.Fingerprint &&
 		existing.Summary == operation.Summary {
@@ -43,10 +44,10 @@ func (r *operationRepository) AppendOperation(ctx context.Context, operation dom
 func (r *operationRepository) FindOperationByIdempotencyKey(ctx context.Context, key string) (domain.MemoryOperation, error) {
 	var operation domain.MemoryOperation
 	var id, operationType, targetID, status, createdAt string
-	err := r.q.QueryRowContext(ctx, `SELECT id, operation_type, target_memory_id,
+	err := r.q.QueryRowContext(ctx, `SELECT id, operation_type, target_memory_id, result_object_id,
 		idempotency_key, fingerprint, status, summary, created_at
 		FROM memory_operations WHERE idempotency_key=?`, key).Scan(
-		&id, &operationType, &targetID, &operation.IdempotencyKey,
+		&id, &operationType, &targetID, &operation.ResultObjectID, &operation.IdempotencyKey,
 		&operation.Fingerprint, &status, &operation.Summary, &createdAt)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) { return domain.MemoryOperation{}, notFound("memory operation") }

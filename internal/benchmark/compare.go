@@ -104,6 +104,7 @@ func EvaluateMetricGates(snapshot MetricSnapshot, gates map[string]MetricGate) (
 	for _, name := range names {
 		metric, ok := snapshot.Metrics[name]
 		if !ok { return nil, fmt.Errorf("quality gate references unknown metric %q", name) }
+		if !finite(metric.Value) { return nil, fmt.Errorf("quality gate metric %q is not finite", name) }
 		gate := gates[name]
 		if gate.Min == nil && gate.Max == nil { return nil, fmt.Errorf("quality gate for %q has no threshold", name) }
 		if gate.Min != nil && !finite(*gate.Min) { return nil, fmt.Errorf("quality gate minimum for %q is not finite", name) }

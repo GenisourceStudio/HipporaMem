@@ -60,6 +60,7 @@ func (r PlanRecord) Validate() error {
 		if strings.TrimSpace(r.RejectionReason) == "" { return errors.New("rejected plan requires a reason") }
 	case PlanPrepared, PlanStale:
 		if r.AppliedAt != nil { return errors.New("non-applied plan must not have applied_at") }
+		if (r.ApprovedAt == nil) != (strings.TrimSpace(r.ApprovedBy) == "") { return errors.New("plan approval timestamp and approver must be set together") }
 	}
 	return nil
 }

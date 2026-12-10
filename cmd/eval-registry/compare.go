@@ -37,7 +37,6 @@ func compareRegisteredRuns(registryPath, baselineID, candidateID, gatesPath, pro
 		if err:=benchmark.ValidateProfileForRun(profile,candidateRecord);err!=nil{return comparisonOutput{},fmt.Errorf("candidate profile: %w",err)}
 		if err:=benchmark.ValidateProfileMetrics(profile,baseSnapshot);err!=nil{return comparisonOutput{},err}
 		if err:=benchmark.ValidateProfileMetrics(profile,candidateSnapshot);err!=nil{return comparisonOutput{},err}
-		if len(profile.ComparisonGates)>0 { gatesData,marshalErr:=json.Marshal(profile.ComparisonGates);if marshalErr!=nil{return comparisonOutput{},marshalErr};gatesPathData:=gatesData;_ = gatesPathData }
 		if len(profile.ComparisonGates)>0 {
 			failures,gateErr:=benchmark.EvaluateMetricGates(candidateSnapshot,profile.ComparisonGates);if gateErr!=nil{return comparisonOutput{},gateErr}
 			passed:=len(failures)==0;output:=comparisonOutput{GateFailures:failures,QualityGatePassed:&passed}

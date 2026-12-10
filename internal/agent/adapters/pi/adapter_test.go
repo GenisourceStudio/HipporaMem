@@ -133,7 +133,7 @@ func TestNormalizeExtractsTextWithoutThinkingImagesOrToolArguments(t *testing.T)
 	for _,secret:=range []string{"private reasoning","BASE64-SECRET","/private/file"} {
 		if strings.Contains(event.Content,secret) { t.Fatalf("sensitive block %q leaked into event",secret) }
 	}
-	if event.Source.RecordID!="entry-2" || event.Source.URI!=ref.SourceID { t.Fatalf("unexpected source locator: %+v",event.Source) }
+	if event.Source.RecordID!="entry-2" || event.Source.URI!="agent://pi/session/session-123" { t.Fatalf("unexpected opaque source locator: %+v",event.Source) }
 }
 
 func TestNormalizeHandlesUserToolResultAndCompaction(t *testing.T) {

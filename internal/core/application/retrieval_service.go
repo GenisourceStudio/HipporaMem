@@ -54,7 +54,7 @@ func (s *RetrievalService) Search(ctx context.Context, input RetrievalInput) (Re
 	if neighbors <= 0 { neighbors = 5 }
 	if neighbors > 50 { neighbors = 50 }
 
-	direct, err := s.store.Memories().SearchMemories(ctx, domain.MemorySearchRequest{
+	direct, err := s.store.SearchMemories(ctx, domain.MemorySearchRequest{
 		Query: input.Query, VisibleScopes: input.VisibleScopes,
 		IncludeArchived: input.IncludeArchived, Limit: topK,
 	})
@@ -75,9 +75,9 @@ func (s *RetrievalService) Search(ctx context.Context, input RetrievalInput) (Re
 	for currentDepth := 1; currentDepth <= depth && len(frontier) > 0; currentDepth++ {
 		next := make([]domain.Memory, 0)
 		for _, parent := range frontier {
-			outgoing, err := s.store.Relations().ListRelationsFrom(ctx, parent.ID, neighbors)
+			outgoing, err := s.store.ListRelationsFrom(ctx, parent.ID, neighbors)
 			if err != nil { return RetrievalResult{}, err }
-			incoming, err := s.store.Relations().ListRelationsTo(ctx, parent.ID, neighbors)
+			incoming, err := s.store.ListRelationsTo(ctx, parent.ID, neighbors)
 			if err != nil { return RetrievalResult{}, err }
 
 			relations := make([]domain.MemoryRelation, 0, len(outgoing)+len(incoming))

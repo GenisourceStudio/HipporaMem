@@ -44,7 +44,7 @@ func TestOpenRequiresInitializedCoreDatabase(t *testing.T) {
 }
 
 func TestVectorIndexMigrationIsIdempotentAndIndependentlyOwned(t *testing.T) {
-	index,core:=openFixture(t)
+	index,_:=openFixture(t)
 	ctx:=context.Background()
 	if err:=index.migrate(ctx);err!=nil { t.Fatalf("repeat Vector Index migration: %v",err) }
 	for _,table:=range []string{"vector_index_schema_migrations","memory_vectors"} {

@@ -267,7 +267,7 @@ Tests cover a tampered snapshot Decision ID and a missing snapshot file. These c
 
 Archive verification now recomputes each Reproduction ID from the Manifest report digest and RecordedAt:
 
-`SHA256(report_sha256 + "\\n" + UTC(RecordedAt).RFC3339Nano)`
+`SHA256(report_sha256 + "\n" + UTC(RecordedAt).RFC3339Nano)`
 
 - RecordedAt must be a valid RFC3339Nano timestamp.
 - The recomputed ID must exactly match the Reproduction ID in the Manifest.

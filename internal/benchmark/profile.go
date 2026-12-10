@@ -18,13 +18,15 @@ type EvaluationProfile struct {
 	RequiredMetrics []string `json:"required_metrics,omitempty"`
 	ComparisonGates map[string]MetricGate `json:"comparison_gates,omitempty"`
 	RepeatedGates map[string]RepeatedMetricGate `json:"repeated_gates,omitempty"`
+	ReleasePolicy *ReleasePolicy `json:"release_policy,omitempty"`
 }
 
 func ValidateEvaluationProfile(profile EvaluationProfile) error {
 	if profile.SchemaVersion!=EvaluationProfileSchemaVersion{return fmt.Errorf("unsupported evaluation profile schema version %q",profile.SchemaVersion)}
 	if strings.TrimSpace(profile.ProfileID)=="" || strings.TrimSpace(profile.Domain)==""{return fmt.Errorf("profile ID and domain are required")}
 	if err:=ValidateDatasetKind(profile.DatasetKind);err!=nil{return err}
-	if len(profile.RequiredMetrics)==0 && len(profile.ComparisonGates)==0 && len(profile.RepeatedGates)==0{return fmt.Errorf("evaluation profile must define required metrics or at least one gate")}
+	if len(profile.RequiredMetrics)==0 && len(profile.ComparisonGates)==0 && len(profile.RepeatedGates)==0 && profile.ReleasePolicy==nil{return fmt.Errorf("evaluation profile must define required metrics, gates, or a release policy")}
+	if profile.ReleasePolicy!=nil { if err:=ValidateReleasePolicy(*profile.ReleasePolicy);err!=nil{return fmt.Errorf("invalid release policy: %w",err)} }
 	seen:=map[string]bool{}
 	for _,name:=range profile.RequiredMetrics{
 		if strings.TrimSpace(name)=="" || seen[name]{return fmt.Errorf("required metric names must be non-empty and unique")}

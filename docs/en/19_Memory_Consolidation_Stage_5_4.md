@@ -161,7 +161,7 @@ The Core Application now implements `ConsolidationExecutor` through `ports.Conso
 - RELATE creates a new Memory and relations from it to the pinned targets.
 - NOOP / CONFLICT do not mutate canonical Memory / Relation records.
 - Stale revisions, scope changes, and deleted / archived targets abort the whole transaction.
-- Vector indexing runs only after canonical commit; failures identify the derived index as needing repair.
+- Vector indexing runs only after canonical commit; failures explicitly report that canonical state committed while the derived index needs repair. Reliable replay / repair orchestration is deferred to Stage 5.4.4.
 - FTS5 remains maintained by SQLite triggers inside the canonical transaction.
 
 Note: the current ledger schema requires a target_memory_id. A pure NOOP has no target, so it does not append a ledger row in this stage. Full idempotent replay / conflict handling is deferred to Stage 5.4.4.

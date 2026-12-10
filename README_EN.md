@@ -198,6 +198,17 @@ go vet ./...
 
 ## Documentation
 
+## Breaking Refactor
+
+This repository is entering a Breaking Refactor. The target architecture and execution plan are documented here:
+
+- [Breaking Refactor Architecture](docs/en/15_Breaking_Refactor_Architecture.md)
+- [Breaking Refactor Execution Plan](docs/en/16_Breaking_Refactor_Execution_Plan.md)
+- [重构总体架构（中文）](docs/zh/15_Breaking_Refactor_Architecture.md)
+- [重构执行计划（中文）](docs/zh/16_Breaking_Refactor_Execution_Plan.md)
+
+This commit establishes the architecture and execution baseline; it does not claim that production code has already been refactored.
+
 - [Product baseline](docs/en/00_Product_Baseline.md)
 - [Product strategy](docs/en/01_Product_Strategy.md)
 - [PRD](docs/en/02_PRD.md)

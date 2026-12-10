@@ -29,7 +29,8 @@ import (
 	"hippora/internal/consolidation/adapters/coreretrieval"
 	"hippora/internal/consolidation/adapters/llmadjudicator"
 	"hippora/internal/consolidation/adapters/sqliteplan"
-		consolidationapp "hippora/internal/consolidation/application"
+	consolidationports "hippora/internal/consolidation/ports"
+	consolidationapp "hippora/internal/consolidation/application"
 	consolidationdomain "hippora/internal/consolidation/domain"
 	policycontract "hippora/internal/domainpolicy/contract"
 	policyregistry "hippora/internal/domainpolicy/registry"
@@ -48,6 +49,7 @@ type Config struct {
 	ConsolidationMaxTokens int
 	ConsolidationMatchLimit int
 	ConsolidationMinConfidence float64
+	ConsolidationRequireApproval bool
 
 	// Vector retrieval is optional. An empty provider keeps the default FTS5
 	// route only. Supported providers are "lexvec" and "ollama".
@@ -146,10 +148,15 @@ func Open(ctx context.Context,config Config)(*Orchestrator,error) {
 	var vectorIndexer ports.MemoryVectorIndexer
 	if vectorAdapter!=nil { vectorIndexer=vectorAdapter }
 	consolidationExecutor:=coreapp.NewConsolidationExecutor(core,nil,vectorIndexer)
+	executionPolicy := consolidationports.ExecutionPolicy(consolidationports.AllowPreparedExecution{})
+	if config.ConsolidationRequireApproval {
+		executionPolicy = consolidationports.RequireHumanApproval{}
+	}
 	consolidationService,err:=consolidationapp.NewService(matcher,adjudicator,consolidationExecutor,consolidationapp.Options{
 		MatchLimit:config.ConsolidationMatchLimit,
 		MinConfidence:config.ConsolidationMinConfidence,
 		PlanRepository:planRepository,
+		ExecutionPolicy:executionPolicy,
 	})
 	if err!=nil { return nil,fmt.Errorf("create Consolidation Application: %w",err) }
 
@@ -299,6 +306,15 @@ func (o *Orchestrator) GetConsolidationPlan(ctx context.Context, planID string) 
 	defer o.mu.RUnlock()
 	if o.closed { return consolidationdomain.PlanRecord{},errors.New("Agent Orchestrator is closed") }
 	return o.consolidation.GetPlan(ctx,planID)
+}
+
+// ApproveConsolidationPlan records a human approval without executing it.
+func (o *Orchestrator) ApproveConsolidationPlan(ctx context.Context, planID, actor string) (consolidationdomain.PlanRecord,error) {
+	if o==nil { return consolidationdomain.PlanRecord{},errors.New("Agent Orchestrator is nil") }
+	o.mu.RLock()
+	defer o.mu.RUnlock()
+	if o.closed { return consolidationdomain.PlanRecord{},errors.New("Agent Orchestrator is closed") }
+	return o.consolidation.ApprovePlan(ctx,planID,actor)
 }
 
 // RejectConsolidationPlan records an explicit human rejection.

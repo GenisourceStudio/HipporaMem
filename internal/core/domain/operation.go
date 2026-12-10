@@ -1,0 +1,43 @@
+package domain
+
+import (
+	"errors"
+	"fmt"
+	"time"
+)
+
+type OperationID string
+
+type OperationType string
+
+const (
+	OperationMemoryCreated OperationType = "memory_created"
+	OperationMemoryUpdated OperationType = "memory_updated"
+	OperationMemoryDeleted OperationType = "memory_deleted"
+	OperationRelationCreated OperationType = "relation_created"
+)
+
+type OperationStatus string
+
+const (
+	OperationApplied OperationStatus = "applied"
+)
+
+type MemoryOperation struct {
+	ID OperationID
+	Type OperationType
+	TargetMemoryID MemoryID
+	IdempotencyKey string
+	Status OperationStatus
+	Summary string
+	CreatedAt time.Time
+}
+
+func (o MemoryOperation) Validate() error {
+	if o.ID == "" { return errors.New("operation ID is required") }
+	if o.Type == "" { return errors.New("operation type is required") }
+	if o.IdempotencyKey == "" { return errors.New("operation idempotency key is required") }
+	if o.Status != OperationApplied { return fmt.Errorf("unsupported operation status %q", o.Status) }
+	if o.Summary == "" { return errors.New("operation summary is required") }
+	return nil
+}

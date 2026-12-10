@@ -158,3 +158,34 @@ func TestVerifyReproductionRestoreRejectsManifestIdentityTampering(t *testing.T)
 		t.Fatalf("expected altered provenance metadata to fail verification: %+v", verification)
 	}
 }
+
+
+func TestVerifyReproductionRestoreRejectsUnexpectedFilesAndSymlinks(t *testing.T) {
+	dir := t.TempDir()
+	reportPath := filepath.Join(dir, "report.json")
+	historyPath := filepath.Join(dir, "history.jsonl")
+	report := NewReproductionReport("decision-restore-directory", nil, nil, os.ErrNotExist)
+	if err := WriteReproductionReport(reportPath, report); err != nil { t.Fatal(err) }
+	record, err := NewReproductionHistoryRecord(reportPath, report, time.Date(2026, 12, 11, 1, 2, 3, 0, time.UTC))
+	if err != nil { t.Fatal(err) }
+	if err := AppendReproductionHistory(historyPath, record); err != nil { t.Fatal(err) }
+	archiveDir := filepath.Join(dir, "archive")
+	if _, err := ArchiveReproductionHistory(historyPath, archiveDir); err != nil { t.Fatal(err) }
+	restoreDir := filepath.Join(dir, "restored")
+	if _, err := RestoreReproductionArchive(archiveDir, restoreDir, nil); err != nil { t.Fatal(err) }
+
+	if err := os.WriteFile(filepath.Join(restoreDir, "untracked.json"), []byte("{}"), 0o600); err != nil { t.Fatal(err) }
+	unexpected, err := VerifyReproductionRestore(restoreDir)
+	if err != nil { t.Fatal(err) }
+	if unexpected.Failed != 1 { t.Fatalf("expected untracked file to fail verification: %+v", unexpected) }
+	if err := os.Remove(filepath.Join(restoreDir, "untracked.json")); err != nil { t.Fatal(err) }
+
+	restoredReport := filepath.Join(restoreDir, record.ReproductionID+".json")
+	if err := os.Remove(restoredReport); err != nil { t.Fatal(err) }
+	external := filepath.Join(dir, "external-report.json")
+	if err := os.WriteFile(external, []byte("{}"), 0o600); err != nil { t.Fatal(err) }
+	if err := os.Symlink(external, restoredReport); err != nil { t.Skipf("symlinks unavailable: %v", err) }
+	symlinkResult, err := VerifyReproductionRestore(restoreDir)
+	if err != nil { t.Fatal(err) }
+	if symlinkResult.Failed != 1 { t.Fatalf("expected symlink report to fail verification: %+v", symlinkResult) }
+}

@@ -95,3 +95,76 @@ func TestConsolidationNoopAndConflictDoNotMutateCanonicalData(t *testing.T) {
 	conflictResult,err:=executor.ExecuteConsolidation(ctx,conflict); if err!=nil { t.Fatal(err) }; if conflictResult.Status!=domain.ConsolidationNeedsReview { t.Fatalf("conflict result: %+v",conflictResult) }
 	unchanged,err:=store.GetMemory(ctx,conflictTarget.ID); if err!=nil { t.Fatal(err) }; if unchanged.Content!="unchanged" { t.Fatalf("conflict mutated canonical memory: %+v",unchanged) }
 }
+
+func TestConsolidationIdempotencyReplayAndConflict(t *testing.T) {
+	ctx := context.Background()
+	store, err := sqlitecore.Open(ctx, filepath.Join(t.TempDir(), "replay.db"))
+	if err != nil { t.Fatal(err) }
+	defer store.Close()
+	var next atomic.Uint64
+	executor := application.NewConsolidationExecutor(store, func() (string, error) {
+		return fmt.Sprintf("replay-%d", next.Add(1)), nil
+	})
+	scope := domain.Scope{Type: domain.ScopePersonal}
+	req := domain.ConsolidationRequest{
+		PlanID: "stable-plan", Fingerprint: "stable-fingerprint", IdempotencyKey: "stable/key",
+		Scope: scope, Candidate: domain.MemoryCandidate{Type: "fact", Content: "one canonical fact", Confidence: .9, Importance: .7},
+		Action: domain.ConsolidationCreate,
+	}
+	first, err := executor.ExecuteConsolidation(ctx, req)
+	if err != nil { t.Fatal(err) }
+	second, err := executor.ExecuteConsolidation(ctx, req)
+	if err != nil { t.Fatalf("same request replay failed: %v", err) }
+	if first.ResultMemoryID != second.ResultMemoryID || first.AppliedAt != second.AppliedAt || first.Status != second.Status {
+		t.Fatalf("replay changed result: first=%+v second=%+v", first, second)
+	}
+	memories, err := store.ListMemoriesForVectorIndex(ctx, "", 10)
+	if err != nil { t.Fatal(err) }
+	if len(memories) != 1 { t.Fatalf("replay created duplicate memories: %d", len(memories)) }
+
+	conflicting := req
+	conflicting.Fingerprint = "different-fingerprint"
+	_, err = executor.ExecuteConsolidation(ctx, conflicting)
+	if !errors.Is(err, ports.ErrIdempotencyConflict) { t.Fatalf("same key with different fingerprint error = %v", err) }
+	memories, err = store.ListMemoriesForVectorIndex(ctx, "", 10)
+	if err != nil { t.Fatal(err) }
+	if len(memories) != 1 { t.Fatalf("conflict mutated canonical data: %d memories", len(memories)) }
+}
+
+func TestConsolidationNoopAndConflictAreRecordedAndReplayable(t *testing.T) {
+	ctx := context.Background()
+	store, err := sqlitecore.Open(ctx, filepath.Join(t.TempDir(), "decision-replay.db"))
+	if err != nil { t.Fatal(err) }
+	defer store.Close()
+	var next atomic.Uint64
+	executor := application.NewConsolidationExecutor(store, func() (string, error) {
+		return fmt.Sprintf("decision-replay-%d", next.Add(1)), nil
+	})
+	scope := domain.Scope{Type: domain.ScopePersonal}
+	for _, action := range []domain.ConsolidationAction{domain.ConsolidationNoop, domain.ConsolidationConflict} {
+		req := domain.ConsolidationRequest{
+			PlanID: string(action) + "-plan", Fingerprint: string(action) + "-fp",
+			IdempotencyKey: string(action) + "/key", Scope: scope,
+			Candidate: domain.MemoryCandidate{Type: "fact", Content: "candidate", Confidence: .5, Importance: .5},
+			Action: action,
+		}
+		if action == domain.ConsolidationConflict {
+			target := domain.Memory{ID: "review-target", Type: "fact", Content: "existing", Scope: scope,
+				Importance: .5, Confidence: .8, Status: domain.MemoryActive, CreatedAt: time.Now().UTC(), UpdatedAt: time.Now().UTC()}
+			if err := store.CreateMemory(ctx, target); err != nil { t.Fatal(err) }
+			req.Targets = []domain.ConsolidationTarget{{MemoryID: target.ID, Scope: scope, ExpectedUpdatedAt: target.UpdatedAt}}
+		}
+		first, err := executor.ExecuteConsolidation(ctx, req)
+		if err != nil { t.Fatalf("%s first execution: %v", action, err) }
+		second, err := executor.ExecuteConsolidation(ctx, req)
+		if err != nil { t.Fatalf("%s replay: %v", action, err) }
+		if first.Status != second.Status || first.PlanID != second.PlanID || first.AppliedAt != second.AppliedAt {
+			t.Fatalf("%s replay mismatch: first=%+v second=%+v", action, first, second)
+		}
+		op, err := store.FindOperationByIdempotencyKey(ctx, req.IdempotencyKey)
+		if err != nil { t.Fatalf("%s ledger missing: %v", action, err) }
+		if op.TargetMemoryID != "" || op.ResultObjectID != "consolidation:none" || op.PlanID != req.PlanID || op.ResultStatus != first.Status {
+			t.Fatalf("%s ledger does not preserve non-applied result: %+v", action, op)
+		}
+	}
+}

@@ -10,6 +10,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"hippora/internal/benchmark"
 )
 
 type BenchmarkManifest struct {
@@ -47,7 +49,8 @@ type RegistryEntry struct {
 // RunBenchmarkManifest executes each manifest entry sequentially. Paths in the
 // manifest are resolved relative to the manifest file; outputs are written
 // beneath outDir. Registry records are append-only JSONL entries.
-func RunBenchmarkManifest(manifestPath, outDir, registryPath string) ([]RegistryEntry, error) {
+func RunBenchmarkManifest(manifestPath, outDir, registryPath string, sharedRegistryPaths ...string) ([]RegistryEntry, error) {
+	if len(sharedRegistryPaths) > 1 { return nil, fmt.Errorf("at most one shared benchmark registry path may be supplied") }
 	manifestBytes, err := os.ReadFile(manifestPath)
 	if err != nil { return nil, fmt.Errorf("read manifest: %w", err) }
 	var manifest BenchmarkManifest
@@ -117,6 +120,10 @@ func RunBenchmarkManifest(manifestPath, outDir, registryPath string) ([]Registry
 			DatasetFingerprint:report.DatasetFingerprint,DatasetSHA256:hashBytes(datasetBytes),
 			PredictionsSHA256:hashBytes(predictionBytes),ReportSHA256:hashBytes(reportBytes),
 			ReportPath:reportPath,MarkdownPath:markdownPath,Experiment:experiment,Overall:report.Overall,
+		}
+		if len(sharedRegistryPaths) == 1 && strings.TrimSpace(sharedRegistryPaths[0]) != "" {
+			shared := benchmark.RunRecord{SchemaVersion:benchmark.RegistrySchemaVersion, RunID:run.ID, Domain:"consolidation", DatasetKind:datasetKind, DatasetVersion:dataset.Version, DatasetFingerprint:report.DatasetFingerprint, RunnerVersion:manifest.Version, RecordedAt:entry.RecordedAt, ReportPath:reportPath, ReportSHA256:benchmark.SHA256(reportBytes)}
+			if err := benchmark.AppendRunRecord(sharedRegistryPaths[0], shared); err != nil { return nil, fmt.Errorf("run %q append shared benchmark registry: %w", run.ID, err) }
 		}
 		line, marshalErr := json.Marshal(entry)
 		if marshalErr != nil { return nil, fmt.Errorf("run %q encode registry entry: %w",run.ID,marshalErr) }

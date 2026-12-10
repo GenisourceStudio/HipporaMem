@@ -74,24 +74,24 @@ HipporaMem Core
 
 ### 4.1 Agent Adapter Layer
 
-Each Adapter owns one Agent source format and exposes normalized Session Events to the Runtime.
+每个 Adapter 负责一种 Agent 数据源格式，向 Runtime 提供统一的 Session Event。
 
-Responsibilities:
-- Discovery: discover sessions and source files.
-- Reader: read source records without mutation.
-- Parser: parse Agent-specific records.
-- Normalizer: map records into Unified Session Events.
-- Checkpoint: preserve cursor, source fingerprint, and progress metadata.
-- Runtime: coordinate incremental reads, retries, replay, and idempotency.
+职责：
+- Discovery：发现 Session 和数据源。
+- Reader：只读读取原始记录。
+- Parser：解析 Agent 专属格式。
+- Normalizer：映射为统一事件。
+- Checkpoint：保存游标、来源指纹和处理进度。
+- Runtime：协调增量读取、重试、重放和幂等处理。
 
-Constraints:
-- Never write to or modify Agent source files.
-- Never call the Storage Adapter or SQL directly.
-- Do not implement domain-specific memory extraction inside an Adapter.
-- Adapters may map different native event granularities into the common event contract.
-- Prefer stable source locators; where native event IDs do not exist, derive stable IDs from source identity and record content/cursor.
+约束：
+- 不写入或修改 Agent 原始文件。
+- 不直接调用 Storage Adapter 或 SQL。
+- 不在 Adapter 内实现领域记忆提取规则。
+- 不要求所有 Agent 都提供相同的原生事件粒度；Adapter 负责映射差异。
+- 来源定位信息应尽可能稳定；若源格式没有稳定事件 ID，应基于来源身份与记录内容/游标生成稳定标识。
 
-Suggested contract (the exact signatures are frozen during Stage 3):
+建议契约（具体签名在 Stage 3 冻结）：
 
 ```go
 type AgentAdapter interface {
@@ -102,7 +102,7 @@ type AgentAdapter interface {
 }
 ```
 
-The Agent Runtime owns CheckpointStore through a separate interface; Adapters do not manage persistence themselves.
+CheckpointStore 由 Agent Runtime 通过独立接口管理；Adapter 不负责数据库持久化。
 
 ### 4.1.1 首个 Adapter：Pi Agent
 
@@ -246,13 +246,6 @@ fingerprint 是规范化操作请求的哈希，用于检测同一个幂等键�
 - last_event_key、updated_at
 
 Checkpoint 只保存增量读取和恢复所需的元数据，禁止保存 RawRecord Payload、SessionEvent 正文或完整 Session。Core Schema Migration 不负责创建或升级 Agent Integration 的表。
-
-建议字段：
-- adapter_name、agent_id、session_id
-- cursor_json、source_fingerprint
-- last_event_key、updated_at
-
-Checkpoint 仅保存增量读取与恢复需要的元数据。若某个 Agent 源文件发生截断、重写或轮转，Adapter 必须检测指纹变化并执行可解释的重新定位策略。
 
 ### 5.3 Extension-owned Schema
 

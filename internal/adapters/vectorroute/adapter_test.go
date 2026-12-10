@@ -42,7 +42,7 @@ func (e *fakeEmbedder) ID()string { return "fixture-embedding-v1" }
 func (e *fakeEmbedder) Embed(_ context.Context,text string)(ports.Vector,error) {
 	e.calls++
 	if e.fail { return nil,errors.New("fake embedding failure") }
-	vector:=make(fakeVector,64)
+	vector:=make(fakeVector,4096)
 	for _,token:=range strings.Fields(strings.ToLower(text)) {
 		sum:=sha256.Sum256([]byte(token))
 		index:=binary.BigEndian.Uint32(sum[:4])%uint32(len(vector))
@@ -132,6 +132,7 @@ func TestSQLiteVectorRouteIndexesAndSearchesWithScopeVisibility(t *testing.T) {
 
 func TestVectorIndexTracksMemoryUpdateArchiveRestoreAndDelete(t *testing.T) {
 	f:=openFixture(t)
+	f.adapter.WithMinimumSimilarity(0.1)
 	ctx:=context.Background()
 	scope:=domain.Scope{Type:domain.ScopeProject,ID:"project-lifecycle"}
 	memory:=createMemory(t,f,"vector-lifecycle","nebula memory architecture",scope)
@@ -181,6 +182,7 @@ func TestVectorIndexTracksMemoryUpdateArchiveRestoreAndDelete(t *testing.T) {
 
 func TestStaleVectorWriteCannotOverwriteNewerMemoryRevision(t *testing.T) {
 	f:=openFixture(t)
+	f.adapter.WithMinimumSimilarity(0.1)
 	ctx:=context.Background()
 	scope:=domain.Scope{Type:domain.ScopeProject,ID:"project-concurrent-vector"}
 	created:=createMemory(t,f,"vector-stale","original nebula statement",scope)

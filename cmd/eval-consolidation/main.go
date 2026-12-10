@@ -93,7 +93,7 @@ func main() {
 			encoded, err := json.MarshalIndent(reviews, "", "  ")
 			if err != nil { fail("encode annotation review: %v", err) }
 			if err := os.WriteFile(*annotationReviewPath, encoded, 0o644); err != nil { fail("write annotation review: %v", err) }
-			fmt.Printf("reviewed %d cases; report: %s\\n", len(reviews), *annotationReviewPath)
+			fmt.Printf("reviewed %d cases; report: %s\n", len(reviews), *annotationReviewPath)
 			return
 		}
 		adjudications, err := readAdjudications(*adjudicationsPath)
@@ -105,7 +105,7 @@ func main() {
 			release, err := evaluation.BuildGoldRelease(*goldVersion, source, annotations, adjudications, stamp)
 			if err != nil { fail("build Gold Release: %v", err) }
 			if err := evaluation.WriteGoldRelease(*goldReleaseDir, release); err != nil { fail("write Gold Release: %v", err) }
-			fmt.Printf("published Gold Release %s (%d cases): %s\\n", release.Manifest.ReleaseID, release.Manifest.CaseCount, *goldReleaseDir)
+			fmt.Printf("published Gold Release %s (%d cases): %s\n", release.Manifest.ReleaseID, release.Manifest.CaseCount, *goldReleaseDir)
 			return
 		}
 		if *verifyGoldReleaseDir != "" {
@@ -117,14 +117,14 @@ func main() {
 			if err != nil { fail("read release manifest: %v", err) }
 			if err := json.Unmarshal(manifestBytes, &release.Manifest); err != nil { fail("decode release manifest: %v", err) }
 			if err := evaluation.VerifyGoldReleaseEvidence(release, source, annotations, adjudications); err != nil { fail("verify Gold Release: %v", err) }
-			fmt.Printf("verified Gold Release %s (%d cases)\\n", release.Manifest.ReleaseID, release.Manifest.CaseCount)
+			fmt.Printf("verified Gold Release %s (%d cases)\n", release.Manifest.ReleaseID, release.Manifest.CaseCount)
 			return
 		}
 	}
 	if *manifestPath != "" {
 		entries, err := evaluation.RunBenchmarkManifest(*manifestPath, *outDir, *registryPath)
 		if err != nil { fail("run benchmark manifest: %v", err) }
-		fmt.Printf("completed %d benchmark runs; registry: %s\\n", len(entries), *registryPath)
+		fmt.Printf("completed %d benchmark runs; registry: %s\n", len(entries), *registryPath)
 		return
 	}
 	if *compareRuns != "" {
@@ -199,7 +199,7 @@ func main() {
 		failures, err := evaluation.EvaluateSliceQualityGates(report, config)
 		if err != nil { fail("evaluate slice gates: %v", err) }
 		if len(failures)>0 {
-			for _, f := range failures { fmt.Fprintf(os.Stderr,"slice quality gate failed: %s=%s metric=%s actual=%.6f must be %s %.6f\\n",f.SliceType,f.Slice,f.Metric,f.Actual,f.Operator,f.Threshold) }
+			for _, f := range failures { fmt.Fprintf(os.Stderr,"slice quality gate failed: %s=%s metric=%s actual=%.6f must be %s %.6f\n",f.SliceType,f.Slice,f.Metric,f.Actual,f.Operator,f.Threshold) }
 			os.Exit(2)
 		}
 	}

@@ -223,3 +223,16 @@ Restore verification now validates the directory structure in addition to files 
 - Every manifest record must still pass SHA-256, report identity, and Reproduction ID verification.
 
 Tests cover untracked files and symlinked reports. This keeps the directory's content set strictly aligned with its restore manifest.
+
+## Stage 5.6.32 — Archive Directory Strict Integrity
+
+Archive verification now validates the complete directory layout before reading trusted content:
+
+- The archive root must be a real directory and the manifest must be a regular file.
+- The snapshots path must be a real directory, not a symlink.
+- The root permits only the manifest, the snapshots directory, and report files named by valid Reproduction IDs.
+- The snapshots directory permits only regular JSON files named by valid Archive IDs.
+- Untracked entries, directories, symlinks, and other non-regular files are rejected.
+- Structural checks run before archive content is read, preventing symlink traversal to external files.
+
+This provides directory-structure and file-type integrity checks, not digital signatures or source authenticity.

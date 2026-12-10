@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"hippora/internal/benchmark"
@@ -32,6 +33,8 @@ func main() {
 	reproductionRegistry := flag.String("reproduction-registry", "artifacts/reproduction-history.jsonl", "append-only reproduction history JSONL")
 	reproductionID := flag.String("reproduction-id", "", "reproduction ID for inspect-reproduction or verify-reproduction")
 	archiveDir := flag.String("reproduction-archive", "", "directory for immutable reproduction report archive")
+	restoreDir := flag.String("restore-dir", "", "new destination directory for restored reproduction reports")
+	reproductionIDs := flag.String("reproduction-ids", "", "optional comma-separated reproduction IDs to restore; omit to restore all")
 	reproductionStatus := flag.String("reproduction-status", "", "optional reproduction status filter")
 	baselineName := flag.String("baseline-id", "", "baseline ID for promotion or verification")
 	baselineRef := flag.String("baseline-ref", "", "promoted baseline ID to use as the comparison baseline")
@@ -109,6 +112,14 @@ func main() {
 	case "verify-reproduction-archive":
 		if *archiveDir == "" { fail("-reproduction-archive is required for verify-reproduction-archive") }
 		value, err = benchmark.VerifyReproductionArchive(*archiveDir)
+	case "inspect-reproduction-archive":
+		if *archiveDir == "" { fail("-reproduction-archive is required for inspect-reproduction-archive") }
+		value, err = benchmark.InspectReproductionArchive(*archiveDir)
+	case "restore-reproduction-history":
+		if *archiveDir == "" || *restoreDir == "" { fail("-reproduction-archive and -restore-dir are required for restore-reproduction-history") }
+		var ids []string
+		if strings.TrimSpace(*reproductionIDs) != "" { ids = strings.Split(*reproductionIDs, ",") }
+		value, err = benchmark.RestoreReproductionArchive(*archiveDir, *restoreDir, ids)
 	case "reproduce-release":
 		if *decisionID=="" { fail("-decision-id is required for reproduce-release") }
 		var report benchmark.ReproductionReport
@@ -134,6 +145,7 @@ func main() {
 	if result,ok:=value.(comparisonOutput);ok && result.QualityGatePassed!=nil && !*result.QualityGatePassed { os.Exit(1) }
 	if result,ok:=value.(benchmark.ReproductionHistoryVerification);ok && result.Failed > 0 { os.Exit(1) }
 	if result,ok:=value.(benchmark.ReproductionArchiveVerification);ok && result.Failed > 0 { os.Exit(1) }
+	if result,ok:=value.(benchmark.ReproductionArchiveInspection);ok && result.Failed > 0 { os.Exit(1) }
 	if result,ok:=value.(repeatedOutput);ok && result.QualityGatePassed!=nil && !*result.QualityGatePassed { os.Exit(1) }
 	if result,ok:=value.(benchmark.ReleaseDecision);ok && result.Status!=benchmark.ReleaseApproved { os.Exit(1) }
 	if !releaseApproved { os.Exit(1) }

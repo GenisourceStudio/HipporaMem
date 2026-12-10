@@ -261,3 +261,17 @@ Restore Manifest 是可审计的完整性清单，不是数字签名。来源 Ar
 - 拒绝快照中重复的 Reproduction ID、未登记 ID，以及身份元数据被修改的记录。
 
 测试覆盖快照 Decision ID 被篡改和快照文件缺失。该校验确保快照与当前归档证据保持内部一致，但不提供签名、可信时间戳或来源主体认证。
+
+
+## Stage 5.6.35 — Archive Reproduction Identity Derivation
+
+归档验证现在会从 Manifest 中的报告 SHA-256 与 RecordedAt 重新计算 Reproduction ID：
+
+`SHA256(report_sha256 + "\\n" + UTC(RecordedAt).RFC3339Nano)`
+
+- RecordedAt 必须是有效的 RFC3339Nano 时间。
+- 重新计算的 ID 必须与 Manifest 中的 Reproduction ID 完全一致。
+- 校验在报告摘要和报告身份字段通过后执行；失败会计入逐条归档验证结果。
+- 新增测试：同时篡改 Manifest 与 Snapshot 中的 RecordedAt，保持两者字段一致，但不更新 Reproduction ID，验证必须失败。
+
+该校验补齐归档层的身份派生关系，与 Restore 验证采用相同规则。它仍然是内部一致性校验，不提供数字签名、可信时间戳或来源主体认证。

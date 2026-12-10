@@ -28,5 +28,4 @@ type PlanEvent struct {
 type PlanListFilter struct {
 	Status *PlanStatus
 	Limit int
-	BeforeID int64
 }

@@ -38,12 +38,12 @@ Profile 可以声明：
 ## CLI
 
 ```bash
-go run ./cmd/eval-registry \\
-  -command release \\
-  -registry ./artifacts/memory-evaluation.jsonl \\
-  -baseline-registry ./artifacts/memory-evaluation-baselines.jsonl \\
-  -baseline-ref retrieval-synthetic-v1-2026-12 \\
-  -run-ids retrieval-run-002,retrieval-run-003,retrieval-run-004 \\
+go run ./cmd/eval-registry \
+  -command release \
+  -registry ./artifacts/memory-evaluation.jsonl \
+  -baseline-registry ./artifacts/memory-evaluation-baselines.jsonl \
+  -baseline-ref retrieval-synthetic-v1-2026-12 \
+  -run-ids retrieval-run-002,retrieval-run-003,retrieval-run-004 \
   -profile configs/evaluation-profiles/retrieval-synthetic-v1.json
 ```
 

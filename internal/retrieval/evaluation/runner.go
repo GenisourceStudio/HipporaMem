@@ -70,6 +70,14 @@ func NormalizeRunnerConfig(config RunnerConfig) (RunnerConfig, error) {
 func Run(ctx context.Context, searcher Searcher, dataset Dataset, kind DatasetKind, config RunnerConfig, cutoffs []int) (RunResult, error) {
 	if searcher == nil { return RunResult{}, errors.New("retrieval searcher is required") }
 	if err := validateDataset(dataset); err != nil { return RunResult{}, err }
+	if err := validateManifestKind(kind); err != nil { return RunResult{}, err }
+	if len(cutoffs) == 0 { return RunResult{}, errors.New("at least one metric cutoff is required") }
+	seenCutoffs := map[int]bool{}
+	for _, k := range cutoffs {
+		if k < 1 || k > 1000 { return RunResult{}, fmt.Errorf("cutoff %d must be within [1,1000]", k) }
+		if seenCutoffs[k] { return RunResult{}, fmt.Errorf("duplicate cutoff %d", k) }
+		seenCutoffs[k] = true
+	}
 	if err := ctx.Err(); err != nil { return RunResult{}, err }
 	normalized, err := NormalizeRunnerConfig(config)
 	if err != nil { return RunResult{}, err }

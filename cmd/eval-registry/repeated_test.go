@@ -40,7 +40,7 @@ func TestSummarizeRegisteredRuns(t *testing.T) {
 	writeRepeatedRun(t,registry,dir,"run-a",.8)
 	writeRepeatedRun(t,registry,dir,"run-b",.9)
 	writeRepeatedRun(t,registry,dir,"run-c",.7)
-	got,err:=summarizeRegisteredRuns(registry,"run-a, run-b,run-c","")
+	got,err:=summarizeRegisteredRuns(registry,"run-a, run-b,run-c","","")
 	if err!=nil { t.Fatal(err) }
 	if got.Summary.Domain!="consolidation" || len(got.Summary.RunIDs)!=3 || got.Summary.Metrics["action_accuracy"].Runs!=3 {
 		t.Fatalf("unexpected summary: %+v",got)
@@ -54,9 +54,9 @@ func TestSummarizeRegisteredRunsGatesAndValidation(t *testing.T) {
 	writeRepeatedRun(t,registry,dir,"run-b",.9)
 	gates:=filepath.Join(dir,"gates.json")
 	if err:=os.WriteFile(gates,[]byte(`{"action_accuracy":{"min_mean":0.95}}`),0600);err!=nil { t.Fatal(err) }
-	got,err:=summarizeRegisteredRuns(registry,"run-a,run-b",gates)
+	got,err:=summarizeRegisteredRuns(registry,"run-a,run-b",gates,"")
 	if err!=nil { t.Fatal(err) }
 	if got.QualityGatePassed==nil || *got.QualityGatePassed || len(got.GateFailures)!=1 { t.Fatalf("expected failed quality gate: %+v",got) }
-	if _,err:=summarizeRegisteredRuns(registry,"run-a,run-a","");err==nil { t.Fatal("expected duplicate run ID error") }
-	if _,err:=summarizeRegisteredRuns(registry,"run-a","");err==nil { t.Fatal("expected minimum run count error") }
+	if _,err:=summarizeRegisteredRuns(registry,"run-a,run-a","","");err==nil { t.Fatal("expected duplicate run ID error") }
+	if _,err:=summarizeRegisteredRuns(registry,"run-a","","");err==nil { t.Fatal("expected minimum run count error") }
 }

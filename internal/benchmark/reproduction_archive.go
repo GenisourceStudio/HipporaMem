@@ -140,11 +140,52 @@ func appendReproductionArchive(path string,record ReproductionArchiveRecord)erro
 	return f.Sync()
 }
 
-func loadReproductionArchive(path string)([]ReproductionArchiveRecord,error){
-	f,err:=os.Open(path);if os.IsNotExist(err){return []ReproductionArchiveRecord{},nil};if err!=nil{return nil,err};defer f.Close()
-	var out []ReproductionArchiveRecord;seen:=map[string]bool{};scanner:=bufio.NewScanner(f);scanner.Buffer(make([]byte,4096),4*1024*1024)
-	for line:=1;scanner.Scan();line++{raw:=strings.TrimSpace(scanner.Text());if raw==""{continue};var r ReproductionArchiveRecord;if err:=json.Unmarshal([]byte(raw),&r);err!=nil{return nil,fmt.Errorf("decode archive manifest line %d: %w",line,err)};if r.SchemaVersion!=ReproductionArchiveSchemaVersion||!validReproductionArchiveID(r.ReproductionID)||r.ReportFile!=r.ReproductionID+".json"||len(r.ReportSHA256)!=64||seen[r.ReproductionID]{return nil,fmt.Errorf("invalid or duplicate archive manifest line %d",line)};seen[r.ReproductionID]=true;out=append(out,r)}
-	if err:=scanner.Err();err!=nil{return nil,err};return out,nil
+func loadReproductionArchive(path string) ([]ReproductionArchiveRecord, error) {
+	f, err := os.Open(path)
+	if os.IsNotExist(err) {
+		return []ReproductionArchiveRecord{}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+
+	var out []ReproductionArchiveRecord
+	seen := map[string]bool{}
+	scanner := bufio.NewScanner(f)
+	scanner.Buffer(make([]byte, 4096), 4*1024*1024)
+	for line := 1; scanner.Scan(); line++ {
+		raw := strings.TrimSpace(scanner.Text())
+		if raw == "" {
+			continue
+		}
+		var record ReproductionArchiveRecord
+		if err := json.Unmarshal([]byte(raw), &record); err != nil {
+			return nil, fmt.Errorf("decode archive manifest line %d: %w", line, err)
+		}
+		if record.SchemaVersion != ReproductionArchiveSchemaVersion ||
+			!validReproductionArchiveID(record.ReproductionID) ||
+			record.ReportFile != record.ReproductionID+".json" ||
+			!validReproductionArchiveID(record.ReportSHA256) ||
+			strings.TrimSpace(record.OriginalDecisionID) == "" ||
+			seen[record.ReproductionID] {
+			return nil, fmt.Errorf("invalid or duplicate archive manifest line %d", line)
+		}
+		switch record.Status {
+		case ReproductionIdentical, ReproductionDifferent, ReproductionNotReproducible:
+		default:
+			return nil, fmt.Errorf("invalid archive reproduction status on line %d", line)
+		}
+		if _, err := time.Parse(time.RFC3339Nano, record.RecordedAt); err != nil {
+			return nil, fmt.Errorf("invalid archive recorded_at on line %d: %w", line, err)
+		}
+		seen[record.ReproductionID] = true
+		out = append(out, record)
+	}
+	if err := scanner.Err(); err != nil {
+		return nil, err
+	}
+	return out, nil
 }
 
 // verifyReproductionArchiveDirectory rejects untracked entries and non-regular

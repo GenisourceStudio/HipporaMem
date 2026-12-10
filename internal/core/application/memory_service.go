@@ -21,6 +21,7 @@ type MemoryService struct {
 	store ports.CoreStorage
 	newID IDGenerator
 	now func() time.Time
+	vectorIndexer ports.MemoryVectorIndexer
 }
 
 type MemoryResult struct {
@@ -53,9 +54,11 @@ type UpdateMemoryInput struct {
 	IdempotencyKey string
 }
 
-func NewMemoryService(store ports.CoreStorage, newID IDGenerator) *MemoryService {
+func NewMemoryService(store ports.CoreStorage, newID IDGenerator, vectorIndexers ...ports.MemoryVectorIndexer) *MemoryService {
 	if newID == nil { newID = randomID }
-	return &MemoryService{store: store, newID: newID, now: time.Now}
+	service:=&MemoryService{store: store, newID: newID, now: time.Now}
+	if len(vectorIndexers)>0 { service.vectorIndexer=vectorIndexers[0] }
+	return service
 }
 
 func randomID() (string, error) {
@@ -107,6 +110,7 @@ func (s *MemoryService) Create(ctx context.Context, input CreateMemoryInput) (Me
 		return nil
 	})
 	if err != nil { return MemoryResult{}, err }
+	if err:=s.syncVectorIndex(ctx,result.Memory);err!=nil { return result,err }
 	return result, nil
 }
 
@@ -150,6 +154,7 @@ func (s *MemoryService) Update(ctx context.Context, id domain.MemoryID, input Up
 		return nil
 	})
 	if err != nil { return MemoryResult{}, err }
+	if err:=s.syncVectorIndex(ctx,result.Memory);err!=nil { return result,err }
 	return result, nil
 }
 
@@ -206,7 +211,23 @@ func (s *MemoryService) transition(ctx context.Context, id domain.MemoryID, targ
 		return nil
 	})
 	if err != nil { return MemoryResult{}, err }
+	if err:=s.syncVectorIndex(ctx,result.Memory);err!=nil { return result,err }
 	return result, nil
+}
+
+func (s *MemoryService) syncVectorIndex(ctx context.Context,memory domain.Memory) error {
+	if s==nil || s.vectorIndexer==nil { return nil }
+	if memory.ID=="" { return nil }
+	if memory.Status==domain.MemoryDeleted {
+		if err:=s.vectorIndexer.DeleteMemory(ctx,memory.ID);err!=nil {
+			return fmt.Errorf("Memory transaction committed but vector deletion failed for %s; retry the same operation: %w",memory.ID,err)
+		}
+		return nil
+	}
+	if err:=s.vectorIndexer.IndexMemory(ctx,memory);err!=nil {
+		return fmt.Errorf("Memory transaction committed but vector indexing failed for %s; retry the same operation: %w",memory.ID,err)
+	}
+	return nil
 }
 
 func (s *MemoryService) appendOperation(ctx context.Context, tx ports.Transaction, opType domain.OperationType, target domain.MemoryID, key, fingerprint, summary string) error {

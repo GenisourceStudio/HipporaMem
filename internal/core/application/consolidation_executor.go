@@ -36,7 +36,40 @@ func (e *ConsolidationExecutor) ExecuteConsolidation(ctx context.Context, reques
 
 	result := domain.ConsolidationResult{PlanID: request.PlanID, Fingerprint: request.Fingerprint}
 	var changed []domain.Memory
+	replayed := false
 	err := e.store.WithinTransaction(ctx, func(tx ports.Transaction) error {
+		// Idempotency must be resolved before checking snapshots: a successful
+		// replay remains valid even though its own first execution changed them.
+		existing, err := tx.Operations().FindOperationByIdempotencyKey(ctx, request.IdempotencyKey)
+		if err == nil {
+			if existing.Type != domain.OperationConsolidated || existing.Fingerprint != request.Fingerprint ||
+				existing.PlanID != request.PlanID {
+				return ports.ErrIdempotencyConflict
+			}
+			result = domain.ConsolidationResult{
+				PlanID: existing.PlanID, Fingerprint: existing.Fingerprint,
+				Status: existing.ResultStatus, AppliedAt: existing.CreatedAt,
+			}
+			if existing.ResultStatus == domain.ConsolidationApplied {
+				result.ResultMemoryID = domain.MemoryID(existing.ResultObjectID)
+			}
+			if err := result.Validate(); err != nil { return fmt.Errorf("validate replayed consolidation result: %w", err) }
+			replayed = true
+			if result.Status == domain.ConsolidationApplied {
+				// Rebuild the complete derived view for all touched memories.
+				ids := make(map[domain.MemoryID]struct{}, len(request.Targets)+1)
+				ids[result.ResultMemoryID] = struct{}{}
+				for _, target := range request.Targets { ids[target.MemoryID] = struct{}{} }
+				for id := range ids {
+					memory, getErr := tx.Memories().GetMemory(ctx, id)
+					if getErr != nil { return fmt.Errorf("load memory for consolidation replay repair: %w", getErr) }
+					changed = append(changed, memory)
+				}
+			}
+			return nil
+		}
+		if !errors.Is(err, ports.ErrNotFound) { return err }
+
 		// Re-read and pin every target before performing the first write.
 		targets := make(map[domain.MemoryID]domain.Memory, len(request.Targets))
 		for _, snapshot := range request.Targets {
@@ -94,33 +127,46 @@ func (e *ConsolidationExecutor) ExecuteConsolidation(ctx context.Context, reques
 			}
 			result.Status, result.ResultMemoryID, result.AppliedAt = domain.ConsolidationApplied, survivor.ID, now
 		case domain.ConsolidationNoop:
-			result.Status = domain.ConsolidationNoChange
+			result.Status, result.AppliedAt = domain.ConsolidationNoChange, now
 		case domain.ConsolidationConflict:
-			result.Status = domain.ConsolidationNeedsReview
+			result.Status, result.AppliedAt = domain.ConsolidationNeedsReview, now
 		}
 
-		// Keep the ledger write in the same transaction as canonical mutations.
 		targetID := result.ResultMemoryID
-		if targetID == "" && len(request.Targets) > 0 { targetID = request.Targets[0].MemoryID }
-		if targetID == "" { return nil } // A pure NOOP has no canonical target to attach to the legacy ledger schema.
+		resultObjectID := string(result.ResultMemoryID)
+		if result.Status != domain.ConsolidationApplied {
+			targetID = ""
+			resultObjectID = "consolidation:none"
+		}
 		opID, err := e.nextID(); if err != nil { return err }
 		op := domain.MemoryOperation{
 			ID: domain.OperationID(opID), Type: domain.OperationConsolidated,
-			TargetMemoryID: targetID, ResultObjectID: string(targetID),
+			TargetMemoryID: targetID, ResultObjectID: resultObjectID,
 			IdempotencyKey: request.IdempotencyKey, Fingerprint: request.Fingerprint,
-			Status: domain.OperationApplied, Summary: "applied consolidation " + string(request.Action), CreatedAt: now,
+			PlanID: request.PlanID, ResultStatus: result.Status,
+			Status: domain.OperationApplied, Summary: "consolidation " + string(request.Action),
+			CreatedAt: now,
 		}
 		return tx.Operations().AppendOperation(ctx, op)
 	})
 	if err != nil { return domain.ConsolidationResult{}, err }
 	if err := result.Validate(); err != nil { return domain.ConsolidationResult{}, err }
 
-	// Vector state is derived: synchronize only after canonical commit.
+	// A replay intentionally runs the same derived-index synchronization as
+	// the first execution, allowing callers to repair a failed post-commit sync.
 	if e.vectorIndexer != nil {
 		for _, memory := range changed {
 			var err error
-			if memory.Status == domain.MemoryDeleted { err = e.vectorIndexer.DeleteMemory(ctx, memory.ID) } else { err = e.vectorIndexer.IndexMemory(ctx, memory) }
-			if err != nil { return result, fmt.Errorf("canonical consolidation committed but vector synchronization failed for %s; replay index repair: %w", memory.ID, err) }
+			if memory.Status == domain.MemoryDeleted || memory.Status == domain.MemoryArchived {
+				err = e.vectorIndexer.DeleteMemory(ctx, memory.ID)
+			} else {
+				err = e.vectorIndexer.IndexMemory(ctx, memory)
+			}
+			if err != nil {
+				prefix := "canonical consolidation committed"
+				if replayed { prefix = "canonical consolidation was previously committed" }
+				return result, fmt.Errorf("%s but vector synchronization failed for %s; replay index repair: %w", prefix, memory.ID, err)
+			}
 		}
 	}
 	return result, nil

@@ -223,6 +223,21 @@ jobs:
             -profile /tmp/consolidation-evaluation-profile.json > /tmp/unified-release-decision.json
           test -s /tmp/unified-release-decision.json
           grep -q '"status": "APPROVED"' /tmp/unified-release-decision.json
+          RELEASE_DECISION_ID=$(jq -r '.ledger_record.decision_id' /tmp/unified-release-decision.json)
+          go run ./cmd/eval-registry \
+            -command release-history \
+            -decision-ledger artifacts/release-decisions.jsonl > /tmp/release-history.json
+          jq -e 'length == 1' /tmp/release-history.json
+          go run ./cmd/eval-registry \
+            -command inspect-release \
+            -decision-ledger artifacts/release-decisions.jsonl \
+            -decision-id "$RELEASE_DECISION_ID" > /tmp/inspected-release.json
+          jq -e '.artifact.decision.status == "APPROVED"' /tmp/inspected-release.json
+          go run ./cmd/eval-registry \
+            -command verify-release \
+            -decision-ledger artifacts/release-decisions.jsonl \
+            -decision-id "$RELEASE_DECISION_ID" > /tmp/verified-release.json
+          jq -e '.ledger_record.decision_id == "'"$RELEASE_DECISION_ID"'"' /tmp/verified-release.json
           cat > /tmp/provenance-dataset.jsonl <<'EOF'
           {"version":"provenance-v1","case":{"id":"case-1","description":"A synthetic no-op fixture","expected_action":"noop"}}
           EOF

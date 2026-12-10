@@ -192,3 +192,42 @@ Core 新增 `internal/core/domain/consolidation.go`，定义 Core 自有 Action�
 - SQLite Vector Index 已有条件写入（PutIfCurrent）与 revision guard，避免旧快照覆盖新版本；Vector Route 查询时也会复核 UpdatedAt、Scope 和 Lifecycle。
 
 当前修复机制是同步、按原请求触发的 replay repair，不是独立后台队列。现有 Vector Route 的 Rebuild 支持稳定 ID 分页、批量处理和跳过当前版本；后续可将运维级重建入口纳入独立阶段。
+
+
+## Stage 5.4.6 — Consolidation Application & Integration
+
+已新增 `internal/consolidation/application.Service`，形成明确的应用层闭环：
+
+```text
+Candidate + Scope + Idempotency Key
+                |
+                v
+      Core Retrieval Matcher
+                |
+                v
+        LLM Adjudicator
+                |
+                v
+      Validated Decision / Plan
+                |
+                v
+      Core Consolidation Port
+                |
+                v
+     Atomic SQLite Unit of Work
+                |
+                v
+      Post-commit Vector Sync
+```
+
+- Application Service 串联 Matcher、Adjudicator 与 Core Consolidation Executor；Core 不依赖 Consolidation。
+- 对 Matcher 返回值再次验证 Memory 结构、精确 Scope、Active Lifecycle 与重复 ID，避免将不可信检索结果直接交给模型。
+- 低于独立配置阈值的 Decision 在进入 Core 前拒绝执行；LLM confidence 不构成授权。
+- Plan ID 从 Idempotency Key 稳定派生。相同 Key 的重试可使用相同 Plan ID；Fingerprint 仍校验执行语义，语义变化会触发 Core 幂等冲突。
+- Decision 转换为 Core-owned Request 后，只通过 ConsolidationExecutor 执行 canonical writes；向量同步仍在 Core commit 后进行。
+- Bootstrap 提供显式 `Orchestrator.Consolidate` 入口，复用已配置的 Core Retrieval、LLM Client 和可选 Vector Index。Pi Session ingestion 不会自动触发 Consolidation。
+- LLM Provider Adapter 使用现有共享 LLM Client 的 `CompleteNoThinking`，不在 Core 或 Domain 中引入模型 SDK。
+- 新增应用层单元测试，覆盖完整编排、低置信度拦截、跨 Scope 检索结果拒绝、稳定 Plan ID、以及 Matcher / Adjudicator / Executor 错误传播。
+- 新增 SQLite 集成测试：真实 Core Retrieval Matcher + fake Adjudicator + 真实 SQLite Consolidation Executor，验证从候选召回到 canonical Memory 更新的端到端路径。
+
+验证边界：集成测试使用 fake Adjudicator，不代表真实外部 LLM 服务已在线验证；Pi Session 原始数据也不在本阶段被自动送入 Consolidation。端到端自动化测试不需要真实 Ollama 或外部模型服务。

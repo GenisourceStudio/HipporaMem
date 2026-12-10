@@ -1,23 +1,3 @@
-## 14. Current Execution Status
-
-### Stage 0 — Repository Audit & Blueprint: complete
-
-- Audited the current refactor branch's main directories, call paths, SQLite schema, Storage Ports, HTTP/MCP entrypoints, and representative tests.
-- Added the bilingual [Repository Audit & Module Disposition report](20_Repository_Audit_And_Module_Disposition.md).
-- PR #29 remains the single refactor PR. All stages continue on `refactor/breaking-cognitive-core`.
-
-### Stage 1 — Foundation Reconstruction: Core infrastructure implemented
-
-- Added independent `internal/core/domain` types for Memory, Scope, MemoryRelation, and MemoryOperation.
-- Added `internal/core/ports` contracts for repositories, UnitOfWork, Transaction, MigrationRunner, and CoreStorage.
-- Added an independent `internal/adapters/sqlitecore`; it does not reuse the prototype SQLite Store.
-- Core schema: `memories`, `memory_relations`, `memory_operations`, `memory_fts`, and migration metadata.
-- SQLite uses WAL, Foreign Keys, and Busy Timeout; local database files are restricted to mode `0600`.
-- Write transactions use `BEGIN IMMEDIATE` to avoid deferred-transaction read-to-write lock-upgrade failures under concurrent writers.
-- FTS5 is kept consistent with Memory create/update/delete through SQLite triggers in the same transaction.
-- Recognized prototype databases are rejected. No old-schema compatibility or old-data migration is provided; the Core schema itself uses versioned migrations.
-- Tests cover transaction rollback, idempotent operations, prototype DB rejection, v1-to-v2 migration, concurrent writes, file permissions, FTS consistency, and Core schema ownership.
-
 ### Stage 2 — Core Memory Engine: first vertical slice implemented
 
 - **Memory Lifecycle**: Create / Get / Update / Archive / Restore / Soft Delete.
@@ -25,21 +5,33 @@
 - **Privacy**: Replays of deleted-memory operations return a content-free tombstone rather than exposing deleted content.
 - **Memory Graph**: Relation create/query/idempotent replay; relations and operations commit atomically; relations cannot connect missing or deleted memories.
 - **Retrieval**: SQLite FTS5 keyword recall, explicit Scope filtering, and configurable bounded graph expansion; every expanded neighbor is rechecked for Scope and lifecycle visibility.
+- **Context Assembly**: A Context Bundle uses an injectable Token Estimator, applies a token budget, and reports EstimatedTokens / Truncated / MemoryIDs.
 - **Architecture Tests**: Core production code is prevented from depending on the old app, SQLite Adapter, Agent, HTTP, MCP, Domain Policy, or Extension implementations.
 
-The current Retrieval implementation is an initial verifiable slice. Vector Retrieval, multi-route RRF, a separate Reranker, relation-type policy, and token-budget Context Assembly are not complete; Stage 2 as a whole is not yet complete.
+Vector Retrieval, RRF multi-route fusion, a separate Reranker, relation-type policy, and Memory Merge remain open. Stage 2 as a whole is not complete.
+
+### Stage 3 — Agent Adapter: foundation and first format Adapter implemented (E2E incomplete)
+
+- **Adapter Contract**: Defines SessionRef, Cursor, RawRecord, ReadBatch, SessionEvent, SourceLocator, AgentAdapter, CheckpointStore, and EventProcessor.
+- **Agent Runtime**: Discovers and syncs sessions incrementally, processing one RawRecord at a time. The cursor advances only after all events from that record succeed. If processing succeeds but checkpoint saving fails, stable EventIDs make replay safe.
+- **Source Integrity**: Requires a stable Source Fingerprint; detects edits to the consumed source prefix, truncation, replacement, and non-advancing cursors.
+- **SQLite Checkpoint Store**: Uses its own `adapter_schema_migrations` and `adapter_checkpoints` tables. It shares the SQLite file with Core but is not part of the Core Schema. Checkpoints contain no RawRecord payload or SessionEvent body.
+- **Initial Pi Adapter**: Reads Pi Agent JSONL sessions incrementally; validates complete lines, uses an offset + SHA-256 prefix cursor, source fingerprint, and path boundary checks. The first Normalizer supports user/assistant text, tool results, compaction, branch summaries, and custom messages; it skips Thinking, image payloads, and tool-call arguments by default.
+- **Tests**: Cover synthetic JSONL discovery, incremental append, incomplete trailing lines, prefix rewrite detection, maximum record size, text-block filtering, source locators, read-only behavior, and checkpoint recovery.
+
+Boundary: This is an independent Adapter / Runtime / Checkpoint implementation validated with synthetic fixtures. The Pi Runtime is not yet wired into the Core Memory Orchestrator, and no end-to-end test against real local Session files has been completed. This is not yet a full production Pi Agent integration. Every other Agent still requires its own Adapter and format tests.
 
 ### Validation Status
 
-- GitHub Actions for commit `62d4267` passed `go test ./...`, `go test -race ./...`, and `go vet ./...`.
-- Subsequent changes add v1-to-v2 migration, Operation integrity, deleted-replay privacy, and Architecture/Schema Boundary tests. CI for the latest HEAD is running; it must not be treated as passed until completed.
+- GitHub Actions for commit `84a8cef` passed `go test ./...`, `go test -race ./...`, and `go vet ./...`, including the Pi JSONL fixture tests.
+- Subsequent commits add a bounded JSONL line reader and bilingual architecture updates; CI for the latest HEAD is running and must not be treated as passed until completed.
 - The new Core is not yet wired into the HTTP/MCP runtime; the old runtime remains to be replaced.
-- A real Agent Session Discovery / Reader / Parser / Normalizer / Checkpoint implementation does not exist yet.
 
 ### Next
 
-1. Accept the Migration, Operation, and Architecture Boundary tests against the latest HEAD CI result.
-2. Complete Memory Merge / lifecycle edge cases, retrieval scoring, and Context Assembly.
-3. Freeze the Agent Adapter Contract, then implement the first real Agent Session Adapter.
-4. Add Project Development and Emotional Companion Domain Policies over the same Core.
-5. Implement independent Extensions and perform the HTTP/MCP runtime cutover last.
+1. Accept the latest HEAD complete CI result.
+2. Define a Core EventProcessor / Memory Orchestrator so Adapter Events can flow through Domain Policy and Model Provider into Memory.
+3. Complete Adapter → Runtime → Orchestrator → Core SQLite → Retrieval E2E tests with synthetic or sanitized Pi fixtures, then perform a read-only local verification against real sessions.
+4. Complete remaining Stage 2 capabilities such as Vector/RRF/Reranking and relation policy.
+5. Add Project Development and Emotional Companion Domain Policies over the same Core.
+6. Implement independent Extensions and perform the HTTP/MCP runtime cutover last.

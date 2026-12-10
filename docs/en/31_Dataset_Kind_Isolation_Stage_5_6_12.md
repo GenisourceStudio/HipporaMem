@@ -49,7 +49,7 @@ A manifest with an external dataset and a missing or invalid kind is rejected. T
 
 ## Report and Registry
 
-Every JSON / Markdown Report displays `dataset_kind`. The append-only JSONL Experiment Registry stores it as a dedicated field and validates it when loading entries.
+Every JSON / Markdown Report and Repeated-run Summary displays `dataset_kind`. Repeated-run Summary also rejects reports with mixed kinds. The append-only JSONL Experiment Registry stores it as a dedicated field and validates it when loading entries.
 
 When loading a registered report, the Registry verifies Dataset Kind, Version, and Fingerprint against the report. Any mismatch is treated as a metadata integrity error.
 

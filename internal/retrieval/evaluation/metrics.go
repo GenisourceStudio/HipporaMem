@@ -1,6 +1,7 @@
 package evaluation
 
 import (
+	"hippora/internal/benchmark"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"

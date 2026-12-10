@@ -103,6 +103,46 @@ jobs:
             -comparison /tmp/consolidation-run-comparison.json
           test -s /tmp/consolidation-run-comparison.json
 
+      - name: Smoke test annotation review and Gold Release CLI
+        run: |
+          cat > /tmp/gold-source.jsonl <<'EOF'
+          {"version":"source-v1","case":{"id":"case-1","description":"A stable no-op example","expected_action":"noop"}}
+          EOF
+          cat > /tmp/gold-annotations.jsonl <<'EOF'
+          {"case_id":"case-1","annotator_id":"annotator-a","expected_action":"noop","annotated_at":"2026-12-11T00:00:00Z"}
+          {"case_id":"case-1","annotator_id":"annotator-b","expected_action":"noop","annotated_at":"2026-12-11T00:01:00Z"}
+          EOF
+          echo '[]' > /tmp/gold-adjudications.json
+          go run ./cmd/eval-consolidation \
+            -annotation-review /tmp/gold-review.json \
+            -source-dataset /tmp/gold-source.jsonl \
+            -annotations /tmp/gold-annotations.jsonl
+          jq -e '.[0].agreed == true' /tmp/gold-review.json
+          go run ./cmd/eval-consolidation \
+            -gold-release /tmp/gold-release \
+            -source-dataset /tmp/gold-source.jsonl \
+            -annotations /tmp/gold-annotations.jsonl \
+            -adjudications /tmp/gold-adjudications.json \
+            -gold-version gold-v1 \
+            -released-at 2026-12-11T00:00:00Z
+          test -s /tmp/gold-release/dataset.json
+          test -s /tmp/gold-release/manifest.json
+          go run ./cmd/eval-consolidation \
+            -verify-gold-release /tmp/gold-release \
+            -source-dataset /tmp/gold-source.jsonl \
+            -annotations /tmp/gold-annotations.jsonl \
+            -adjudications /tmp/gold-adjudications.json
+          if go run ./cmd/eval-consolidation \
+            -gold-release /tmp/gold-release \
+            -source-dataset /tmp/gold-source.jsonl \
+            -annotations /tmp/gold-annotations.jsonl \
+            -adjudications /tmp/gold-adjudications.json \
+            -gold-version gold-v1 \
+            -released-at 2026-12-11T00:00:00Z; then
+            echo "expected duplicate release publication to fail" >&2
+            exit 1
+          fi
+
       - name: Run race detector
         run: go test -race ./...
 

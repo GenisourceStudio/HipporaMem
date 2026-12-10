@@ -46,6 +46,7 @@ func TestDiscoverFindsJSONLSessionsAndIgnoresOtherFiles(t *testing.T) {
 	if sessions[0].AgentID!=AgentID || sessions[0].SessionID!="session-123" || sessions[0].SourceID!=path {
 		t.Fatalf("unexpected session reference: %+v",sessions[0])
 	}
+	if sessions[0].Metadata["workspace_path"]!="/tmp/project" { t.Fatalf("workspace metadata missing: %+v",sessions[0].Metadata) }
 }
 
 func TestReadIncrementallyReturnsCompleteRecordsOnly(t *testing.T) {

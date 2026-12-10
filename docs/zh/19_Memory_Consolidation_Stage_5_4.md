@@ -62,7 +62,7 @@ SQLite 当前使用 `BEGIN IMMEDIATE`，可以在事务开始后完成读取和�
 
 ### 4.1 必须补齐的 Decision 契约
 
-当前 Decision 的 Merge 目标列表没有明确的 Survivor，不能依赖数组顺序猜测。因此执行前必须新增显式 `SurvivorID`，且该 ID 必须属于 Targets。
+当前 Decision 的 Merge 目标列表没有明确的 Survivor，不能依赖数组顺序猜测。因此执行前必须新增显式 `SurvivorID`，且该 ID 必须属于 Targets；非 MERGE Action 禁止设置该字段。LLM 输出必须提供 `survivor_id`，不得按数组顺序推断。
 
 RELATE 的 Candidate 是新建 Memory；关系方向固定为新 Memory → 既有目标。关系的 TargetID 必须属于已校验的 Targets。模型不能指定任意 From ID。
 
@@ -110,7 +110,7 @@ Vector Index 不是 canonical source of truth。
 
 ## 8. Stage 5.4 实施拆分
 
-1. **5.4.1 Domain Contract**：增加 Merge Survivor、Plan ID/Fingerprint、执行结果与 stale-plan 错误。
+1. **5.4.1 Domain Contract**：增加显式 Merge Survivor、稳定 Plan Fingerprint 与对应测试。Plan ID 已由既有 `Plan.ID` 承担；Core stale-plan / idempotency 错误留在 Core Application 层定义。
 2. **5.4.2 Core DTO / Port**：定义不依赖 Consolidation Domain 的 Core 执行请求。
 3. **5.4.3 Atomic Core Application**：在单一 Unit of Work 中实现 Create / Update / Merge / Relate。
 4. **5.4.4 Idempotency**：扩展 Operation Type 和 ledger，覆盖同事务重放。
@@ -126,7 +126,13 @@ Vector Index 不是 canonical source of truth。
 - 不自动迁移、重写或删除历史关系。
 - 不将 LLM Prompt / Provider 依赖引入 Core。
 
-## 10. 验收标准
+## 10. Stage 5.4.1 已落地契约
+
+- `Decision.SurvivorID` 仅允许用于 MERGE，且必须属于 `Decision.Targets`。
+- LLM JSON 使用 `survivor_id` 显式返回 Survivor。
+- `Plan.Fingerprint()` 使用 SHA-256，对 Target 与 Relation 顺序进行规范化，并排除 Plan ID / CreatedAt 等 envelope 元数据。
+
+## 11. 验收标准
 
 - Core 包不依赖 Consolidation 包。
 - 执行前目标版本复核发生在同一事务中。

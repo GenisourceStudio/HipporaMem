@@ -264,3 +264,18 @@ The approver actor is supplied by the caller. Authentication and authorization o
 
 - When Core detects a changed target revision, scope mismatch, or archived/deleted target, it returns stable errors through the Core Port. The Application automatically marks the corresponding Prepared Plan as Stale, preventing later replay from overwriting newer state.
 - RequireHumanApproval gates Prepared plans. Already Applied plans remain replayable for post-commit Vector Index repair; Core idempotency prevents repeated canonical mutations.
+
+
+### Stage 5.5.3 — Recovery Discovery & Observability
+
+Plan operations now include listing, explicit recovery, and audit history:
+
+- SQLite adds an append-only consolidation_plan_events table. Prepared creation, human approval, and Applied / Rejected / Stale transitions write audit events in the same SQLite transaction as their corresponding lifecycle mutation.
+- Execution failures and recovery attempts are also recorded. Events contain only Plan ID, event type, Actor, Reason, and timestamp; Candidate or Memory content is not copied into the audit log.
+- PlanRepository adds status-filtered List, Events, and AppendEvent methods. The separate PlanRecovery Port discovers Prepared / Applied plans that may need operator action.
+- Bootstrap exposes ListConsolidationPlans, ListRecoverableConsolidationPlans, GetConsolidationPlanEvents, and ExecutePersistedConsolidationPlan.
+- ExecutePersistedPlan(planID) resumes after process restart without the original caller Idempotency Key. The Core Ledger now uses the immutable Plan ID as its idempotency key; the external key is used only to derive the Plan ID and is not persisted in plaintext.
+- Recovery is always explicit and never runs automatically at startup. Prepared plans remain subject to ExecutionPolicy; Applied plans may be replayed safely to repair post-commit derived indexes.
+- Tests cover status-filtered listing, recoverable discovery, Prepared / Approved / Applied / Rejected audit ordering, and persisted recovery without the original caller key.
+
+**Operational boundary:** This provides recovery discovery and explicit recovery APIs, not a background worker, scheduler, or automatic retry queue. Audit events are append-only. Execution-failure event writes are best-effort and do not replace external logging / metrics infrastructure.

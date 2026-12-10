@@ -19,6 +19,7 @@ import (
 	"hippora/internal/domainpolicy/builtin/companion"
 	"hippora/internal/domainpolicy/builtin/project"
 	policycontract "hippora/internal/domainpolicy/contract"
+	policyregistry "hippora/internal/domainpolicy/registry"
 )
 
 func TestPiSessionToCoreMemoryEndToEndForBothDomainPolicies(t *testing.T) {
@@ -85,8 +86,10 @@ func TestPiSessionToCoreMemoryEndToEndForBothDomainPolicies(t *testing.T) {
 			if err!=nil { t.Fatalf("new Pi Adapter: %v",err) }
 			extractor:=&fakeMemoryExtractor{candidates:[]domain.MemoryCandidate{test.candidate}}
 			memoryService:=coreapp.NewMemoryService(store,nil)
-			eventProcessor,err:=agentapplication.NewMemoryEventProcessor(memoryService,extractor,test.policy)
-			if err!=nil { t.Fatalf("create Agent Event Processor: %v",err) }
+			registry,err:=policyregistry.New(test.policy)
+			if err!=nil { t.Fatalf("create static Domain Policy Registry: %v",err) }
+			eventProcessor,err:=agentapplication.NewRegisteredMemoryEventProcessor(memoryService,extractor,registry,test.policy.Name())
+			if err!=nil { t.Fatalf("create Agent Event Processor from registry: %v",err) }
 			runtime,err:=agentruntime.New(piAdapter,checkpoints,eventProcessor)
 			if err!=nil { t.Fatalf("create Agent Runtime: %v",err) }
 

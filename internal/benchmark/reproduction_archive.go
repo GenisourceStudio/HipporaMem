@@ -148,6 +148,7 @@ func loadReproductionArchive(path string)([]ReproductionArchiveRecord,error){
 }
 
 func VerifyReproductionArchive(archiveDir string)(ReproductionArchiveVerification,error){
+	if err := verifyReproductionArchiveDirectory(archiveDir); err != nil { return ReproductionArchiveVerification{}, err }
 	manifest:=filepath.Join(archiveDir,"manifest.jsonl");records,err:=loadReproductionArchive(manifest);if err!=nil{return ReproductionArchiveVerification{},err}
 	result:=ReproductionArchiveVerification{Total:len(records),Failures:make([]ReproductionHistoryVerificationFailure,0)}
 	for _,r:=range records{data,err:=os.ReadFile(filepath.Join(archiveDir,r.ReportFile));if err==nil&&SHA256(data)!=r.ReportSHA256{err=fmt.Errorf("archive report SHA-256 mismatch")};if err==nil{var report ReproductionReport;err=json.Unmarshal(data,&report);if err==nil&&(report.SchemaVersion!=ReproductionReportSchemaVersion||report.OriginalDecisionID!=r.OriginalDecisionID||report.Status!=r.Status||report.ReasonCode!=r.ReasonCode){err=fmt.Errorf("archive report identity or status mismatch")}}

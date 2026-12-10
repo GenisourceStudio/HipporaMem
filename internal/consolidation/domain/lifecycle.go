@@ -25,6 +25,8 @@ type PlanRecord struct {
 	CreatedAt        time.Time `json:"created_at"`
 	UpdatedAt        time.Time `json:"updated_at"`
 	AppliedAt        *time.Time `json:"applied_at,omitempty"`
+	ApprovedAt       *time.Time `json:"approved_at,omitempty"`
+	ApprovedBy       string    `json:"approved_by,omitempty"`
 	RejectionReason  string    `json:"rejection_reason,omitempty"`
 }
 
@@ -47,9 +49,13 @@ func (r PlanRecord) Validate() error {
 		if r.AppliedAt == nil || r.AppliedAt.IsZero() { return errors.New("applied plan requires applied_at") }
 		if r.AppliedAt.Before(r.CreatedAt) { return errors.New("plan applied_at cannot precede created_at") }
 	case PlanRejected:
+		if r.ApprovedAt != nil || r.ApprovedBy != "" { return errors.New("rejected plan must not retain approval metadata") }
 		if strings.TrimSpace(r.RejectionReason) == "" { return errors.New("rejected plan requires a reason") }
 	case PlanPrepared, PlanStale:
 		if r.AppliedAt != nil { return errors.New("non-applied plan must not have applied_at") }
+		if (r.ApprovedAt == nil) != (strings.TrimSpace(r.ApprovedBy) == "") { return errors.New("plan approval timestamp and approver must be set together") }
+	case PlanApplied:
+		if (r.ApprovedAt == nil) != (strings.TrimSpace(r.ApprovedBy) == "") { return errors.New("plan approval timestamp and approver must be set together") }
 	}
 	return nil
 }

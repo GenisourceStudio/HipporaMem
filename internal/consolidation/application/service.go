@@ -124,7 +124,7 @@ func (s *Service) ExecutePlan(ctx context.Context, plan consolidation.Plan, idem
 	if err:=s.ready(); err!=nil { return Result{},err }
 	idempotencyKey=strings.TrimSpace(idempotencyKey)
 	if idempotencyKey=="" { return Result{},errors.New("consolidation idempotency key is required") }
-	if plan.ID!=stablePlanID(idempotencyKey) { return Result{},ErrPlanKeyMismatch }
+	if plan.ID!=stablePlanID(idempotencyKey) && plan.ID!=idempotencyKey { return Result{},ErrPlanKeyMismatch }
 	if err:=plan.Validate(); err!=nil { return Result{},fmt.Errorf("validate consolidation plan: %w",err) }
 	var stored consolidation.PlanRecord
 	var err error
@@ -148,7 +148,7 @@ func (s *Service) ExecutePlan(ctx context.Context, plan consolidation.Plan, idem
 
 	decision:=plan.Decision
 	request:=core.ConsolidationRequest{
-		PlanID:plan.ID,Fingerprint:fingerprint,IdempotencyKey:idempotencyKey,
+		PlanID:plan.ID,Fingerprint:fingerprint,IdempotencyKey:plan.ID,
 		Scope:plan.Scope,Candidate:plan.Candidate,Action:toCoreAction(decision.Action),
 		SurvivorID:decision.SurvivorID,
 	}
@@ -165,6 +165,7 @@ func (s *Service) ExecutePlan(ctx context.Context, plan consolidation.Plan, idem
 	}
 	execution,err:=s.executor.ExecuteConsolidation(ctx,request)
 	if err!=nil {
+		if s.plans != nil { _ = s.plans.AppendEvent(ctx, consolidation.PlanEvent{PlanID:plan.ID,Type:consolidation.PlanEventExecutionFailed,Reason:err.Error(),OccurredAt:s.options.Now().UTC()}) }
 		if s.plans != nil && stored.Status == consolidation.PlanPrepared &&
 			(errors.Is(err, coreports.ErrStaleConsolidationPlan) || errors.Is(err, coreports.ErrConsolidationTargetUnavailable)) {
 			if _, transitionErr := s.plans.Transition(ctx, plan.ID, consolidation.PlanPrepared, consolidation.PlanStale, err.Error(), s.options.Now().UTC()); transitionErr != nil {
@@ -184,6 +185,40 @@ func (s *Service) ExecutePlan(ctx context.Context, plan consolidation.Plan, idem
 		}
 	}
 	return Result{Plan:plan,Execution:execution},nil
+}
+
+// ExecutePersistedPlan resumes a durable plan by ID after process restart.
+// Core idempotency uses the stable Plan ID, so the original caller key is not
+// required or persisted. Recovery is always explicit; startup never executes.
+func (s *Service) ExecutePersistedPlan(ctx context.Context, planID string) (Result,error) {
+	if err := s.ready(); err != nil { return Result{},err }
+	if s.plans == nil { return Result{},errors.New("consolidation plan repository is not configured") }
+	record, err := s.plans.Get(ctx,planID)
+	if err != nil { return Result{},err }
+	if err := s.plans.AppendEvent(ctx,consolidation.PlanEvent{PlanID:planID,Type:consolidation.PlanEventRecoveryAttempted,OccurredAt:s.options.Now().UTC()}); err != nil {
+		return Result{},fmt.Errorf("record consolidation recovery attempt: %w",err)
+	}
+	return s.ExecutePlan(ctx,record.Plan,planID)
+}
+
+func (s *Service) ListPlans(ctx context.Context, filter consolidation.PlanListFilter) ([]consolidation.PlanRecord,error) {
+	if err := s.ready(); err != nil { return nil,err }
+	if s.plans == nil { return nil,errors.New("consolidation plan repository is not configured") }
+	return s.plans.List(ctx,filter)
+}
+
+func (s *Service) ListRecoverablePlans(ctx context.Context, limit int) ([]consolidation.PlanRecord,error) {
+	if err := s.ready(); err != nil { return nil,err }
+	recovery, ok := s.plans.(consolidationports.PlanRecovery)
+	if !ok { return nil,errors.New("consolidation plan recovery is not supported by repository") }
+	return recovery.ListRecoverablePlans(ctx,limit)
+}
+
+func (s *Service) GetPlanEvents(ctx context.Context, planID string, limit int) ([]consolidation.PlanEvent,error) {
+	if err := s.ready(); err != nil { return nil,err }
+	if s.plans == nil { return nil,errors.New("consolidation plan repository is not configured") }
+	if _,err := s.plans.Get(ctx,planID); err != nil { return nil,err }
+	return s.plans.Events(ctx,planID,limit)
 }
 
 // Consolidate is the one-shot convenience API. For retries, retain the Plan

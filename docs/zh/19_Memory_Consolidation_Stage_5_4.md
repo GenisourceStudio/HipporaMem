@@ -111,7 +111,7 @@ Vector Index 不是 canonical source of truth。
 ## 8. Stage 5.4 实施拆分
 
 1. **5.4.1 Domain Contract**：增加显式 Merge Survivor、稳定 Plan Fingerprint 与对应测试。Plan ID 已由既有 `Plan.ID` 承担；Core stale-plan / idempotency 错误留在 Core Application 层定义。
-2. **5.4.2 Core DTO / Port**：定义不依赖 Consolidation Domain 的 Core 执行请求。
+2. **5.4.2 Core DTO / Port**：已定义不依赖 Consolidation Domain 的 Core 执行请求、结果、校验规则与 `ConsolidationExecutor` Port。
 3. **5.4.3 Atomic Core Application**：在单一 Unit of Work 中实现 Create / Update / Merge / Relate。
 4. **5.4.4 Idempotency**：扩展 Operation Type 和 ledger，覆盖同事务重放。
 5. **5.4.5 Derived Index Repair**：提交后同步向量索引，支持重放修复。
@@ -144,3 +144,8 @@ Vector Index 不是 canonical source of truth。
 - CREATE / UPDATE / MERGE / RELATE 均有成功、失败、回滚和重放测试。
 - NOOP / CONFLICT 不产生 Memory 写入。
 - 现有 Agent 写入路径行为不变。
+
+
+## 12. Stage 5.4.2 实施记录
+
+Core 新增 `internal/core/domain/consolidation.go`，定义 Core 自有 Action、Target Snapshot、Relation Proposal、Request、Result DTO；请求校验覆盖 Scope、目标版本、重复目标、Survivor、关系端点与六种 Action 形态。新增 `internal/core/ports/consolidation.go` 作为唯一执行边界。该阶段只定义契约，不代表原子执行器已经实现。

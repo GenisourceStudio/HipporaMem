@@ -1,0 +1,67 @@
+package sqlitecore
+
+import (
+	"context"
+	"database/sql"
+	"fmt"
+	"time"
+
+	"hippora/internal/core/domain"
+	"hippora/internal/core/ports"
+)
+
+type relationRepository struct { q sqlExecutor }
+
+func (r *relationRepository) CreateRelation(ctx context.Context, relation domain.MemoryRelation) error {
+	if err := relation.Validate(); err != nil { return fmt.Errorf("validate relation: %w", err) }
+	metadata, err := marshalStringMap(relation.Metadata)
+	if err != nil { return fmt.Errorf("encode relation metadata: %w", err) }
+	created := relation.CreatedAt
+	if created.IsZero() { created = time.Now().UTC() }
+	_, err = r.q.ExecContext(ctx, `INSERT INTO memory_relations(
+		id, source_memory_id, target_memory_id, relation_type, weight, metadata_json, created_at
+	) VALUES(?,?,?,?,?,?,?)`,
+		string(relation.ID), string(relation.From), string(relation.To), string(relation.Type),
+		relation.Weight, string(metadata), formatTime(created))
+	if err != nil { return fmt.Errorf("insert memory relation: %w", err) }
+	return nil
+}
+
+func (r *relationRepository) ListRelationsFrom(ctx context.Context, id domain.MemoryID, limit int) ([]domain.MemoryRelation, error) {
+	return r.list(ctx, "source_memory_id", id, limit)
+}
+
+func (r *relationRepository) ListRelationsTo(ctx context.Context, id domain.MemoryID, limit int) ([]domain.MemoryRelation, error) {
+	return r.list(ctx, "target_memory_id", id, limit)
+}
+
+func (r *relationRepository) list(ctx context.Context, column string, id domain.MemoryID, limit int) ([]domain.MemoryRelation, error) {
+	if limit <= 0 { limit = 50 }
+	// column is selected exclusively by the two internal methods above.
+	query := `SELECT id, source_memory_id, target_memory_id, relation_type, weight,
+		metadata_json, created_at FROM memory_relations WHERE ` + column + `=? ORDER BY created_at DESC, id LIMIT ?`
+	rows, err := r.q.QueryContext(ctx, query, string(id), limit)
+	if err != nil { return nil, fmt.Errorf("list memory relations: %w", err) }
+	defer rows.Close()
+	out := make([]domain.MemoryRelation, 0)
+	for rows.Next() {
+		var item domain.MemoryRelation
+		var relationID, fromID, toID, relationType, createdAt string
+		var metadataJSON []byte
+		if err := rows.Scan(&relationID, &fromID, &toID, &relationType, &item.Weight, &metadataJSON, &createdAt); err != nil {
+			return nil, fmt.Errorf("scan memory relation: %w", err)
+		}
+		item.ID = domain.RelationID(relationID)
+		item.From = domain.MemoryID(fromID)
+		item.To = domain.MemoryID(toID)
+		item.Type = domain.RelationType(relationType)
+		if item.Metadata, err = decodeStringMap(metadataJSON); err != nil { return nil, err }
+		item.CreatedAt, err = time.Parse(timestampLayout, createdAt)
+		if err != nil { return nil, fmt.Errorf("parse relation created_at: %w", err) }
+		out = append(out, item)
+	}
+	if err := rows.Err(); err != nil { return nil, fmt.Errorf("iterate memory relations: %w", err) }
+	return out, nil
+}
+
+var _ ports.RelationRepository = (*relationRepository)(nil)

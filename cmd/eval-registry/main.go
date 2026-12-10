@@ -6,13 +6,14 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"path/filepath"
 
 	"hippora/internal/benchmark"
 )
 
 func main() {
 	registry := flag.String("registry", "artifacts/memory-evaluation.jsonl", "shared benchmark registry JSONL")
-	command := flag.String("command", "list", "operation: list, inspect, verify, compare, summarize, promote-baseline, list-baselines, verify-baseline, or release")
+	command := flag.String("command", "list", "operation: list, inspect, verify, compare, summarize, promote-baseline, list-baselines, verify-baseline, release, release-history, inspect-release, or verify-release")
 	domain := flag.String("domain", "", "optional evaluation domain filter")
 	kind := flag.String("dataset-kind", "", "optional dataset provenance filter")
 	version := flag.String("dataset-version", "", "optional dataset version filter")
@@ -23,6 +24,9 @@ func main() {
 	gatesPath := flag.String("gates", "", "optional JSON file with domain-specific metric min/max thresholds")
 	runIDs := flag.String("run-ids", "", "comma-separated run IDs for repeated evaluation summarize")
 	baselineRegistry := flag.String("baseline-registry", "artifacts/memory-evaluation-baselines.jsonl", "append-only immutable baseline registry JSONL")
+	releaseLedger := flag.String("decision-ledger", "artifacts/release-decisions.jsonl", "append-only release decision ledger JSONL")
+	releaseArtifact := flag.String("decision-artifact", "", "optional output path for immutable release decision artifact")
+	decisionID := flag.String("decision-id", "", "release decision ID for inspect-release or verify-release")
 	baselineName := flag.String("baseline-id", "", "baseline ID for promotion or verification")
 	baselineRef := flag.String("baseline-ref", "", "promoted baseline ID to use as the comparison baseline")
 	profilePath := flag.String("profile", "", "optional reusable evaluation profile JSON")

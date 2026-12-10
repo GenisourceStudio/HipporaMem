@@ -78,7 +78,7 @@ func AppendReproductionHistory(path string, record ReproductionHistoryRecord) er
 	f, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
 	if err != nil { return err }
 	defer f.Close()
-	if _, err := f.Write(append(data, '\\n')); err != nil { return err }
+	if _, err := f.Write(append(data, '\n')); err != nil { return err }
 	return f.Sync()
 }
 

@@ -86,7 +86,7 @@ go run ./cmd/eval-registry -command verify-reproduction -reproduction-registry a
 
 ### Registry record
 
-Each record contains `reproduction_id`, `original_decision_id`, `status`, `reason_code`, `report_path`, `report_sha256`, and `recorded_at`. The reproduction ID is the SHA-256 digest of the report's exact bytes. This content-addressed ID prevents duplicate registration of the same report without introducing a self-referential field into the report.
+Each record contains `reproduction_id`, `original_decision_id`, `status`, `reason_code`, `report_path`, `report_sha256`, and `recorded_at`. The reproduction ID is derived from the report SHA-256 and the record timestamp. Identical reports from separate replay attempts can therefore be recorded independently. The report's exact-byte digest is stored separately as `report_sha256`, without adding a self-referential field to the report.
 
 The registry is append-only. Queries support Decision ID and Status filters. Verification recomputes the report digest and checks its schema, Decision ID, status, and reason code against the registry entry.
 

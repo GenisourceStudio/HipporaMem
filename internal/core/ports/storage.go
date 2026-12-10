@@ -22,6 +22,7 @@ type MemoryRepository interface {
 
 type RelationRepository interface {
 	CreateRelation(context.Context, domain.MemoryRelation) error
+	GetRelation(context.Context, domain.RelationID) (domain.MemoryRelation, error)
 	ListRelationsFrom(context.Context, domain.MemoryID, int) ([]domain.MemoryRelation, error)
 	ListRelationsTo(context.Context, domain.MemoryID, int) ([]domain.MemoryRelation, error)
 }

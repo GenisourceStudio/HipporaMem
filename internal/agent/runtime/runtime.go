@@ -114,3 +114,26 @@ func validateEvent(ref contract.SessionRef, recordID string, event contract.Sess
 	if event.Source.RecordID != recordID { return errors.New("normalized event source RecordID does not match raw record") }
 	return nil
 }
+
+type SessionSyncResult struct {
+	Session contract.SessionRef
+	Result SyncResult
+}
+
+// SyncDiscoveredSessions discovers source sessions and processes one available
+// batch per session. A scheduler can call it repeatedly to continue catching up
+// while bounding work performed by one scheduling tick.
+func (r *Runtime) SyncDiscoveredSessions(ctx context.Context) ([]SessionSyncResult, error) {
+	if r == nil || r.adapter == nil { return nil, errors.New("Agent Adapter is not configured") }
+	sessions, err := r.adapter.Discover(ctx)
+	if err != nil { return nil, fmt.Errorf("discover Agent sessions: %w", err) }
+	results := make([]SessionSyncResult, 0, len(sessions))
+	for _, session := range sessions {
+		result, err := r.SyncSession(ctx, session)
+		if err != nil {
+			return results, fmt.Errorf("sync discovered session %s/%s: %w", session.AgentID, session.SessionID, err)
+		}
+		results = append(results, SessionSyncResult{Session:session, Result:result})
+	}
+	return results, nil
+}

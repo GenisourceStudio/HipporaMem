@@ -2,9 +2,9 @@ package ports
 
 import (
 	"context"
-	"errors"
 
 	core "hippora/internal/core/domain"
+	consolidation "hippora/internal/consolidation/domain"
 )
 
 // MatchRequest asks for a bounded set of existing memories in one exact Scope.
@@ -25,19 +25,13 @@ type Matcher interface {
 // AdjudicationRequest contains the candidate and the bounded memories returned
 // by Matcher. The caller must ensure all memories belong to the requested Scope.
 type AdjudicationRequest struct {
-	Candidate core.MemoryCandidate
-	Scope     core.Scope
+	Candidate  core.MemoryCandidate
+	Scope      core.Scope
 	Candidates []core.Memory
 }
 
 // Adjudicator classifies the relationship between a new candidate and the
 // supplied memories. Implementations may use an LLM, rules, or a hybrid.
 type Adjudicator interface {
-	Adjudicate(context.Context, AdjudicationRequest) (Decision, error)
+	Adjudicate(context.Context, AdjudicationRequest) (consolidation.Decision, error)
 }
-
-// Decision is kept as a type alias so ports expose the domain contract without
-// introducing another representation.
-type Decision = consolidationDecision
-
-var ErrNotImplemented = errors.New("consolidation port is not implemented")

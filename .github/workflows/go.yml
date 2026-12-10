@@ -100,7 +100,8 @@ jobs:
           go run ./cmd/eval-consolidation \
             -manifest /tmp/benchmark-manifest.json \
             -out-dir /tmp/consolidation-benchmark \
-            -registry /tmp/consolidation-experiments.jsonl
+            -registry /tmp/consolidation-experiments.jsonl \
+            -shared-registry /tmp/memory-evaluation-registry.jsonl
           test -s /tmp/consolidation-benchmark/ci-fixture-a.json
           test -s /tmp/consolidation-benchmark/ci-fixture-b.json
           test -s /tmp/consolidation-benchmark/ci-fixture-a.md

@@ -14,16 +14,19 @@ import (
 	"hippora/internal/core/domain"
 	"hippora/internal/domainpolicy/builtin/companion"
 	"hippora/internal/domainpolicy/builtin/project"
+	policyregistry "hippora/internal/domainpolicy/registry"
 )
 
 type fakeMemoryExtractor struct {
 	candidates []domain.MemoryCandidate
 	err error
 	calls int
+	requests []domain.MemoryExtractionRequest
 }
 
 func (f *fakeMemoryExtractor) Extract(_ context.Context, request domain.MemoryExtractionRequest) ([]domain.MemoryCandidate,error) {
 	f.calls++
+	f.requests=append(f.requests,request)
 	if f.err!=nil { return nil,f.err }
 	return append([]domain.MemoryCandidate(nil),f.candidates...),nil
 }
@@ -221,4 +224,46 @@ func TestMemoryEventProcessorCanonicalizesCandidateOrderOnReplay(t *testing.T) {
 	})
 	if err!=nil { t.Fatal(err) }
 	if len(memories)!=1 { t.Fatalf("reordered replay created duplicate Alpha memories: %+v",memories) }
+}
+
+func TestWorkspacePathIsUsedForScopeButNotSentToExtractorOrPersisted(t *testing.T) {
+	store:=openEventProcessorStore(t)
+	extractor:=&fakeMemoryExtractor{candidates:[]domain.MemoryCandidate{
+		{Type:"project_fact",Content:"The project uses an explicit workspace mapping.",Confidence:0.95,Importance:0.7},
+	}}
+	policy,err:=project.NewWorkspaceMapped(map[string]string{"/Users/private/project":"project-private"})
+	if err!=nil { t.Fatal(err) }
+	processor,err:=application.NewMemoryEventProcessor(newMemoryService(store),extractor,policy)
+	if err!=nil { t.Fatal(err) }
+
+	event:=testSessionEvent("event-private-path","message.user","user","The workspace is configured.")
+	event.Metadata["workspace_path"]="/Users/private/project"
+	if err:=processor.Process(context.Background(),event);err!=nil { t.Fatal(err) }
+	if len(extractor.requests)!=1 { t.Fatalf("extractor requests = %d, want 1",len(extractor.requests)) }
+	if extractor.requests[0].Metadata["workspace_path"]!="" {
+		t.Fatalf("local workspace path was sent to extractor: %+v",extractor.requests[0].Metadata)
+	}
+	memories,err:=store.SearchMemories(context.Background(),domain.MemorySearchRequest{
+		Query:"explicit workspace mapping",VisibleScopes:[]domain.Scope{{Type:domain.ScopeProject,ID:"project-private"}},Limit:10,
+	})
+	if err!=nil { t.Fatal(err) }
+	if len(memories)!=1 { t.Fatalf("memories = %+v, want one",memories) }
+	if strings.Contains(memories[0].SourceRef,"/Users/private/project") {
+		t.Fatalf("local workspace path leaked into SourceRef: %q",memories[0].SourceRef)
+	}
+	for key,value:=range memories[0].Metadata {
+		if strings.Contains(key,"path") || strings.Contains(value,"/Users/private/project") {
+			t.Fatalf("local workspace path leaked into Memory Metadata: %+v",memories[0].Metadata)
+		}
+	}
+}
+
+func TestRegisteredProcessorRejectsUnknownPolicy(t *testing.T) {
+	store:=openEventProcessorStore(t)
+	extractor:=&fakeMemoryExtractor{}
+	registeredPolicy,_:=project.New("project-a")
+	registry,err:=policyregistry.New(registeredPolicy)
+	if err!=nil { t.Fatal(err) }
+	_,err=application.NewRegisteredMemoryEventProcessor(newMemoryService(store),extractor,registry,"not-registered")
+	if err==nil { t.Fatal("unknown policy must fail processor construction") }
 }

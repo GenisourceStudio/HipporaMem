@@ -90,3 +90,21 @@ func TestRouterRejectsInvalidOrUnknownRoutes(t *testing.T) {
 		if _,err:=NewRouter(registry,[]Route{route});err==nil { t.Errorf("invalid route accepted: %+v",route) }
 	}
 }
+
+func TestRouterAllowsOverlappingRoutesToSamePolicy(t *testing.T) {
+	policy,err:=project.New("project-a")
+	if err!=nil { t.Fatal(err) }
+	policies,err:=New(policy)
+	if err!=nil { t.Fatal(err) }
+	router,err:=NewRouter(policies,[]Route{
+		{PolicyName:"project_development",AgentID:"pi"},
+		{PolicyName:"project_development",WorkspacePath:"/workspace/project-a"},
+	})
+	if err!=nil { t.Fatal(err) }
+	resolved,err:=router.Resolve(policycontract.EventContext{
+		AgentID:"pi",
+		Metadata:map[string]string{"workspace_path":"/workspace/project-a"},
+	})
+	if err!=nil { t.Fatalf("same-policy overlap should be safe: %v",err) }
+	if resolved.Name()!="project_development" { t.Fatalf("resolved policy = %q",resolved.Name()) }
+}

@@ -36,3 +36,15 @@ Cohen's Kappa 只用于 Expected Action 这一 nominal 分类字段。若 chance
 ## 限制
 
 当前不提供 Web 标注平台、身份认证、数字签名、远程协作或远端发布服务。发布目录只读权限是本地防误改措施，不构成密码学不可篡改保证。修订应创建新版本与新 Release ID，不覆盖既有发布目录。
+## Stage 5.6.10 — 发布来源验证与不可覆盖保护
+
+在 5.6.9 的 manifest 校验之外，增加强校验 API：
+
+- `VerifyGoldReleaseEvidence` 接收原始 Source Dataset、Annotation Set 与 Adjudication Set。
+- 重新计算来源 Dataset Fingerprint、Annotation / Adjudication SHA-256。
+- 根据原始标注与裁决重新构建 Gold Dataset，并验证其 Fingerprint 与 Release Manifest 一致。
+- 仅调用 `VerifyGoldRelease` 时，只能验证发布包内数据与 manifest 的一致性；要验证真实来源链，必须提供原始证据集。
+
+`WriteGoldRelease` 现在要求发布目录不存在，拒绝覆盖已存在的 release。写入失败时清理本次新建的目录。文件以只读权限保存；这仍是本地防误改措施，不是密码学签名或操作系统层面的绝对不可变存储。
+
+测试覆盖：正确来源证据、缺失裁决证据、数据篡改，以及重复写入同一发布目录必须失败。

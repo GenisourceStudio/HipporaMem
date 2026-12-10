@@ -231,3 +231,19 @@ Candidate + Scope + Idempotency Key
 - Two integration layers are covered: one uses the real Core Retrieval Matcher, a fake Adjudicator, and the real SQLite Consolidation Executor; the other uses a synthetic Pi JSONL Session and exercises Pi Adapter → Agent Runtime → Core Memory → Retrieval Matcher → fake Adjudicator → SQLite Consolidation Executor through canonical Memory update.
 
 Validation boundary: the Pi end-to-end test uses a synthetic JSONL Session and fake Extractor / Adjudicator; it does not claim validation against a real local Pi Session or external LLM service. Pi Session ingestion does not automatically submit data to Consolidation; the latter half is invoked explicitly through the application API. Automated tests do not require a live Ollama or external model service.
+
+
+## Stage 5.5 — Consolidation Plan Lifecycle
+
+A dedicated Plan Lifecycle persistence boundary has been added:
+
+- consolidation/domain.PlanRecord separates the immutable Plan from lifecycle metadata. Supported states are Prepared, Applied, Rejected, and Stale.
+- consolidation/ports.PlanRepository defines save, load, and expected-state atomic transitions. Domain and Application do not depend on SQLite.
+- A new internal/consolidation/adapters/sqliteplan adapter stores Plan JSON and lifecycle state in a dedicated consolidation_plans table in the same SQLite file. It manages Plans only; it does not write canonical Memories or replace the Core Operation Ledger.
+- Bootstrap wires the SQLite Plan Repository for the single-machine edition. Prepare first looks up the stable Plan ID; retries with the same Idempotency Key reuse the original Plan without rerunning Matcher / LLM or rebuilding a different decision.
+- ExecutePlan loads the persisted Plan and verifies its Fingerprint before execution. Only Prepared / Applied plans are executable. After Core returns Applied or NoChange, the Plan transitions to Applied.
+- If Core has committed but the lifecycle update fails, the API explicitly instructs callers to replay the same Plan. The Core Operation Ledger restores the idempotent result, after which lifecycle synchronization can be retried.
+- Application entry points now support loading a Plan, explicitly rejecting it, and marking it Stale. Rejected / Stale are terminal. Transitions use compare-and-swap to prevent concurrent duplicate approvals or overwrites.
+- SQLite repository tests cover persistence across reopen, fingerprint stability, compare-and-swap, terminal-state protection, rejection-reason validation, and immutable Plan IDs.
+
+**Boundary:** The Core canonical transaction and Plan Lifecycle update are currently separate transactions. If a crash occurs between Core commit and the Plan state update, callers must replay the same Plan / Key to converge the state; cross-adapter atomicity is not claimed. The post-review action for a NeedsReview result still requires a separate approval policy and execution intent. This stage does not misrepresent a model conflict as Applied.

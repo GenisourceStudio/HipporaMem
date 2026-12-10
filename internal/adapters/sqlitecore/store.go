@@ -34,7 +34,7 @@ func Open(ctx context.Context, path string) (*Store, error) {
 		}
 	}
 	dsn := path
-	if path == ":memory:" { dsn = "file:hipporacore?mode=memory&cache=shared" }
+	if path == ":memory:" { dsn = "file::memory:?cache=private" }
 	sep := "?"
 	if strings.Contains(dsn, "?") { sep = "&" }
 	dsn += sep + "_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)"

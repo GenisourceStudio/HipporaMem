@@ -189,11 +189,36 @@ func verifyReproductionArchiveDirectory(archiveDir string) error {
 func VerifyReproductionArchive(archiveDir string)(ReproductionArchiveVerification,error){
 	if err := verifyReproductionArchiveDirectory(archiveDir); err != nil { return ReproductionArchiveVerification{}, err }
 	manifest:=filepath.Join(archiveDir,"manifest.jsonl");records,err:=loadReproductionArchive(manifest);if err!=nil{return ReproductionArchiveVerification{},err}
+	if err:=verifyReproductionArchiveReportSet(archiveDir,records);err!=nil{return ReproductionArchiveVerification{},err}
 	result:=ReproductionArchiveVerification{Total:len(records),Failures:make([]ReproductionHistoryVerificationFailure,0)}
 	for _,r:=range records{data,err:=os.ReadFile(filepath.Join(archiveDir,r.ReportFile));if err==nil&&SHA256(data)!=r.ReportSHA256{err=fmt.Errorf("archive report SHA-256 mismatch")};if err==nil{var report ReproductionReport;err=json.Unmarshal(data,&report);if err==nil&&(report.SchemaVersion!=ReproductionReportSchemaVersion||report.OriginalDecisionID!=r.OriginalDecisionID||report.Status!=r.Status||report.ReasonCode!=r.ReasonCode){err=fmt.Errorf("archive report identity or status mismatch")}}
 		if err!=nil{result.Failed++;result.Failures=append(result.Failures,ReproductionHistoryVerificationFailure{ReproductionID:r.ReproductionID,Error:err.Error()})}else{result.Verified++}}
 	if err:=verifyReproductionArchiveSnapshots(archiveDir,records);err!=nil{return ReproductionArchiveVerification{},err}
 	return result,nil
+}
+
+// verifyReproductionArchiveReportSet requires the archive's top-level report files
+// to match the manifest exactly. Valid-looking but unregistered IDs are not trusted.
+func verifyReproductionArchiveReportSet(archiveDir string, records []ReproductionArchiveRecord) error {
+	manifestIDs := make(map[string]struct{}, len(records))
+	for _, record := range records {
+		manifestIDs[record.ReproductionID] = struct{}{}
+	}
+	entries, err := os.ReadDir(archiveDir)
+	if err != nil { return err }
+	seen := make(map[string]struct{}, len(records))
+	for _, entry := range entries {
+		name := entry.Name()
+		if name == "manifest.jsonl" || name == "snapshots" { continue }
+		id := strings.TrimSuffix(name, ".json")
+		if name != id+".json" { return fmt.Errorf("unexpected archive report entry %q", name) }
+		if _, ok := manifestIDs[id]; !ok { return fmt.Errorf("archive report %q is not registered in manifest", name) }
+		seen[id] = struct{}{}
+	}
+	for id := range manifestIDs {
+		if _, ok := seen[id]; !ok { return fmt.Errorf("archive manifest report %q is missing from archive directory", id+".json") }
+	}
+	return nil
 }
 
 func verifyReproductionArchiveSnapshots(archiveDir string,records []ReproductionArchiveRecord)error{

@@ -236,3 +236,15 @@ Restore Manifest 是可审计的完整性清单，不是数字签名。来源 Ar
 - 验证在读取归档内容前执行，避免通过 symlink 跟随读取外部文件。
 
 这属于目录结构与文件类型完整性检查，不提供数字签名或来源真实性保证。
+
+
+## Stage 5.6.33 — Archive Manifest-to-Directory Exact Set Integrity
+
+归档验证现在要求 Manifest 与归档根目录中的报告文件集合完全一致：
+
+- 每个 Manifest 记录都必须有且仅有对应的 `<reproduction_id>.json` 文件。
+- 根目录中即使文件名符合 64 位 Reproduction ID 规则，只要没有对应 Manifest 记录，也会被拒绝。
+- Manifest 引用的报告文件缺失时，在读取报告内容前直接判定归档结构无效。
+- 该检查与 Stage 5.6.32 的文件类型 / symlink 检查配合，避免仅凭合法命名就将未登记文件视为归档内容。
+
+新增测试覆盖“合法格式但未登记的报告文件”和“Manifest 报告文件缺失”。这仍是本地归档结构及完整性验证，不提供数字签名或来源真实性保证。

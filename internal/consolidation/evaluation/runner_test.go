@@ -51,3 +51,23 @@ func TestRunBenchmarkManifestRequiresVersionAndRuns(t *testing.T) {
 		if _,err:=RunBenchmarkManifest(path,filepath.Join(dir,"out"),filepath.Join(dir,"registry.jsonl"));err==nil{t.Fatal("expected manifest validation error")}
 	}
 }
+
+func TestBenchmarkRunnerRegistryComparisonEndToEnd(t *testing.T) {
+	dir:=t.TempDir()
+	dataset:=`{"version":"v1","case":{"id":"c1","description":"create memory","expected_action":"create"}}`+"\n"
+	predictions:=`{"case_id":"c1","action":"create","confidence":0.9}`+"\n"
+	if err:=os.WriteFile(filepath.Join(dir,"dataset.jsonl"),[]byte(dataset),0o644);err!=nil{t.Fatal(err)}
+	if err:=os.WriteFile(filepath.Join(dir,"predictions.jsonl"),[]byte(predictions),0o644);err!=nil{t.Fatal(err)}
+	manifest:=BenchmarkManifest{Version:"v1",Runs:[]BenchmarkRun{
+		{ID:"baseline",DatasetPath:"dataset.jsonl",PredictionsPath:"predictions.jsonl"},
+		{ID:"candidate",DatasetPath:"dataset.jsonl",PredictionsPath:"predictions.jsonl"},
+	}}
+	raw,_:=json.Marshal(manifest)
+	manifestPath:=filepath.Join(dir,"manifest.json")
+	if err:=os.WriteFile(manifestPath,raw,0o644);err!=nil{t.Fatal(err)}
+	registry:=filepath.Join(dir,"registry.jsonl")
+	if _,err:=RunBenchmarkManifest(manifestPath,filepath.Join(dir,"reports"),registry);err!=nil{t.Fatal(err)}
+	comparison,err:=CompareRegisteredRuns(registry,"baseline","candidate")
+	if err!=nil{t.Fatal(err)}
+	if comparison.DatasetVersion!="v1" || comparison.Metrics["action_accuracy"].Regression {t.Fatalf("unexpected comparison: %+v",comparison)}
+}

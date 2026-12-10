@@ -308,6 +308,44 @@ func (o *Orchestrator) GetConsolidationPlan(ctx context.Context, planID string) 
 	return o.consolidation.GetPlan(ctx,planID)
 }
 
+// ListConsolidationPlans returns lifecycle records for operational inspection.
+func (o *Orchestrator) ListConsolidationPlans(ctx context.Context, filter consolidationdomain.PlanListFilter) ([]consolidationdomain.PlanRecord,error) {
+	if o==nil { return nil,errors.New("Agent Orchestrator is nil") }
+	o.mu.RLock()
+	defer o.mu.RUnlock()
+	if o.closed { return nil,errors.New("Agent Orchestrator is closed") }
+	return o.consolidation.ListPlans(ctx,filter)
+}
+
+// ListRecoverableConsolidationPlans discovers prepared/applied plans requiring
+// explicit operator-driven resume or derived-index replay.
+func (o *Orchestrator) ListRecoverableConsolidationPlans(ctx context.Context, limit int) ([]consolidationdomain.PlanRecord,error) {
+	if o==nil { return nil,errors.New("Agent Orchestrator is nil") }
+	o.mu.RLock()
+	defer o.mu.RUnlock()
+	if o.closed { return nil,errors.New("Agent Orchestrator is closed") }
+	return o.consolidation.ListRecoverablePlans(ctx,limit)
+}
+
+// ExecutePersistedConsolidationPlan resumes a persisted plan without requiring
+// the original idempotency key. It never runs automatically at startup.
+func (o *Orchestrator) ExecutePersistedConsolidationPlan(ctx context.Context, planID string) (consolidationapp.Result,error) {
+	if o==nil { return consolidationapp.Result{},errors.New("Agent Orchestrator is nil") }
+	o.mu.RLock()
+	defer o.mu.RUnlock()
+	if o.closed { return consolidationapp.Result{},errors.New("Agent Orchestrator is closed") }
+	return o.consolidation.ExecutePersistedPlan(ctx,planID)
+}
+
+// GetConsolidationPlanEvents returns append-only lifecycle audit events.
+func (o *Orchestrator) GetConsolidationPlanEvents(ctx context.Context, planID string, limit int) ([]consolidationdomain.PlanEvent,error) {
+	if o==nil { return nil,errors.New("Agent Orchestrator is nil") }
+	o.mu.RLock()
+	defer o.mu.RUnlock()
+	if o.closed { return nil,errors.New("Agent Orchestrator is closed") }
+	return o.consolidation.GetPlanEvents(ctx,planID,limit)
+}
+
 // ApproveConsolidationPlan records a human approval without executing it.
 func (o *Orchestrator) ApproveConsolidationPlan(ctx context.Context, planID, actor string) (consolidationdomain.PlanRecord,error) {
 	if o==nil { return consolidationdomain.PlanRecord{},errors.New("Agent Orchestrator is nil") }

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -57,4 +58,60 @@ func TestArchiveReproductionHistoryRejectsInvalidSourceEvidence(t *testing.T) {
 	if err:=AppendReproductionHistory(historyPath,record);err!=nil{t.Fatal(err)}
 	if err:=os.WriteFile(reportPath,[]byte("{}"),0600);err!=nil{t.Fatal(err)}
 	if _,err:=ArchiveReproductionHistory(historyPath,filepath.Join(dir,"archive"));err==nil{t.Fatal("expected invalid source evidence to block archive")}
+}
+
+
+func TestReproductionArchiveRestoreAndPortability(t *testing.T) {
+	dir := t.TempDir()
+	reportPath := filepath.Join(dir, "source-report.json")
+	historyPath := filepath.Join(dir, "history.jsonl")
+	report := NewReproductionReport("decision-restore", nil, nil, os.ErrNotExist)
+	if err := WriteReproductionReport(reportPath, report); err != nil { t.Fatal(err) }
+	record, err := NewReproductionHistoryRecord(reportPath, report, time.Date(2026, 12, 11, 1, 2, 3, 0, time.UTC))
+	if err != nil { t.Fatal(err) }
+	if err := AppendReproductionHistory(historyPath, record); err != nil { t.Fatal(err) }
+	archiveDir := filepath.Join(dir, "archive-original")
+	if _, err := ArchiveReproductionHistory(historyPath, archiveDir); err != nil { t.Fatal(err) }
+
+	movedArchive := filepath.Join(dir, "moved", "archive")
+	if err := os.MkdirAll(filepath.Dir(movedArchive), 0o755); err != nil { t.Fatal(err) }
+	if err := os.Rename(archiveDir, movedArchive); err != nil { t.Fatal(err) }
+	inspection, err := InspectReproductionArchive(movedArchive)
+	if err != nil { t.Fatal(err) }
+	if inspection.Total != 1 || inspection.Verified != 1 || inspection.Failed != 0 || len(inspection.Snapshots) != 1 {
+		t.Fatalf("unexpected portable archive inspection: %+v", inspection)
+	}
+
+	selectedDir := filepath.Join(dir, "restored-selected")
+	selected, err := RestoreReproductionArchive(movedArchive, selectedDir, []string{record.ReproductionID})
+	if err != nil { t.Fatal(err) }
+	if selected.Restored != 1 || len(selected.RestoredFiles) != 1 { t.Fatalf("unexpected selected restore: %+v", selected) }
+	if _, err := os.Stat(filepath.Join(selectedDir, record.ReproductionID+".json")); err != nil { t.Fatal(err) }
+
+	if _, err := RestoreReproductionArchive(movedArchive, selectedDir, nil); err == nil {
+		t.Fatal("restore must not overwrite an existing destination directory")
+	}
+	allDir := filepath.Join(dir, "restored-all")
+	all, err := RestoreReproductionArchive(movedArchive, allDir, nil)
+	if err != nil { t.Fatal(err) }
+	if all.Restored != 1 { t.Fatalf("unexpected full restore: %+v", all) }
+}
+
+func TestRestoreReproductionArchiveRejectsUnknownAndDuplicateIDs(t *testing.T) {
+	dir := t.TempDir()
+	reportPath := filepath.Join(dir, "report.json")
+	historyPath := filepath.Join(dir, "history.jsonl")
+	report := NewReproductionReport("decision-restore-validation", nil, nil, os.ErrNotExist)
+	if err := WriteReproductionReport(reportPath, report); err != nil { t.Fatal(err) }
+	record, err := NewReproductionHistoryRecord(reportPath, report, time.Now().UTC())
+	if err != nil { t.Fatal(err) }
+	if err := AppendReproductionHistory(historyPath, record); err != nil { t.Fatal(err) }
+	archiveDir := filepath.Join(dir, "archive")
+	if _, err := ArchiveReproductionHistory(historyPath, archiveDir); err != nil { t.Fatal(err) }
+	if _, err := RestoreReproductionArchive(archiveDir, filepath.Join(dir, "unknown"), []string{strings.Repeat("0", 64)}); err == nil {
+		t.Fatal("expected unknown reproduction ID to fail")
+	}
+	if _, err := RestoreReproductionArchive(archiveDir, filepath.Join(dir, "duplicate"), []string{record.ReproductionID, record.ReproductionID}); err == nil {
+		t.Fatal("expected duplicate reproduction ID to fail")
+	}
 }

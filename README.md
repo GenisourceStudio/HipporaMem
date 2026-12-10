@@ -204,8 +204,10 @@ go vet ./...
 
 - [重构总体架构（中文）](docs/zh/15_Breaking_Refactor_Architecture.md)
 - [重构执行计划（中文）](docs/zh/16_Breaking_Refactor_Execution_Plan.md)
+- [仓库审计与模块处置（中文）](docs/zh/20_Repository_Audit_And_Module_Disposition.md)
 - [Refactor Architecture (English)](docs/en/15_Breaking_Refactor_Architecture.md)
 - [Refactor Execution Plan (English)](docs/en/16_Breaking_Refactor_Execution_Plan.md)
+- [Repository Audit & Module Disposition (English)](docs/en/20_Repository_Audit_And_Module_Disposition.md)
 
 当前提交建立架构与执行基线，不代表生产代码重构已完成。
 

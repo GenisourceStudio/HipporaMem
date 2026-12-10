@@ -129,3 +129,20 @@ go run ./cmd/eval-registry \
 归档是复制，不移动、不删除源报告，也不重写原始 History Registry。重复执行是幂等的：相同 ID 和摘要会计为已归档；同 ID 对应不同摘要或目标文件内容冲突时会失败。归档目标文件采用独占创建，归档清单只追加。验证命令检查 Manifest 结构、重复 ID、报告可读性、SHA-256、Schema 和身份字段，并在发现损坏时返回非零退出码。
 
 Manifest 使用归档目录内的相对文件名，整个目录可以作为一个归档单元复制。当前不提供自动删除源文件、清理策略、跨进程锁或远程对象存储；归档目录应由用户自行备份。SHA-256 是完整性校验，不是签名或防恶意篡改保证。CI 使用 synthetic fixtures。
+
+
+## Stage 5.6.27 — Archive Snapshot Provenance
+
+归档时现在会额外生成不可覆盖的快照文件：
+
+`snapshots/<source-registry-sha256>.json`
+
+快照记录：
+- Archive ID（由归档时源 Registry 原始字节的 SHA-256 派生）
+- 创建时间、源 Registry 路径和 SHA-256
+- 本次快照包含的 Reproduction ID 列表
+- 每条记录对应的归档相对文件名、报告摘要及身份字段
+
+同一个 Registry 字节快照重复归档时复用既有快照；若相同 Archive ID 对应不同内容则拒绝覆盖。Registry 后续追加新记录会产生新的快照 ID，不会使旧快照失效。归档验证会检查快照 Schema、ID/文件名关系、记录列表一致性，以及快照引用的报告是否仍存在于归档清单中。
+
+注意：快照保存的是归档时 Registry 的摘要和记录清单。验证过程不要求原始 Registry 文件仍然存在，因此不能据此证明源 Registry 当前内容未变化，也不能将 SHA-256 当作签名或可信时间戳。

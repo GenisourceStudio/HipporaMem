@@ -22,6 +22,7 @@ import (
 
 type fakeEmbedder struct {
 	fail bool
+	calls int
 }
 
 type fakeVector []float64
@@ -38,6 +39,7 @@ func (v fakeVector) Similarity(other ports.Vector)float64 {
 
 func (e *fakeEmbedder) ID()string { return "fixture-embedding-v1" }
 func (e *fakeEmbedder) Embed(_ context.Context,text string)(ports.Vector,error) {
+	e.calls++
 	if e.fail { return nil,errors.New("fake embedding failure") }
 	vector:=make(fakeVector,64)
 	for _,token:=range strings.Fields(strings.ToLower(text)) {
@@ -230,4 +232,45 @@ func TestVectorIndexFailureDoesNotRollbackMemoryAndRetryRepairsIndex(t *testing.
 	if len(hits)!=1 || hits[0].ID!=first.Memory.ID {
 		t.Fatalf("retry did not rebuild the missing vector: %+v",hits)
 	}
+}
+
+func TestRebuildBackfillsExistingMemoriesAndSkipsCurrentVectors(t *testing.T) {
+	f:=openFixture(t)
+	ctx:=context.Background()
+	scope:=domain.Scope{Type:domain.ScopeProject,ID:"project-vector-rebuild"}
+	memories:=[]domain.Memory{
+		{ID:"rebuild-01",Type:"fact",Content:"first historical memory",Scope:scope,Importance:0.7,Confidence:0.9,Status:domain.MemoryActive},
+		{ID:"rebuild-02",Type:"fact",Content:"second historical memory",Scope:scope,Importance:0.7,Confidence:0.9,Status:domain.MemoryArchived},
+		{ID:"rebuild-03",Type:"fact",Content:"third historical memory",Scope:scope,Importance:0.7,Confidence:0.9,Status:domain.MemoryActive},
+		{ID:"rebuild-deleted",Type:"fact",Content:"deleted historical memory",Scope:scope,Importance:0.7,Confidence:0.9,Status:domain.MemoryActive},
+	}
+	for _,memory:=range memories {
+		if err:=f.store.CreateMemory(ctx,memory);err!=nil { t.Fatalf("seed historical Memory %s: %v",memory.ID,err) }
+	}
+	deleted,err:=f.store.GetMemory(ctx,"rebuild-deleted")
+	if err!=nil { t.Fatal(err) }
+	deleted.Status=domain.MemoryDeleted
+	deletedAt:=time.Now().UTC()
+	deleted.DeletedAt=&deletedAt
+	if err:=f.store.UpdateMemory(ctx,deleted);err!=nil { t.Fatal(err) }
+
+	first,err:=f.adapter.Rebuild(ctx,2)
+	if err!=nil { t.Fatalf("first vector rebuild: %v",err) }
+	if first.Scanned!=3 || first.Indexed!=3 || first.SkippedCurrentOrStale!=0 {
+		t.Fatalf("unexpected first rebuild result: %+v",first)
+	}
+	if f.embedder.calls!=3 { t.Fatalf("embedding calls after first rebuild = %d, want 3",f.embedder.calls) }
+
+	second,err:=f.adapter.Rebuild(ctx,2)
+	if err!=nil { t.Fatalf("second vector rebuild: %v",err) }
+	if second.Scanned!=3 || second.Indexed!=0 || second.SkippedCurrentOrStale!=3 {
+		t.Fatalf("unexpected idempotent rebuild result: %+v",second)
+	}
+	if f.embedder.calls!=3 { t.Fatalf("idempotent rebuild re-embedded current memories: calls=%d",f.embedder.calls) }
+
+	results,err:=f.adapter.Search(ctx,domain.MemorySearchRequest{
+		Query:"historical memory",VisibleScopes:[]domain.Scope{scope},IncludeArchived:true,Limit:10,
+	})
+	if err!=nil { t.Fatal(err) }
+	if len(results)!=3 { t.Fatalf("rebuilt vector search results = %d, want 3",len(results)) }
 }

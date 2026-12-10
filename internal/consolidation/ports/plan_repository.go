@@ -2,8 +2,15 @@ package ports
 
 import (
 	"context"
+	"errors"
+	"time"
 
 	consolidation "hippora/internal/consolidation/domain"
+)
+
+var (
+	ErrPlanNotFound = errors.New("consolidation plan not found")
+	ErrPlanStateConflict = errors.New("consolidation plan lifecycle state conflict")
 )
 
 // PlanRepository persists immutable plans and their lifecycle metadata.

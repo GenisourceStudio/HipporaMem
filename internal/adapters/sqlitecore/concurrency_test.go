@@ -56,6 +56,7 @@ func TestConcurrentOperationReplayCreatesOneLedgerEntry(t *testing.T) {
 				ID: domain.OperationID(fmt.Sprintf("operation-%d", i)),
 				Type: domain.OperationMemoryCreated,
 				TargetMemoryID: "memory-shared",
+				ResultObjectID: "memory-shared",
 				IdempotencyKey: "adapter/session/event-shared",
 				Fingerprint: "fp-shared-memory",
 				Status: domain.OperationApplied,

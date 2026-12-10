@@ -164,7 +164,15 @@ func (s *Service) ExecutePlan(ctx context.Context, plan consolidation.Plan, idem
 		})
 	}
 	execution,err:=s.executor.ExecuteConsolidation(ctx,request)
-	if err!=nil { return Result{Plan:plan},fmt.Errorf("execute consolidation plan %q: %w",plan.ID,err) }
+	if err!=nil {
+		if s.plans != nil && stored.Status == consolidation.PlanPrepared &&
+			(errors.Is(err, coreports.ErrStaleConsolidationPlan) || errors.Is(err, coreports.ErrConsolidationTargetUnavailable)) {
+			if _, transitionErr := s.plans.Transition(ctx, plan.ID, consolidation.PlanPrepared, consolidation.PlanStale, err.Error(), s.options.Now().UTC()); transitionErr != nil {
+				return Result{Plan:plan}, fmt.Errorf("execution rejected stale plan and lifecycle transition also failed: %w (transition: %v)", err, transitionErr)
+			}
+		}
+		return Result{Plan:plan},fmt.Errorf("execute consolidation plan %q: %w",plan.ID,err)
+	}
 	if err:=execution.Validate();err!=nil { return Result{Plan:plan},fmt.Errorf("Core returned invalid consolidation result: %w",err) }
 	if execution.PlanID!=plan.ID || execution.Fingerprint!=fingerprint {
 		return Result{Plan:plan},errors.New("Core consolidation result does not match submitted plan")

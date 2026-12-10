@@ -36,3 +36,15 @@ Cohen's Kappa is applied only to Expected Action, a nominal classification field
 ## Limitations
 
 There is no web annotation UI, identity authentication, digital signature, remote collaboration, or remote release service. Local read-only file permissions are an accidental-modification safeguard, not cryptographic immutability. Revisions should create a new version and Release ID rather than overwrite an existing release.
+## Stage 5.6.10 — Release Provenance Verification & No-Overwrite Protection
+
+Beyond the manifest checks from Stage 5.6.9, the release API now provides stronger verification:
+
+- `VerifyGoldReleaseEvidence` accepts the original source dataset, annotation set, and adjudication set.
+- It recomputes the source dataset fingerprint and annotation/adjudication SHA-256 digests.
+- It rebuilds the Gold Dataset from the supplied evidence and checks its fingerprint against the release manifest.
+- Calling `VerifyGoldRelease` alone checks consistency between the packaged dataset and manifest. Verifying the actual provenance chain requires the original evidence sets.
+
+`WriteGoldRelease` now requires the destination release directory not to exist and refuses to overwrite an existing release. If writing fails, the newly created directory is cleaned up. Files use read-only permissions; this is an accidental-modification safeguard, not a cryptographic signature or absolute OS-level immutable-storage guarantee.
+
+Tests cover valid provenance evidence, missing adjudication evidence, dataset tampering, and rejection of a second write to the same release directory.

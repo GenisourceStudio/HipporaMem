@@ -54,7 +54,105 @@ func Open(ctx context.Context, path string) (*Repository, error) {
 		_ = db.Close()
 		return nil, fmt.Errorf("index consolidation plan lifecycle: %w", err)
 	}
+	if _, err := db.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS consolidation_plan_events (
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		plan_id TEXT NOT NULL,
+		event_type TEXT NOT NULL,
+		actor TEXT NOT NULL DEFAULT '',
+		reason TEXT NOT NULL DEFAULT '',
+		occurred_at TEXT NOT NULL,
+		FOREIGN KEY(plan_id) REFERENCES consolidation_plans(plan_id)
+	)`); err != nil { _ = db.Close(); return nil, fmt.Errorf("create consolidation_plan_events: %w", err) }
+	if _, err := db.ExecContext(ctx, "CREATE INDEX IF NOT EXISTS idx_consolidation_plan_events_plan_id ON consolidation_plan_events(plan_id, id)"); err != nil {
+		_ = db.Close()
+		return nil, fmt.Errorf("index consolidation plan events: %w", err)
+	}
 	return &Repository{db:db}, nil
+}
+
+
+// List returns plans ordered by most recently updated. BeforeID is an optional
+// stable descending plan_id cursor; a nil Status includes every lifecycle state.
+func (r *Repository) List(ctx context.Context, filter consolidation.PlanListFilter) ([]consolidation.PlanRecord, error) {
+	if r == nil || r.db == nil { return nil, errors.New("SQLite plan repository is not configured") }
+	limit := filter.Limit
+	if limit <= 0 || limit > 200 { limit = 50 }
+	query := "SELECT record_json FROM consolidation_plans"
+	args := []any{}
+	clauses := []string{}
+	if filter.Status != nil { clauses = append(clauses, "status=?"); args = append(args, string(*filter.Status)) }
+	if filter.BeforeID > 0 { clauses = append(clauses, "rowid<?"); args = append(args, filter.BeforeID) }
+	if len(clauses) > 0 { query += " WHERE " + strings.Join(clauses, " AND ") }
+	query += " ORDER BY updated_at DESC, rowid DESC LIMIT ?"
+	args = append(args, limit)
+	rows, err := r.db.QueryContext(ctx, query, args...)
+	if err != nil { return nil, fmt.Errorf("list consolidation plans: %w", err) }
+	defer rows.Close()
+	result := make([]consolidation.PlanRecord, 0)
+	for rows.Next() {
+		var encoded string
+		if err := rows.Scan(&encoded); err != nil { return nil, fmt.Errorf("scan consolidation plan: %w", err) }
+		var record consolidation.PlanRecord
+		if err := json.Unmarshal([]byte(encoded), &record); err != nil { return nil, fmt.Errorf("decode listed consolidation plan: %w", err) }
+		if err := record.Validate(); err != nil { return nil, fmt.Errorf("validate listed consolidation plan: %w", err) }
+		result = append(result, record)
+	}
+	if err := rows.Err(); err != nil { return nil, fmt.Errorf("iterate consolidation plans: %w", err) }
+	return result, nil
+}
+
+// ListRecoverablePlans discovers Prepared and Applied plans for explicit
+// operator-driven execution/replay. It never performs recovery implicitly.
+func (r *Repository) ListRecoverablePlans(ctx context.Context, limit int) ([]consolidation.PlanRecord, error) {
+	if r == nil || r.db == nil { return nil, errors.New("SQLite plan repository is not configured") }
+	if limit <= 0 || limit > 200 { limit = 50 }
+	rows, err := r.db.QueryContext(ctx, `SELECT record_json FROM consolidation_plans
+		WHERE status IN (?,?) ORDER BY updated_at ASC, rowid ASC LIMIT ?`,
+		string(consolidation.PlanPrepared), string(consolidation.PlanApplied), limit)
+	if err != nil { return nil, fmt.Errorf("list recoverable consolidation plans: %w", err) }
+	defer rows.Close()
+	result := make([]consolidation.PlanRecord, 0)
+	for rows.Next() {
+		var encoded string
+		if err := rows.Scan(&encoded); err != nil { return nil, err }
+		var record consolidation.PlanRecord
+		if err := json.Unmarshal([]byte(encoded), &record); err != nil { return nil, fmt.Errorf("decode recoverable plan: %w", err) }
+		if err := record.Validate(); err != nil { return nil, fmt.Errorf("validate recoverable plan: %w", err) }
+		result = append(result, record)
+	}
+	if err := rows.Err(); err != nil { return nil, err }
+	return result, nil
+}
+
+func (r *Repository) Events(ctx context.Context, planID string, limit int) ([]consolidation.PlanEvent, error) {
+	if r == nil || r.db == nil { return nil, errors.New("SQLite plan repository is not configured") }
+	if limit <= 0 || limit > 500 { limit = 100 }
+	rows, err := r.db.QueryContext(ctx, `SELECT id,plan_id,event_type,actor,reason,occurred_at
+		FROM consolidation_plan_events WHERE plan_id=? ORDER BY id DESC LIMIT ?`, planID, limit)
+	if err != nil { return nil, fmt.Errorf("load consolidation plan events: %w", err) }
+	defer rows.Close()
+	result := make([]consolidation.PlanEvent, 0)
+	for rows.Next() {
+		var event consolidation.PlanEvent
+		var occurred string
+		if err := rows.Scan(&event.ID,&event.PlanID,&event.Type,&event.Actor,&event.Reason,&occurred); err != nil { return nil, err }
+		event.OccurredAt, err = time.Parse(time.RFC3339Nano, occurred)
+		if err != nil { return nil, fmt.Errorf("parse plan event timestamp: %w", err) }
+		result = append(result,event)
+	}
+	if err := rows.Err(); err != nil { return nil, err }
+	return result,nil
+}
+
+func (r *Repository) AppendEvent(ctx context.Context, event consolidation.PlanEvent) error {
+	if r == nil || r.db == nil { return errors.New("SQLite plan repository is not configured") }
+	if strings.TrimSpace(event.PlanID)=="" || strings.TrimSpace(string(event.Type))=="" || event.OccurredAt.IsZero() {
+		return errors.New("plan event requires plan ID, type, and timestamp")
+	}
+	_, err := r.db.ExecContext(ctx, `INSERT INTO consolidation_plan_events(plan_id,event_type,actor,reason,occurred_at)
+		VALUES(?,?,?,?,?)`,event.PlanID,string(event.Type),event.Actor,event.Reason,event.OccurredAt.UTC().Format(time.RFC3339Nano))
+	if err != nil { return fmt.Errorf("append consolidation plan event: %w",err) }
+	return nil
 }
 
 func (r *Repository) Close() error {
@@ -169,3 +267,4 @@ func (r *Repository) Transition(ctx context.Context, id string, expected, next c
 }
 
 var _ ports.PlanRepository = (*Repository)(nil)
+var _ ports.PlanRecovery = (*Repository)(nil)

@@ -231,3 +231,19 @@ Candidate + Scope + Idempotency Key
 - 新增两层集成测试：其一使用真实 Core Retrieval Matcher + fake Adjudicator + 真实 SQLite Consolidation Executor；其二使用 synthetic Pi JSONL Session，贯通 Pi Adapter → Agent Runtime → Core Memory → Retrieval Matcher → fake Adjudicator → SQLite Consolidation Executor，验证 canonical Memory 更新。
 
 验证边界：Pi 端到端测试使用 synthetic JSONL Session 与 fake Extractor / Adjudicator，不代表真实本地 Pi Session 或外部 LLM 服务已在线验证；Pi Session 原始数据不会被自动送入 Consolidation，测试通过显式调用应用层入口完成后半段。端到端自动化测试不需要真实 Ollama 或外部模型服务。
+
+
+## Stage 5.5 — Consolidation Plan Lifecycle
+
+已增加独立的 Plan Lifecycle 持久化边界：
+
+- consolidation/domain.PlanRecord 将不可变 Plan 与生命周期元数据分离，状态为 Prepared、Applied、Rejected、Stale。
+- consolidation/ports.PlanRepository 定义保存、读取和基于 expected status 的原子状态迁移；Domain 与 Application 不依赖 SQLite。
+- 新增 internal/consolidation/adapters/sqliteplan，将 Plan JSON 与状态存入同一 SQLite 文件的独立 consolidation_plans 表。该 Adapter 只管理 Plan，不写 canonical Memory，也不取代 Core Operation Ledger。
+- Bootstrap 在单机版本中自动装配 SQLite Plan Repository。Prepare 首先按稳定 Plan ID 查找已有记录；同一 Idempotency Key 的重试会复用原 Plan，不会再次调用 Matcher / LLM，也不会重建不同决策。
+- ExecutePlan 在执行前读取持久化 Plan，并比较 Fingerprint；只有 Prepared / Applied 状态可执行。Core 成功返回 Applied 或 NoChange 后，Plan 转为 Applied。
+- Core 已提交但 Plan 状态更新失败时，接口明确提示使用同一 Plan 重放；Core Operation Ledger 负责幂等结果恢复，重放后再次完成生命周期同步。
+- 提供读取 Plan、人工拒绝 Plan、显式标记 Stale 的应用入口。Rejected / Stale 是终态；状态迁移使用 compare-and-swap，避免并发重复审批或覆盖。
+- 新增 SQLite Repository 重启持久化、Fingerprint 保持、状态 CAS、终态保护、拒绝原因校验和相同 Plan ID 不可覆盖测试。
+
+**边界说明：** Core canonical transaction 与 Plan Lifecycle 状态更新目前是两个独立事务。崩溃发生在 Core commit 与 Plan 状态更新之间时，调用方必须重放同一 Plan / Key 来收敛状态；不声称两个表已实现跨 Adapter 原子事务。NeedsReview 的审批后续动作仍需独立的审批策略与新执行意图，本阶段不把模型冲突结果伪装成 Applied。

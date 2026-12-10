@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-func TestMigrationV1ToV2AddsOperationColumns(t *testing.T) {
+func TestMigrationV1ToV3AddsOperationColumns(t *testing.T) {
 	for _, alreadyHasColumns := range []bool{false, true} {
 		name := "legacy-v1"
 		if alreadyHasColumns { name = "intermediate-v1-with-columns" }
@@ -63,14 +63,14 @@ func TestMigrationV1ToV2AddsOperationColumns(t *testing.T) {
 			if err := migrate(context.Background(), db); err != nil { t.Fatalf("migrate v1 to v2: %v", err) }
 			if err := migrate(context.Background(), db); err != nil { t.Fatalf("repeat migration: %v", err) }
 
-			for _, column := range []string{"result_object_id", "fingerprint"} {
+			for _, column := range []string{"result_object_id", "fingerprint", "plan_id", "result_status"} {
 				exists, err := sqliteColumnExists(context.Background(), db, "memory_operations", column)
 				if err != nil { t.Fatal(err) }
 				if !exists { t.Errorf("expected column %q after migration", column) }
 			}
 			var version int
 			if err := db.QueryRow("SELECT MAX(version) FROM core_schema_migrations").Scan(&version); err != nil { t.Fatal(err) }
-			if version != 2 { t.Fatalf("schema version = %d, want 2", version) }
+			if version != 3 { t.Fatalf("schema version = %d, want 3", version) }
 
 			var fingerprint, resultID string
 			if err := db.QueryRow("SELECT fingerprint,result_object_id FROM memory_operations WHERE id='old-op'").Scan(&fingerprint,&resultID); err != nil {

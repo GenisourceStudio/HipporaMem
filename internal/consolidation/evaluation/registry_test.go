@@ -53,3 +53,16 @@ func TestFindExperimentRunRejectsMissingAndAmbiguousIDs(t *testing.T) {
 	if _,err:=FindExperimentRun(entries,"missing");err==nil{t.Fatal("expected missing run error")}
 	if _,err:=FindExperimentRun(entries,"same");err==nil{t.Fatal("expected ambiguous run error")}
 }
+
+func TestCompareRegisteredRunsRejectsRegistryDatasetKindTampering(t *testing.T) {
+	dir:=t.TempDir()
+	report:=Report{DatasetKind:DatasetKindSynthetic,Experiment:Experiment{DatasetVersion:"v1"},DatasetFingerprint:"fp",CalibrationBins:10}
+	raw,_:=json.Marshal(report)
+	reportPath:=filepath.Join(dir,"report.json")
+	if err:=os.WriteFile(reportPath,raw,0o644);err!=nil { t.Fatal(err) }
+	entry:=RegistryEntry{RunID:"run",DatasetKind:DatasetKindHumanCurated,DatasetVersion:"v1",DatasetFingerprint:"fp",ReportSHA256:hashBytes(raw),ReportPath:reportPath}
+	registry:=filepath.Join(dir,"registry.jsonl")
+	line,_:=json.Marshal(entry)
+	if err:=os.WriteFile(registry,append(line,'\\n'),0o644);err!=nil { t.Fatal(err) }
+	if _,err:=CompareRegisteredRuns(registry,"run","run");err==nil { t.Fatal("expected registry/report dataset kind mismatch to fail") }
+}

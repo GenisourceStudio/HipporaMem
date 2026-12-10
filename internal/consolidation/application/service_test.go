@@ -79,19 +79,28 @@ func TestConsolidateRejectsCrossScopeMatcherResult(t *testing.T) {
 	if !errors.Is(err,ErrUnsafeMatchSet) { t.Fatalf("error = %v, want ErrUnsafeMatchSet",err) }
 	if len(adjudicator.request.Candidates)!=0 || executor.request.PlanID!="" { t.Fatal("unsafe matcher result advanced through pipeline") }
 }
-func TestConsolidateUsesStablePlanIDForIdempotentRetry(t *testing.T) {
+func TestPreparedPlanCanBeReplayedWithoutReAdjudication(t *testing.T) {
 	scope,candidate,_,decision:=fixture()
-	service,_,_,executor:=newFixtureService(t,decision)
-	retryPlan:=consolidation.Plan{ID:stablePlanID("same-key"),Scope:scope,Candidate:candidate,Decision:decision,CreatedAt:time.Date(2026,12,10,11,0,0,0,time.UTC)}
+	service,matcher,_,executor:=newFixtureService(t,decision)
+	plan,err:=service.Prepare(context.Background(),scope,candidate,"same-key")
+	if err!=nil { t.Fatal(err) }
+	retryPlan:=consolidation.Plan{ID:stablePlanID("same-key"),Scope:scope,Candidate:candidate,Decision:decision,CreatedAt:plan.CreatedAt}
 	fingerprint,err:=retryPlan.Fingerprint(); if err!=nil { t.Fatal(err) }
 	executor.result=core.ConsolidationResult{PlanID:retryPlan.ID,Fingerprint:fingerprint,Status:core.ConsolidationApplied,ResultMemoryID:"mem-1",AppliedAt:time.Date(2026,12,10,11,0,0,0,time.UTC)}
-	first,err:=service.Consolidate(context.Background(),scope,candidate,"same-key"); if err!=nil { t.Fatal(err) }
-	// Simulate a fresh application invocation with a new service instance and
-	// clock. The same idempotency key and decision semantics must retain the
-	// same Core Plan ID and fingerprint.
-	second,err:=service.Consolidate(context.Background(),scope,candidate,"same-key"); if err!=nil { t.Fatal(err) }
+	first,err:=service.ExecutePlan(context.Background(),plan,"same-key"); if err!=nil { t.Fatal(err) }
+	second,err:=service.ExecutePlan(context.Background(),plan,"same-key"); if err!=nil { t.Fatal(err) }
 	if first.Plan.ID!=second.Plan.ID || executor.request.PlanID!=first.Plan.ID { t.Fatalf("plan ID changed across retries: %q / %q",first.Plan.ID,second.Plan.ID) }
-	if first.Execution.Fingerprint!=second.Execution.Fingerprint { t.Fatal("fingerprint changed across deterministic retry") }
+	if first.Execution.Fingerprint!=second.Execution.Fingerprint { t.Fatal("fingerprint changed across plan replay") }
+	if matcher.request.Limit!=10 { t.Fatalf("unexpected matcher limit: %d",matcher.request.Limit) }
+}
+func TestExecutePlanRejectsDifferentIdempotencyKey(t *testing.T) {
+	scope,candidate,_,decision:=fixture()
+	service,_,_,_:=newFixtureService(t,decision)
+	plan,err:=service.Prepare(context.Background(),scope,candidate,"original-key")
+	if err!=nil { t.Fatal(err) }
+	if _,err:=service.ExecutePlan(context.Background(),plan,"different-key"); !errors.Is(err,ErrPlanKeyMismatch) {
+		t.Fatalf("error = %v, want ErrPlanKeyMismatch",err)
+	}
 }
 func TestConsolidatePropagatesMatcherAdjudicatorAndExecutorErrors(t *testing.T) {
 	scope,candidate,_,decision:=fixture()

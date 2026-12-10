@@ -238,6 +238,15 @@ jobs:
             -decision-ledger artifacts/release-decisions.jsonl \
             -decision-id "$RELEASE_DECISION_ID" > /tmp/verified-release.json
           jq -e '.ledger_record.decision_id == "'"$RELEASE_DECISION_ID"'"' /tmp/verified-release.json
+          go run ./cmd/eval-registry \
+            -command reproduce-release \
+            -registry /tmp/memory-evaluation-registry.jsonl \
+            -baseline-registry /tmp/memory-evaluation-baselines.jsonl \
+            -decision-ledger artifacts/release-decisions.jsonl \
+            -decision-id "$RELEASE_DECISION_ID" \
+            -reproduction-report /tmp/release-reproduction.json > /tmp/release-reproduction-output.json
+          jq -e '.report.status == "IDENTICAL" and .report.reason_code == "REPLAY_EVIDENCE_IDENTICAL"' /tmp/release-reproduction-output.json
+          test -s /tmp/release-reproduction.json
           cat > /tmp/provenance-dataset.jsonl <<'EOF'
           {"version":"provenance-v1","case":{"id":"case-1","description":"A synthetic no-op fixture","expected_action":"noop"}}
           EOF

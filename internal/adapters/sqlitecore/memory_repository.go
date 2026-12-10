@@ -77,6 +77,30 @@ func (r *memoryRepository) UpdateMemory(ctx context.Context, memory domain.Memor
 	return nil
 }
 
+
+func (r *memoryRepository) ListMemoriesForVectorIndex(ctx context.Context, afterID domain.MemoryID, limit int) ([]domain.Memory, error) {
+	if limit <= 0 { limit = 100 }
+	if limit > 1000 { limit = 1000 }
+	rows, err := r.q.QueryContext(ctx, `SELECT id, memory_type, content, scope_type, scope_id,
+		importance, confidence, status, tags_json, entities_json, metadata_json, source_ref,
+		access_count, last_accessed_at, created_at, updated_at, deleted_at
+		FROM memories
+		WHERE id > ? AND status IN (?,?)
+		ORDER BY id
+		LIMIT ?`,
+		string(afterID), string(domain.MemoryActive), string(domain.MemoryArchived), limit)
+	if err != nil { return nil, fmt.Errorf("list memories for vector indexing: %w", err) }
+	defer rows.Close()
+	out := make([]domain.Memory, 0)
+	for rows.Next() {
+		memory, err := scanMemory(rows)
+		if err != nil { return nil, err }
+		out = append(out, memory)
+	}
+	if err := rows.Err(); err != nil { return nil, fmt.Errorf("iterate memories for vector indexing: %w", err) }
+	return out, nil
+}
+
 type rowScanner interface { Scan(...any) error }
 
 func scanMemory(row rowScanner) (domain.Memory, error) {

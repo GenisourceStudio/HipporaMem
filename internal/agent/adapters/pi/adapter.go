@@ -274,16 +274,26 @@ func readHeader(file *os.File,maxBytes int)(sessionHeader,[]byte,error) {
 }
 
 func readCompleteLine(reader *bufio.Reader,maxBytes int)([]byte,error) {
-	line,err:=reader.ReadBytes('\n')
-	if len(line)>maxBytes { return nil,fmt.Errorf("Pi JSONL record exceeds %d bytes",maxBytes) }
-	if errors.Is(err,io.EOF) {
-		// A final partial JSONL line may be mid-write. Keep it unconsumed so the
-		// next incremental read can process it after the newline is appended.
-		return nil,io.EOF
+	if maxBytes <= 0 { return nil, errors.New("maximum Pi JSONL record size must be positive") }
+	line:=make([]byte,0,min(maxBytes,4096))
+	for {
+		chunk,err:=reader.ReadSlice('\n')
+		if len(line)+len(chunk)>maxBytes {
+			return nil,fmt.Errorf("Pi JSONL record exceeds %d bytes",maxBytes)
+		}
+		line=append(line,chunk...)
+		if err==nil {
+			if len(line)==0 || line[len(line)-1]!='\n' { return nil,io.EOF }
+			return line,nil
+		}
+		if errors.Is(err,bufio.ErrBufferFull) { continue }
+		if errors.Is(err,io.EOF) {
+			// A final partial JSONL line may be mid-write. The caller does not
+			// advance its durable cursor, so the next read starts at its beginning.
+			return nil,io.EOF
+		}
+		return nil,err
 	}
-	if err!=nil { return nil,err }
-	if len(line)==0 || line[len(line)-1]!='\n' { return nil,io.EOF }
-	return line,nil
 }
 
 func bytesTrimNewline(line []byte)[]byte {

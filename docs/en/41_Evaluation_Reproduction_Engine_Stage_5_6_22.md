@@ -248,3 +248,16 @@ Archive verification now requires an exact match between the manifest and the re
 - This complements Stage 5.6.32 file-type and symlink checks: valid naming alone no longer makes an unregistered file part of the archive.
 
 Tests cover both a valid-looking but unregistered report and a report missing from the archive directory. This remains local archive structure and integrity validation; it does not provide digital signatures or source authenticity.
+
+
+## Stage 5.6.34 — Archive Snapshot Provenance Integrity
+
+Archive snapshot verification now validates the complete provenance record:
+
+- At least one snapshot must exist; an empty snapshots directory is rejected.
+- Archive IDs must be valid 64-character hexadecimal values and match both the filename and Source Registry SHA-256.
+- CreatedAt must be non-zero, Source Registry Path must be non-empty, and the snapshot record list must be non-empty with matching lengths.
+- Every snapshot record must exactly match all fields of its corresponding current Archive Manifest record, rather than comparing only the report filename and digest.
+- Duplicate Reproduction IDs, IDs absent from the manifest, and altered identity metadata are rejected.
+
+Tests cover a tampered snapshot Decision ID and a missing snapshot file. These checks establish internal consistency with the current archive evidence; they do not provide signatures, trusted timestamps, or authentication of the source actor.

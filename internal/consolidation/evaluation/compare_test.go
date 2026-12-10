@@ -54,3 +54,9 @@ func TestEvaluateQualityGates(t *testing.T) {
 	})
 	if len(failures)!=3 { t.Fatalf("expected 3 gate failures, got %+v",failures) }
 }
+
+func TestSurvivorGateFailsWithoutSurvivorSamples(t *testing.T) {
+	m:=Metrics{Total:1,ActionAccuracy:1,TargetSelectionAccuracy:1}
+	failures:=EvaluateQualityGates(m,QualityGates{MinSurvivorSelectionAccuracy:ptr(.9)})
+	if len(failures)!=1 || failures[0].Metric!="survivor_selection_accuracy" { t.Fatalf("expected missing survivor sample gate failure, got %+v",failures) }
+}

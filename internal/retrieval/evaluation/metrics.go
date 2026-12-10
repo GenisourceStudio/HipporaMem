@@ -25,6 +25,7 @@ type Metrics struct {
 }
 
 type Report struct {
+	RunnerVersion string `json:"runner_version,omitempty"`
 	DatasetKind DatasetKind `json:"dataset_kind"`
 	DatasetVersion string `json:"dataset_version"`
 	DatasetFingerprint string `json:"dataset_fingerprint"`

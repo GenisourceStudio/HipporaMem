@@ -264,3 +264,45 @@ func TestRuntimeRequiresCompleteSessionReference(t *testing.T) {
 		t.Fatal("session reference without SourceID should be rejected")
 	}
 }
+
+func TestRuntimePersistsFingerprintForEmptyInitialBatch(t *testing.T) {
+	ctx := context.Background()
+	checkpoints := newCheckpointStore()
+	processor := newProcessor()
+	runtime, adapter := newFixtureRuntime(t,checkpoints,processor)
+	adapter.batch.Records = nil
+
+	result, err := runtime.SyncSession(ctx,testRef())
+	if err != nil { t.Fatalf("sync empty session batch: %v",err) }
+	if result.RecordsRead != 0 || result.EventsProcessed != 0 { t.Fatalf("unexpected empty batch result: %+v",result) }
+	stored, err := checkpoints.Load(ctx,testRef(),"fixture-agent")
+	if err != nil { t.Fatalf("empty batch must persist source fingerprint: %v",err) }
+	if stored.SourceFingerprint != "stable-source-identity" { t.Fatalf("fingerprint = %q",stored.SourceFingerprint) }
+}
+
+func TestRuntimeRejectsNonAdvancingCursorAndMismatchedSourceRecord(t *testing.T) {
+	for name, mutate := range map[string]func(*fakeAdapter){
+		"cursor-does-not-advance":func(adapter *fakeAdapter) {
+			adapter.batch.Records[0].CursorAfter.Value = ""
+		},
+		"source-record-mismatch":func(adapter *fakeAdapter) {
+			events := testEvents()
+			events[0].Source.RecordID = "another-record"
+			adapter.events["record-1"] = events[:1]
+		},
+	} {
+		t.Run(name,func(t *testing.T){
+			ctx := context.Background()
+			checkpoints := newCheckpointStore()
+			processor := newProcessor()
+			runtime, adapter := newFixtureRuntime(t,checkpoints,processor)
+			mutate(adapter)
+			_, err := runtime.SyncSession(ctx,testRef())
+			if err == nil { t.Fatal("invalid adapter output should fail") }
+			if len(processor.attempts) != 0 { t.Fatalf("invalid adapter output reached Core processor: %+v",processor.attempts) }
+			if _, err := checkpoints.Load(ctx,testRef(),"fixture-agent"); !errors.Is(err,contract.ErrCheckpointNotFound) {
+				t.Fatalf("invalid adapter output advanced checkpoint: %v",err)
+			}
+		})
+	}
+}

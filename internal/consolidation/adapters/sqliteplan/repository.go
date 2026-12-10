@@ -91,6 +91,40 @@ func (r *Repository) Get(ctx context.Context, id string) (consolidation.PlanReco
 	return record, nil
 }
 
+// Approve records a human approval without changing the lifecycle state.
+// It is a one-way compare-and-swap while the Plan is still Prepared.
+func (r *Repository) Approve(ctx context.Context, id, actor string, now time.Time) (consolidation.PlanRecord, error) {
+	if r == nil || r.db == nil { return consolidation.PlanRecord{}, errors.New("SQLite plan repository is not configured") }
+	actor = strings.TrimSpace(actor)
+	if actor == "" { return consolidation.PlanRecord{}, errors.New("plan approver is required") }
+	if now.IsZero() { return consolidation.PlanRecord{}, errors.New("plan approval timestamp is required") }
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil { return consolidation.PlanRecord{}, fmt.Errorf("begin plan approval: %w", err) }
+	defer tx.Rollback()
+	var encoded string
+	err = tx.QueryRowContext(ctx, "SELECT record_json FROM consolidation_plans WHERE plan_id=?", id).Scan(&encoded)
+	if errors.Is(err, sql.ErrNoRows) { return consolidation.PlanRecord{}, ports.ErrPlanNotFound }
+	if err != nil { return consolidation.PlanRecord{}, fmt.Errorf("read plan before approval: %w", err) }
+	var record consolidation.PlanRecord
+	if err := json.Unmarshal([]byte(encoded), &record); err != nil { return consolidation.PlanRecord{}, fmt.Errorf("decode plan before approval: %w", err) }
+	if record.Status != consolidation.PlanPrepared || record.ApprovedAt != nil { return consolidation.PlanRecord{}, ports.ErrPlanStateConflict }
+	approvedAt := now.UTC()
+	record.ApprovedAt = &approvedAt
+	record.ApprovedBy = actor
+	record.UpdatedAt = approvedAt
+	if err := record.Validate(); err != nil { return consolidation.PlanRecord{}, fmt.Errorf("validate approved plan: %w", err) }
+	updated, err := json.Marshal(record)
+	if err != nil { return consolidation.PlanRecord{}, fmt.Errorf("encode approved plan: %w", err) }
+	result, err := tx.ExecContext(ctx, `UPDATE consolidation_plans SET record_json=?,updated_at=?
+		WHERE plan_id=? AND status=?`, string(updated), approvedAt.Format(time.RFC3339Nano), id, string(consolidation.PlanPrepared))
+	if err != nil { return consolidation.PlanRecord{}, fmt.Errorf("persist plan approval: %w", err) }
+	rows, err := result.RowsAffected()
+	if err != nil { return consolidation.PlanRecord{}, fmt.Errorf("check plan approval: %w", err) }
+	if rows != 1 { return consolidation.PlanRecord{}, ports.ErrPlanStateConflict }
+	if err := tx.Commit(); err != nil { return consolidation.PlanRecord{}, fmt.Errorf("commit plan approval: %w", err) }
+	return record, nil
+}
+
 func (r *Repository) Transition(ctx context.Context, id string, expected, next consolidation.PlanStatus, reason string, now time.Time) (consolidation.PlanRecord, error) {
 	if r == nil || r.db == nil { return consolidation.PlanRecord{}, errors.New("SQLite plan repository is not configured") }
 	if now.IsZero() { return consolidation.PlanRecord{}, errors.New("plan transition timestamp is required") }

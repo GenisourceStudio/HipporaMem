@@ -71,6 +71,7 @@ jobs:
             "runs": [
               {
                 "id": "ci-fixture-a",
+                "dataset_kind": "synthetic",
                 "predictions_path": "$GITHUB_WORKSPACE/internal/consolidation/evaluation/testdata/predictions_v1.example.jsonl",
                 "model_provider": "synthetic-fixture",
                 "model_version": "fixture-v1",
@@ -79,6 +80,7 @@ jobs:
               },
               {
                 "id": "ci-fixture-b",
+                "dataset_kind": "synthetic",
                 "predictions_path": "$GITHUB_WORKSPACE/internal/consolidation/evaluation/testdata/predictions_v1.example.jsonl",
                 "model_provider": "synthetic-fixture",
                 "model_version": "fixture-v1",
@@ -102,6 +104,33 @@ jobs:
             -compare-runs ci-fixture-a,ci-fixture-b \
             -comparison /tmp/consolidation-run-comparison.json
           test -s /tmp/consolidation-run-comparison.json
+          cat > /tmp/provenance-dataset.jsonl <<'EOF'
+          {"version":"provenance-v1","case":{"id":"case-1","description":"A synthetic no-op fixture","expected_action":"noop"}}
+          EOF
+          cat > /tmp/provenance-predictions.jsonl <<'EOF'
+          {"case_id":"case-1","action":"noop","confidence":0.9}
+          EOF
+          go run ./cmd/eval-consolidation \
+            -dataset /tmp/provenance-dataset.jsonl \
+            -dataset-kind synthetic \
+            -predictions /tmp/provenance-predictions.jsonl \
+            -json /tmp/provenance-synthetic.json
+          go run ./cmd/eval-consolidation \
+            -dataset /tmp/provenance-dataset.jsonl \
+            -dataset-kind human_curated \
+            -predictions /tmp/provenance-predictions.jsonl \
+            -json /tmp/provenance-human-curated.json
+          jq -e '.dataset_kind == "synthetic"' /tmp/provenance-synthetic.json
+          jq -e '.dataset_kind == "human_curated"' /tmp/provenance-human-curated.json
+          if go run ./cmd/eval-consolidation \
+            -dataset /tmp/provenance-dataset.jsonl \
+            -dataset-kind human_curated \
+            -predictions /tmp/provenance-predictions.jsonl \
+            -baseline /tmp/provenance-synthetic.json \
+            -comparison /tmp/cross-kind-comparison.json; then
+            echo "expected cross-kind comparison to fail" >&2
+            exit 1
+          fi
 
       - name: Smoke test annotation review and Gold Release CLI
         run: |

@@ -291,6 +291,11 @@ jobs:
             -reproduction-ids "$REPRODUCTION_ID" > /tmp/reproduction-restore.json
           jq -e '.total == 1 and .restored == 1' /tmp/reproduction-restore.json
           test -s "/tmp/reproduction-restored/$REPRODUCTION_ID.json"
+          test -s /tmp/reproduction-restored/restore-manifest.json
+          go run ./cmd/eval-registry \
+            -command verify-restored-reproduction-history \
+            -restore-dir /tmp/reproduction-restored > /tmp/reproduction-restore-verification.json
+          jq -e '.total == 1 and .verified == 1 and .failed == 0' /tmp/reproduction-restore-verification.json
           if go run ./cmd/eval-registry \
             -command restore-reproduction-history \
             -reproduction-archive /tmp/reproduction-archive-moved \

@@ -29,6 +29,7 @@ type RetrievalInput struct {
 	Query string
 	VisibleScopes []domain.Scope
 	IncludeArchived bool
+	DisableGraphExpansion bool
 	TopK int
 	CandidateLimit int
 	RRFConstant int
@@ -138,7 +139,7 @@ func (s *RetrievalService) Search(ctx context.Context,input RetrievalInput)(Retr
 	}
 
 	graphRank:=0
-	for currentDepth:=1;currentDepth<=depth && len(frontier)>0;currentDepth++ {
+	for currentDepth:=1;!input.DisableGraphExpansion && currentDepth<=depth && len(frontier)>0;currentDepth++ {
 		next:=make([]domain.Memory,0)
 		for _,parent:=range frontier {
 			outgoing,err:=s.store.ListRelationsFrom(ctx,parent.ID,neighbors)

@@ -120,10 +120,11 @@ func FindReleaseDecision(ledgerPath,id string)(ReleaseLedgerRecord,error){
 
 func VerifyReleaseDecision(ledgerPath,id string)(ReleaseArtifact,ReleaseLedgerRecord,error){
 	record,err:=FindReleaseDecision(ledgerPath,id);if err!=nil{return ReleaseArtifact{},ReleaseLedgerRecord{},err}
-	data,err:=os.ReadFile(record.ArtifactPath);if err!=nil{return ReleaseArtifact{},record,err}
+	data,err:=os.ReadFile(record.ArtifactPath);if err!=nil{return ReleaseArtifact{},record,fmt.Errorf("read release artifact: %w",err)}
 	if SHA256(data)!=record.ArtifactSHA256{return ReleaseArtifact{},record,fmt.Errorf("release artifact SHA-256 mismatch")}
-	var artifact ReleaseArtifact;if err:=json.Unmarshal(data,&artifact);err!=nil{return ReleaseArtifact{},record,err}
-	if artifact.SchemaVersion!=ReleaseArtifactSchemaVersion || artifact.DecisionID!=record.DecisionID || artifact.Decision.Status!=record.Status{return ReleaseArtifact{},record,fmt.Errorf("release artifact identity or status mismatch")}
+	var artifact ReleaseArtifact;if err:=json.Unmarshal(data,&artifact);err!=nil{return ReleaseArtifact{},record,fmt.Errorf("decode release artifact: %w",err)}
+	if artifact.SchemaVersion!=ReleaseArtifactSchemaVersion{return ReleaseArtifact{},record,fmt.Errorf("unsupported release artifact schema %q",artifact.SchemaVersion)}
+	if artifact.DecisionID!=record.DecisionID || artifact.Decision.Status!=record.Status{return ReleaseArtifact{},record,fmt.Errorf("release artifact identity or status mismatch")}
 	idFromContent,err:=releaseDecisionID(artifact);if err!=nil{return ReleaseArtifact{},record,err}
 	if idFromContent!=artifact.DecisionID{return ReleaseArtifact{},record,fmt.Errorf("release artifact decision ID mismatch")}
 	baselineData,err:=os.ReadFile(artifact.BaselineReportPath);if err!=nil{return ReleaseArtifact{},record,fmt.Errorf("read baseline report: %w",err)}

@@ -16,7 +16,7 @@ func TestDecideReleaseConfidenceOverlapIsInconclusive(t *testing.T) {
 	min:=0.8
 	policy:=ReleasePolicy{MinRepeatedRuns:2,ConfidenceGates:map[string]MetricGate{"mrr":{Min:&min}}}
 	repeated:=RepeatedSummary{Domain:"retrieval",RunIDs:[]string{"a","b"},DatasetKind:DatasetKindSynthetic,DatasetVersion:"v1",DatasetFingerprint:"fp",Metrics:map[string]RepeatedMetricSummary{"mrr":{Direction:MetricHigherIsBetter,SamplesPerRun:10,CI95Lower:.75,CI95Upper:.85}}}
-	got,err:=DecideRelease([]Comparison{{Domain:"retrieval",BaselineRunID:"baseline",CandidateRunID:"a",DatasetKind:DatasetKindSynthetic,DatasetVersion:"v1",DatasetFingerprint:"fp",Metrics:map[string]MetricDelta{"mrr":{Regression:false}}},{Domain:"retrieval",BaselineRunID:"baseline",CandidateRunID:"b",DatasetKind:DatasetKindSynthetic,DatasetVersion:"v1",DatasetFingerprint:"fp",Metrics:map[string]MetricDelta{"ece":{Regression:false}}}},repeated,nil,nil,policy)
+	got,err:=DecideRelease([]Comparison{{Domain:"retrieval",BaselineRunID:"baseline",CandidateRunID:"a",DatasetKind:DatasetKindSynthetic,DatasetVersion:"v1",DatasetFingerprint:"fp",Metrics:map[string]MetricDelta{"mrr":{Regression:false}}},{Domain:"retrieval",BaselineRunID:"baseline",CandidateRunID:"b",DatasetKind:DatasetKindSynthetic,DatasetVersion:"v1",DatasetFingerprint:"fp",Metrics:map[string]MetricDelta{"mrr":{Regression:false}}}},repeated,nil,nil,policy)
 	if err!=nil{t.Fatal(err)}
 	if got.Status!=ReleaseInconclusive{t.Fatalf("expected inconclusive, got %+v",got)}
 }
@@ -34,7 +34,7 @@ func TestDecideReleaseInsufficientSamplesIsInconclusive(t *testing.T) {
 	min:=0.8
 	policy:=ReleasePolicy{MinRepeatedRuns:2,MinSamplesPerRun:50,ConfidenceGates:map[string]MetricGate{"mrr":{Min:&min}}}
 	repeated:=RepeatedSummary{Domain:"retrieval",RunIDs:[]string{"a","b"},DatasetKind:DatasetKindSynthetic,DatasetVersion:"v1",DatasetFingerprint:"fp",Metrics:map[string]RepeatedMetricSummary{"mrr":{Direction:MetricHigherIsBetter,SamplesPerRun:20,CI95Lower:.9,CI95Upper:.95}}}
-	got,err:=DecideRelease([]Comparison{{Domain:"retrieval",BaselineRunID:"baseline",CandidateRunID:"a",DatasetKind:DatasetKindSynthetic,DatasetVersion:"v1",DatasetFingerprint:"fp",Metrics:map[string]MetricDelta{}},{Domain:"retrieval",BaselineRunID:"baseline",CandidateRunID:"b",DatasetKind:DatasetKindSynthetic,DatasetVersion:"v1",DatasetFingerprint:"fp",Metrics:map[string]MetricDelta{}}},repeated,nil,nil,policy)
+	got,err:=DecideRelease([]Comparison{{Domain:"retrieval",BaselineRunID:"baseline",CandidateRunID:"a",DatasetKind:DatasetKindSynthetic,DatasetVersion:"v1",DatasetFingerprint:"fp",Metrics:map[string]MetricDelta{"mrr":{Regression:false}},{Domain:"retrieval",BaselineRunID:"baseline",CandidateRunID:"b",DatasetKind:DatasetKindSynthetic,DatasetVersion:"v1",DatasetFingerprint:"fp",Metrics:map[string]MetricDelta{"mrr":{Regression:false}}},repeated,nil,nil,policy)
 	if err!=nil{t.Fatal(err)}
 	if got.Status!=ReleaseInconclusive{t.Fatalf("expected inconclusive, got %+v",got)}
 }

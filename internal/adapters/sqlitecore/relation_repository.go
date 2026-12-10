@@ -26,6 +26,29 @@ func (r *relationRepository) CreateRelation(ctx context.Context, relation domain
 	return nil
 }
 
+
+func (r *relationRepository) GetRelation(ctx context.Context, id domain.RelationID) (domain.MemoryRelation, error) {
+	var relation domain.MemoryRelation
+	var relationID, fromID, toID, relationType, createdAt string
+	var metadataJSON []byte
+	err := r.q.QueryRowContext(ctx, `SELECT id, source_memory_id, target_memory_id,
+		relation_type, weight, metadata_json, created_at
+		FROM memory_relations WHERE id=?`, string(id)).Scan(
+		&relationID, &fromID, &toID, &relationType, &relation.Weight, &metadataJSON, &createdAt)
+	if err != nil {
+		if isNoRows(err) { return domain.MemoryRelation{}, notFound("memory relation") }
+		return domain.MemoryRelation{}, fmt.Errorf("get memory relation: %w", err)
+	}
+	relation.ID = domain.RelationID(relationID)
+	relation.From = domain.MemoryID(fromID)
+	relation.To = domain.MemoryID(toID)
+	relation.Type = domain.RelationType(relationType)
+	if relation.Metadata, err = decodeStringMap(metadataJSON); err != nil { return domain.MemoryRelation{}, err }
+	relation.CreatedAt, err = time.Parse(timestampLayout, createdAt)
+	if err != nil { return domain.MemoryRelation{}, fmt.Errorf("parse relation created_at: %w", err) }
+	return relation, nil
+}
+
 func (r *relationRepository) ListRelationsFrom(ctx context.Context, id domain.MemoryID, limit int) ([]domain.MemoryRelation, error) {
 	return r.list(ctx, "source_memory_id", id, limit)
 }

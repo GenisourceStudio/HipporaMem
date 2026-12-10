@@ -5,7 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
-	"sync/atomic"
+	"sync/atomic"\n\t"strings"
 	"testing"
 	"time"
 
@@ -166,5 +166,90 @@ func TestConsolidationNoopAndConflictAreRecordedAndReplayable(t *testing.T) {
 		if op.TargetMemoryID != "" || op.ResultObjectID != "consolidation:none" || op.PlanID != req.PlanID || op.ResultStatus != first.Status {
 			t.Fatalf("%s ledger does not preserve non-applied result: %+v", action, op)
 		}
+	}
+}
+
+type flakyConsolidationVectorIndexer struct {
+	indexCalls int
+	deleteCalls int
+	failIndexCalls int
+	failDeleteCalls int
+	indexed []domain.MemoryID
+	deleted []domain.MemoryID
+}
+func (f *flakyConsolidationVectorIndexer) IndexMemory(_ context.Context,m domain.Memory)error {
+	f.indexCalls++
+	if f.indexCalls<=f.failIndexCalls { return errors.New("simulated vector index outage") }
+	f.indexed=append(f.indexed,m.ID)
+	return nil
+}
+func (f *flakyConsolidationVectorIndexer) DeleteMemory(_ context.Context,id domain.MemoryID)error {
+	f.deleteCalls++
+	if f.deleteCalls<=f.failDeleteCalls { return errors.New("simulated vector delete outage") }
+	f.deleted=append(f.deleted,id)
+	return nil
+}
+
+func TestConsolidationReplayRepairsPostCommitVectorFailure(t *testing.T) {
+	ctx:=context.Background()
+	store,err:=sqlitecore.Open(ctx,filepath.Join(t.TempDir(),"vector-repair.db"))
+	if err!=nil { t.Fatal(err) }
+	defer store.Close()
+	var next atomic.Uint64
+	indexer:=&flakyConsolidationVectorIndexer{failIndexCalls:1}
+	executor:=application.NewConsolidationExecutor(store,func()(string,error){return fmt.Sprintf("repair-%d",next.Add(1)),nil},indexer)
+	req:=domain.ConsolidationRequest{
+		PlanID:"vector-repair-plan",Fingerprint:"vector-repair-fp",IdempotencyKey:"vector-repair/key",
+		Scope:domain.Scope{Type:domain.ScopePersonal},
+		Candidate:domain.MemoryCandidate{Type:"fact",Content:"canonical memory survives index outage",Confidence:.9,Importance:.7},
+		Action:domain.ConsolidationCreate,
+	}
+	first,err:=executor.ExecuteConsolidation(ctx,req)
+	if err==nil || !strings.Contains(err.Error(),"vector synchronization failed") { t.Fatalf("first execution error = %v",err) }
+	if first.ResultMemoryID=="" { t.Fatal("canonical commit result should be returned alongside index failure") }
+	memory,err:=store.GetMemory(ctx,first.ResultMemoryID)
+	if err!=nil || memory.Content!=req.Candidate.Content { t.Fatalf("canonical write missing after index failure: memory=%+v err=%v",memory,err) }
+
+	replayed,err:=executor.ExecuteConsolidation(ctx,req)
+	if err!=nil { t.Fatalf("replay should repair vector index: %v",err) }
+	if replayed.ResultMemoryID!=first.ResultMemoryID || !replayed.AppliedAt.Equal(first.AppliedAt) { t.Fatalf("replay result differs: first=%+v replay=%+v",first,replayed) }
+	if indexer.indexCalls!=2 || len(indexer.indexed)!=1 || indexer.indexed[0]!=first.ResultMemoryID {
+		t.Fatalf("vector repair calls=%d indexed=%v",indexer.indexCalls,indexer.indexed)
+	}
+	memories,err:=store.ListMemoriesForVectorIndex(ctx,"",10)
+	if err!=nil || len(memories)!=1 { t.Fatalf("replay duplicated canonical memory: count=%d err=%v",len(memories),err) }
+}
+
+func TestConsolidationReplayRepairsArchivedVectorDeletion(t *testing.T) {
+	ctx:=context.Background()
+	store,err:=sqlitecore.Open(ctx,filepath.Join(t.TempDir(),"vector-delete-repair.db"))
+	if err!=nil { t.Fatal(err) }
+	defer store.Close()
+	scope:=domain.Scope{Type:domain.ScopeProject,ID:"vector-merge"}
+	now:=time.Now().UTC()
+	for _,id:=range []domain.MemoryID{"vector-survivor","vector-duplicate"} {
+		m:=domain.Memory{ID:id,Type:"fact",Content:string(id),Scope:scope,Importance:.5,Confidence:.8,Status:domain.MemoryActive,CreatedAt:now,UpdatedAt:now}
+		if err:=store.CreateMemory(ctx,m);err!=nil { t.Fatal(err) }
+	}
+	var next atomic.Uint64
+	indexer:=&flakyConsolidationVectorIndexer{failDeleteCalls:1}
+	executor:=application.NewConsolidationExecutor(store,func()(string,error){return fmt.Sprintf("vector-merge-%d",next.Add(1)),nil},indexer)
+	proposed:=domain.MemoryCandidate{Type:"fact",Content:"merged survivor",Importance:.8,Confidence:.9}
+	req:=domain.ConsolidationRequest{
+		PlanID:"vector-merge-plan",Fingerprint:"vector-merge-fp",IdempotencyKey:"vector-merge/key",
+		Scope:scope,Action:domain.ConsolidationMerge,SurvivorID:"vector-survivor",Proposed:&proposed,
+		Candidate:domain.MemoryCandidate{Type:"fact",Content:"candidate",Importance:.5,Confidence:.5},
+		Targets:[]domain.ConsolidationTarget{
+			{MemoryID:"vector-survivor",Scope:scope,ExpectedUpdatedAt:now},
+			{MemoryID:"vector-duplicate",Scope:scope,ExpectedUpdatedAt:now},
+		},
+	}
+	_,err=executor.ExecuteConsolidation(ctx,req)
+	if err==nil || !strings.Contains(err.Error(),"vector synchronization failed") { t.Fatalf("first merge error = %v",err) }
+	duplicate,err:=store.GetMemory(ctx,"vector-duplicate")
+	if err!=nil || duplicate.Status!=domain.MemoryArchived { t.Fatalf("canonical merge did not commit: %+v err=%v",duplicate,err) }
+	if _,err:=executor.ExecuteConsolidation(ctx,req);err!=nil { t.Fatalf("merge replay did not repair index: %v",err) }
+	if indexer.deleteCalls!=2 || len(indexer.deleted)!=1 || indexer.deleted[0]!="vector-duplicate" {
+		t.Fatalf("vector delete repair calls=%d deleted=%v",indexer.deleteCalls,indexer.deleted)
 	}
 }

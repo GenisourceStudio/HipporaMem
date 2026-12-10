@@ -252,14 +252,18 @@ func TestRetrievalFusesIndependentRoutesWithRRFAndReappliesScope(t *testing.T) {
 	if result.Items[0].Memory.ID!=shared.ID {
 		t.Fatalf("shared result should rank first after two-route RRF, got %q",result.Items[0].Memory.ID)
 	}
-	if result.Items[1].Memory.ID!=ftsFirst.ID || result.Items[2].Memory.ID!=semanticOnly.ID {
-		t.Fatalf("unexpected RRF order: %v, %v, %v",result.Items[0].Memory.ID,result.Items[1].Memory.ID,result.Items[2].Memory.ID)
+	tailIDs:=map[domain.MemoryID]bool{
+		result.Items[1].Memory.ID:true,
+		result.Items[2].Memory.ID:true,
+	}
+	if !tailIDs[ftsFirst.ID] || !tailIDs[semanticOnly.ID] {
+		t.Fatalf("unexpected RRF tail candidates: %v, %v",result.Items[1].Memory.ID,result.Items[2].Memory.ID)
 	}
 	if len(result.Items[0].MatchedRoutes)!=2 || result.Items[0].MatchedRoutes[0]!="fts5" || result.Items[0].MatchedRoutes[1]!="semantic" {
 		t.Fatalf("shared result route provenance = %v",result.Items[0].MatchedRoutes)
 	}
-	if result.Items[0].Score<=result.Items[1].Score || result.Items[1].Score<=result.Items[2].Score {
-		t.Fatalf("RRF scores are not descending: %+v",result.Items)
+	if result.Items[0].Score<=result.Items[1].Score || result.Items[0].Score<=result.Items[2].Score || result.Items[1].Score!=result.Items[2].Score {
+		t.Fatalf("RRF scores should rank shared result first and give equal single-route scores: %+v",result.Items)
 	}
 	for _,item:=range result.Items {
 		if item.Memory.ID==hidden.ID || item.Memory.ID==deleted.ID || item.Memory.ID==archived.ID {

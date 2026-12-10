@@ -287,3 +287,16 @@ Restore verification now validates the output root before reading the manifest a
 - Regression tests cover an empty path, symlinked root, empty Records, and zero CreatedAt.
 
 These checks prevent directory aliases or structurally empty manifests from being treated as valid restores. They remain structural and consistency checks, not digital signatures or proof of authenticity.
+
+
+## Stage 5.6.37 — Archive Manifest Record Schema Integrity
+
+Archive manifest loading now rejects records with invalid structure or fields:
+
+- Report SHA-256 must be a valid 64-character hexadecimal digest.
+- OriginalDecisionID must be non-empty.
+- Status must be one of the three supported Reproduction states.
+- RecordedAt must be a valid RFC3339Nano timestamp.
+- Existing SchemaVersion, ReproductionID, ReportFile, and duplicate-ID checks remain enforced.
+
+Regression tests cover malformed digests, empty decision IDs, unknown statuses, and invalid timestamps. These checks run before archived report reads and snapshot alignment, preventing invalid manifest records from entering subsequent verification.

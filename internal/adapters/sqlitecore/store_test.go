@@ -113,7 +113,7 @@ func TestOperationAppendIsIdempotentAndDetectsKeyReuse(t *testing.T) {
 	if stored.ID != first.ID { t.Fatalf("stored operation ID = %q, want original %q", stored.ID, first.ID) }
 
 	conflict := replay
-	conflict.Summary = "different operation under reused key"
+	conflict.Fingerprint = "sha256:different-payload"
 	if err := store.AppendOperation(ctx, conflict); !errors.Is(err, ports.ErrIdempotencyConflict) {
 		t.Fatalf("key reuse error = %v, want ErrIdempotencyConflict", err)
 	}

@@ -2,6 +2,7 @@ package sqlitecore
 
 import (
 	"context"
+	"errors"
 	"testing"
 
 	"hippora/internal/core/domain"
@@ -56,9 +57,8 @@ func TestRelationRepositoryEnforcesEndpointsAndListsBothDirections(t *testing.T)
 		ID:"invalid-relation", From:"source", To:"missing", Type:domain.RelationRelatedTo, Weight:0.5,
 	})
 	if err == nil { t.Fatal("relation with a missing endpoint must fail foreign-key validation") }
-	if _, err := store.GetMemory(ctx, "missing"); err == nil || !isNotFound(err) {
-		if err == nil { t.Fatal("missing memory unexpectedly exists") }
+	if _, err := store.GetMemory(ctx, "missing"); !errors.Is(err, ports.ErrNotFound) {
+		t.Fatalf("missing memory error = %v, want ErrNotFound", err)
 	}
 }
 
-func isNotFound(err error) bool { return err != nil && (err == ports.ErrNotFound || contains(err.Error(), ports.ErrNotFound.Error())) }

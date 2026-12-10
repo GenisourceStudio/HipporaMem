@@ -56,9 +56,9 @@ func NewService(matcher consolidationports.Matcher, adjudicator consolidationpor
 	return &Service{matcher:matcher, adjudicator:adjudicator, executor:executor, options:options, plans:options.PlanRepository}, nil
 }
 
-// Prepare runs candidate matching and adjudication, then returns an immutable
-// revision-pinned Plan. Callers should persist this Plan before execution when
-// they need crash-safe retries; re-running Prepare can produce a new decision.
+// Prepare runs matching and adjudication, then persists and returns an immutable
+// revision-pinned Plan when a PlanRepository is configured. Re-running Prepare
+// can produce a different decision and must not be used as a retry mechanism.
 func (s *Service) Prepare(ctx context.Context, scope core.Scope, candidate core.MemoryCandidate, idempotencyKey string) (consolidation.Plan, error) {
 	if err := s.ready(); err != nil { return consolidation.Plan{}, err }
 	if err := scope.Validate(); err != nil { return consolidation.Plan{}, fmt.Errorf("invalid consolidation scope: %w", err) }
@@ -112,6 +112,20 @@ func (s *Service) ExecutePlan(ctx context.Context, plan consolidation.Plan, idem
 	if idempotencyKey=="" { return Result{},errors.New("consolidation idempotency key is required") }
 	if plan.ID!=stablePlanID(idempotencyKey) { return Result{},ErrPlanKeyMismatch }
 	if err:=plan.Validate(); err!=nil { return Result{},fmt.Errorf("validate consolidation plan: %w",err) }
+	var stored consolidation.PlanRecord
+	var err error
+	if s.plans != nil {
+		stored, err = s.plans.Get(ctx, plan.ID)
+		if err != nil { return Result{}, fmt.Errorf("load persisted consolidation plan: %w", err) }
+		storedFingerprint, fingerprintErr := stored.Plan.Fingerprint()
+		submittedFingerprint, submittedErr := plan.Fingerprint()
+		if fingerprintErr != nil || submittedErr != nil || storedFingerprint != submittedFingerprint {
+			return Result{}, errors.New("submitted consolidation plan differs from persisted immutable plan")
+		}
+		if stored.Status != consolidation.PlanPrepared && stored.Status != consolidation.PlanApplied {
+			return Result{}, ErrPlanNotExecutable
+		}
+	}
 	fingerprint,err:=plan.Fingerprint()
 	if err!=nil { return Result{},fmt.Errorf("fingerprint consolidation plan: %w",err) }
 

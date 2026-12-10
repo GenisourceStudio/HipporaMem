@@ -54,6 +54,12 @@ func Open(ctx context.Context, path string) (*Store, error) {
 		_ = db.Close()
 		return nil, fmt.Errorf("enable SQLite WAL: %w", err)
 	}
+	if !inMemory && !strings.HasPrefix(path, "file:") {
+		if err := os.Chmod(path, 0o600); err != nil {
+			_ = db.Close()
+			return nil, fmt.Errorf("restrict Core database file permissions: %w", err)
+		}
+	}
 	s := &Store{db: db}
 	if err := s.Migrate(ctx); err != nil { _ = db.Close(); return nil, err }
 	return s, nil

@@ -1,0 +1,134 @@
+// Package sqlitecore implements the Core Storage Port using SQLite.
+package sqlitecore
+
+import (
+	"context"
+	"database/sql"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+
+	_ "modernc.org/sqlite"
+
+	"hippora/internal/core/domain"
+	"hippora/internal/core/ports"
+)
+
+type sqlExecutor interface {
+	ExecContext(context.Context, string, ...any) (sql.Result, error)
+	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
+	QueryRowContext(context.Context, string, ...any) *sql.Row
+}
+
+type Store struct { db *sql.DB }
+
+type transaction struct { q *sql.Tx }
+
+func Open(ctx context.Context, path string) (*Store, error) {
+	if strings.TrimSpace(path) == "" { return nil, fmt.Errorf("sqlite database path is required") }
+	inMemory := path == ":memory:" || strings.HasPrefix(path, "file::memory:") || strings.Contains(path, "mode=memory")
+	if !inMemory && !strings.HasPrefix(path, "file:") {
+		if dir := filepath.Dir(path); dir != "." {
+			if err := os.MkdirAll(dir, 0o700); err != nil { return nil, fmt.Errorf("create database directory: %w", err) }
+		}
+	}
+	dsn := path
+	if path == ":memory:" { dsn = "file:hipporacore?mode=memory&cache=shared" }
+	sep := "?"
+	if strings.Contains(dsn, "?") { sep = "&" }
+	dsn += sep + "_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)"
+
+	db, err := sql.Open("sqlite", dsn)
+	if err != nil { return nil, fmt.Errorf("open core sqlite: %w", err) }
+	if inMemory {
+		db.SetMaxOpenConns(1)
+		db.SetMaxIdleConns(1)
+	} else {
+		db.SetMaxOpenConns(4)
+		db.SetMaxIdleConns(4)
+	}
+	if err := db.PingContext(ctx); err != nil { _ = db.Close(); return nil, fmt.Errorf("ping core sqlite: %w", err) }
+	if err := rejectLegacyDatabase(ctx, db); err != nil { _ = db.Close(); return nil, err }
+	if _, err := db.ExecContext(ctx, "PRAGMA journal_mode=WAL"); err != nil {
+		_ = db.Close()
+		return nil, fmt.Errorf("enable SQLite WAL: %w", err)
+	}
+	s := &Store{db: db}
+	if err := s.Migrate(ctx); err != nil { _ = db.Close(); return nil, err }
+	return s, nil
+}
+
+func rejectLegacyDatabase(ctx context.Context, db *sql.DB) error {
+	hasCore, err := hasTable(ctx, db, "core_schema_migrations")
+	if err != nil { return err }
+	if hasCore { return nil }
+	for _, name := range []string{"schema_migrations", "events", "jobs", "memory_versions", "summary_pending", "summaries"} {
+		exists, err := hasTable(ctx, db, name)
+		if err != nil { return err }
+		if exists {
+			return fmt.Errorf("incompatible prototype database detected (table %q); use a fresh database path; Core refactor does not migrate old data", name)
+		}
+	}
+	exists, err := hasTable(ctx, db, "memories")
+	if err != nil { return err }
+	if exists { return fmt.Errorf("database already contains a non-Core memories table; use a fresh database path") }
+	return nil
+}
+
+func hasTable(ctx context.Context, q sqlExecutor, name string) (bool, error) {
+	var count int
+	err := q.QueryRowContext(ctx, "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name=?", name).Scan(&count)
+	if err != nil { return false, fmt.Errorf("inspect SQLite table %q: %w", name, err) }
+	return count > 0, nil
+}
+
+func (s *Store) Close() error { return s.db.Close() }
+
+func (s *Store) Migrate(ctx context.Context) error { return migrate(ctx, s.db) }
+
+func (s *Store) WithinTransaction(ctx context.Context, fn func(ports.Transaction) error) error {
+	if fn == nil { return fmt.Errorf("transaction callback is required") }
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil { return fmt.Errorf("begin core transaction: %w", err) }
+	defer func() { _ = tx.Rollback() }()
+	if err := fn(&transaction{q: tx}); err != nil { return err }
+	if err := tx.Commit(); err != nil { return fmt.Errorf("commit core transaction: %w", err) }
+	return nil
+}
+
+func (s *Store) Memories() ports.MemoryRepository { return &memoryRepository{q: s.db} }
+func (s *Store) Relations() ports.RelationRepository { return &relationRepository{q: s.db} }
+func (s *Store) Operations() ports.OperationRepository { return &operationRepository{q: s.db} }
+
+func (t *transaction) Memories() ports.MemoryRepository { return &memoryRepository{q: t.q} }
+func (t *transaction) Relations() ports.RelationRepository { return &relationRepository{q: t.q} }
+func (t *transaction) Operations() ports.OperationRepository { return &operationRepository{q: t.q} }
+
+func (s *Store) CreateMemory(ctx context.Context, m domain.Memory) error {
+	return s.WithinTransaction(ctx, func(tx ports.Transaction) error { return tx.Memories().CreateMemory(ctx, m) })
+}
+func (s *Store) GetMemory(ctx context.Context, id domain.MemoryID) (domain.Memory, error) {
+	return s.Memories().GetMemory(ctx, id)
+}
+func (s *Store) UpdateMemory(ctx context.Context, m domain.Memory) error {
+	return s.WithinTransaction(ctx, func(tx ports.Transaction) error { return tx.Memories().UpdateMemory(ctx, m) })
+}
+func (s *Store) CreateRelation(ctx context.Context, r domain.MemoryRelation) error {
+	return s.WithinTransaction(ctx, func(tx ports.Transaction) error { return tx.Relations().CreateRelation(ctx, r) })
+}
+func (s *Store) ListRelationsFrom(ctx context.Context, id domain.MemoryID, limit int) ([]domain.MemoryRelation, error) {
+	return s.Relations().ListRelationsFrom(ctx, id, limit)
+}
+func (s *Store) ListRelationsTo(ctx context.Context, id domain.MemoryID, limit int) ([]domain.MemoryRelation, error) {
+	return s.Relations().ListRelationsTo(ctx, id, limit)
+}
+func (s *Store) AppendOperation(ctx context.Context, o domain.MemoryOperation) error {
+	return s.WithinTransaction(ctx, func(tx ports.Transaction) error { return tx.Operations().AppendOperation(ctx, o) })
+}
+func (s *Store) FindOperationByIdempotencyKey(ctx context.Context, key string) (domain.MemoryOperation, error) {
+	return s.Operations().FindOperationByIdempotencyKey(ctx, key)
+}
+
+var _ ports.CoreStorage = (*Store)(nil)
+var _ ports.Transaction = (*transaction)(nil)

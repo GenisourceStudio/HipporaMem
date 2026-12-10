@@ -2,6 +2,7 @@ package domain
 
 import (
 	"errors"
+	"math"
 	"fmt"
 	"time"
 )
@@ -65,8 +66,8 @@ func (m Memory) Validate() error {
 	if m.Type == "" { return errors.New("memory type is required") }
 	if m.Content == "" { return errors.New("memory content is required") }
 	if err := m.Scope.Validate(); err != nil { return fmt.Errorf("invalid memory scope: %w", err) }
-	if m.Importance < 0 || m.Importance > 1 { return errors.New("importance must be within [0,1]") }
-	if m.Confidence < 0 || m.Confidence > 1 { return errors.New("confidence must be within [0,1]") }
+	if math.IsNaN(m.Importance) || math.IsInf(m.Importance, 0) || m.Importance < 0 || m.Importance > 1 { return errors.New("importance must be within [0,1]") }
+	if math.IsNaN(m.Confidence) || math.IsInf(m.Confidence, 0) || m.Confidence < 0 || m.Confidence > 1 { return errors.New("confidence must be within [0,1]") }
 	switch m.Status {
 	case MemoryActive, MemoryArchived, MemoryDeleted:
 	default:

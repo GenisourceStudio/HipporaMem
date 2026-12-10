@@ -43,7 +43,7 @@ func TestDecideReleaseLowerIsBetterConfidenceGate(t *testing.T) {
 	max:=.1
 	policy:=ReleasePolicy{MinRepeatedRuns:2,ConfidenceGates:map[string]MetricGate{"ece":{Max:&max}}}
 	repeated:=RepeatedSummary{Domain:"retrieval",RunIDs:[]string{"a","b"},DatasetKind:DatasetKindSynthetic,DatasetVersion:"v1",DatasetFingerprint:"fp",Metrics:map[string]RepeatedMetricSummary{"ece":{Direction:MetricLowerIsBetter,SamplesPerRun:100,CI95Lower:.04,CI95Upper:.08}}}
-	got,err:=DecideRelease([]Comparison{{Domain:"retrieval",CandidateRunID:"a",DatasetKind:DatasetKindSynthetic,DatasetVersion:"v1",DatasetFingerprint:"fp",Metrics:map[string]MetricDelta{}}},repeated,nil,nil,policy)
+	got,err:=DecideRelease([]Comparison{{Domain:"retrieval",CandidateRunID:"a",DatasetKind:DatasetKindSynthetic,DatasetVersion:"v1",DatasetFingerprint:"fp",Metrics:map[string]MetricDelta{}},{Domain:"retrieval",CandidateRunID:"b",DatasetKind:DatasetKindSynthetic,DatasetVersion:"v1",DatasetFingerprint:"fp",Metrics:map[string]MetricDelta{}}},repeated,nil,nil,policy)
 	if err!=nil{t.Fatal(err)}
 	if got.Status!=ReleaseApproved{t.Fatalf("expected approved, got %+v",got)}
 }

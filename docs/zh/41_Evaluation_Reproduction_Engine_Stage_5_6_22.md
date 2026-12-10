@@ -199,3 +199,17 @@ go run ./cmd/eval-registry \
 验证器检查 Manifest Schema、来源摘要格式、重复 ID、受限文件名、报告文件存在性及 SHA-256，并返回 total / verified / failed / failures。CI 覆盖恢复后验证及报告被篡改时的失败路径。
 
 Restore Manifest 是可审计的完整性清单，不是数字签名。来源 Archive Manifest 的摘要只能标识恢复时读取到的清单字节；如果攻击者能同时修改恢复报告和 Restore Manifest，SHA-256 本身不能提供真实性或防篡改保证。
+
+## Stage 5.6.30 — Restore Identity & Provenance Verification
+
+恢复清单进一步扩展为可独立核验的来源记录。每个恢复项除文件名和 SHA-256 外，还包含原始 Decision ID、Status、Reason Code、RecordedAt。
+
+`verify-restored-reproduction-history` 现在会：
+1. 校验恢复文件 SHA-256；
+2. 解析 Reproduction Report，校验 Schema、Decision ID、Status 和 Reason Code；
+3. 解析原始 RecordedAt，并按 History Registry 的规则重新计算 Reproduction ID（报告摘要 + UTC RFC3339Nano 时间）；
+4. 拒绝身份字段被修改、时间格式非法、Status 非法或 ID 与来源信息不匹配的记录。
+
+因此，恢复目录不再只是“若干哈希正确的 JSON 文件”，而是包含足以重新验证 Reproduction History 身份关系的元数据。测试覆盖篡改恢复清单中的 Status 后验证失败。
+
+边界：该验证只能证明报告与恢复清单内部记录一致，不能证明恢复清单最初由可信主体签发。攻击者若能同时重写报告和清单，仍可重新计算哈希；没有数字签名或外部可信锚点时，不提供真实性保证。

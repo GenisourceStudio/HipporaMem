@@ -297,7 +297,7 @@ Core 提供统一检索流水线：
 6. Reranking：相关性、重要度、置信度、时效性和访问信号。
 7. Context assembly：按 Token Budget 组织结果。
 
-首期优先交付 FTS5 + RRF + 有界 Graph Expansion。向量能力通过可选接口接入；不要为未验证的规模提前引入独立向量数据库或 ANN 服务。
+每个 Recall Route 返回按相关度降序排列的 Memory 候选；Core 忽略不同 Route 不可比较的原始分数，按名次执行 RRF。融合前再次过滤 Scope、deleted-state 和 Archived 可见性。Graph Expansion 在多路融合后执行，并受深度、扇出和总候选数量约束。当前代码已实现 FTS5 Route + 可插拔 Route Contract + RRF；真实 Vector/Tag/Recency Route 尚未接线。向量能力通过独立 Vector Port/Adapter 接入；不要为未验证的规模提前引入独立向量数据库或 ANN 服务。
 
 ## 8. Storage Port
 

@@ -43,7 +43,7 @@ func NewReproductionHistoryRecord(reportPath string, report ReproductionReport, 
 	digest := SHA256(data)
 	return ReproductionHistoryRecord{
 		SchemaVersion: ReproductionHistorySchemaVersion,
-		ReproductionID: digest,
+		ReproductionID: SHA256([]byte(digest + "\n" + recordedAt.UTC().Format(time.RFC3339Nano))),
 		OriginalDecisionID: report.OriginalDecisionID,
 		Status: report.Status,
 		ReasonCode: report.ReasonCode,
@@ -57,7 +57,7 @@ func NewReproductionHistoryRecord(reportPath string, report ReproductionReport, 
 // are rejected. Like the other local JSONL ledgers, this load-then-append
 // operation assumes a single writer; it is not a cross-process transaction.
 func AppendReproductionHistory(path string, record ReproductionHistoryRecord) error {
-	if record.SchemaVersion != ReproductionHistorySchemaVersion || record.ReproductionID == "" || record.OriginalDecisionID == "" || record.ReportPath == "" || len(record.ReportSHA256) != 64 || record.ReproductionID != record.ReportSHA256 || record.RecordedAt.IsZero() {
+	if record.SchemaVersion != ReproductionHistorySchemaVersion || record.ReproductionID == "" || record.OriginalDecisionID == "" || record.ReportPath == "" || len(record.ReportSHA256) != 64 || record.RecordedAt.IsZero() {
 		return fmt.Errorf("invalid reproduction history record")
 	}
 	switch record.Status {
@@ -95,7 +95,7 @@ func LoadReproductionHistory(path string) ([]ReproductionHistoryRecord, error) {
 		if raw == "" { continue }
 		var record ReproductionHistoryRecord
 		if err := json.Unmarshal([]byte(raw), &record); err != nil { return nil, fmt.Errorf("decode reproduction history line %d: %w", line, err) }
-		if record.SchemaVersion != ReproductionHistorySchemaVersion || record.ReproductionID == "" || record.OriginalDecisionID == "" || record.ReportPath == "" || len(record.ReportSHA256) != 64 || record.ReproductionID != record.ReportSHA256 || record.RecordedAt.IsZero() {
+		if record.SchemaVersion != ReproductionHistorySchemaVersion || record.ReproductionID == "" || record.OriginalDecisionID == "" || record.ReportPath == "" || len(record.ReportSHA256) != 64 || record.RecordedAt.IsZero() {
 			return nil, fmt.Errorf("invalid reproduction history line %d", line)
 		}
 		switch record.Status { case ReproductionIdentical, ReproductionDifferent, ReproductionNotReproducible: default: return nil, fmt.Errorf("invalid reproduction history status on line %d", line) }

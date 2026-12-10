@@ -247,6 +247,22 @@ jobs:
             -reproduction-report /tmp/release-reproduction.json > /tmp/release-reproduction-output.json
           jq -e '.report.status == "IDENTICAL" and .report.reason_code == "REPLAY_EVIDENCE_IDENTICAL"' /tmp/release-reproduction-output.json
           test -s /tmp/release-reproduction.json
+          REPRODUCTION_ID=$(jq -r '.history_record.reproduction_id' /tmp/release-reproduction-output.json)
+          go run ./cmd/eval-registry \
+            -command reproduction-history \
+            -reproduction-registry /tmp/reproduction-history.jsonl \
+            -decision-id "$RELEASE_DECISION_ID" > /tmp/reproduction-history.json
+          jq -e 'length == 1' /tmp/reproduction-history.json
+          go run ./cmd/eval-registry \
+            -command inspect-reproduction \
+            -reproduction-registry /tmp/reproduction-history.jsonl \
+            -reproduction-id "$REPRODUCTION_ID" > /tmp/inspected-reproduction.json
+          jq -e '.report.original_decision_id == "'"$RELEASE_DECISION_ID"'"' /tmp/inspected-reproduction.json
+          go run ./cmd/eval-registry \
+            -command verify-reproduction \
+            -reproduction-registry /tmp/reproduction-history.jsonl \
+            -reproduction-id "$REPRODUCTION_ID" > /tmp/verified-reproduction.json
+          jq -e '.verified == true' /tmp/verified-reproduction.json
           cat > /tmp/provenance-dataset.jsonl <<'EOF'
           {"version":"provenance-v1","case":{"id":"case-1","description":"A synthetic no-op fixture","expected_action":"noop"}}
           EOF

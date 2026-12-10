@@ -108,6 +108,13 @@ func LoadReproductionHistory(path string) ([]ReproductionHistoryRecord, error) {
 }
 
 func QueryReproductionHistory(path string, filter ReproductionHistoryFilter) ([]ReproductionHistoryRecord, error) {
+	if filter.Status != "" {
+		switch filter.Status {
+		case ReproductionIdentical, ReproductionDifferent, ReproductionNotReproducible:
+		default:
+			return nil, fmt.Errorf("invalid reproduction status filter %q", filter.Status)
+		}
+	}
 	records, err := LoadReproductionHistory(path)
 	if os.IsNotExist(err) { return []ReproductionHistoryRecord{}, nil }
 	if err != nil { return nil, err }

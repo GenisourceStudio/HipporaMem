@@ -278,7 +278,7 @@ func VerifyReproductionRestore(outputDir string) (ReproductionRestoreVerificatio
 			result.Failures = append(result.Failures, fmt.Sprintf("%s: report identity mismatch", record.ReproductionID))
 			continue
 		}
-		expectedID := SHA256([]byte(digest + "\\n" + recordedAt.UTC().Format(time.RFC3339Nano)))
+		expectedID := SHA256([]byte(digest + "\n" + recordedAt.UTC().Format(time.RFC3339Nano)))
 		if expectedID != record.ReproductionID {
 			result.Failed++
 			result.Failures = append(result.Failures, fmt.Sprintf("%s: reproduction ID mismatch", record.ReproductionID))

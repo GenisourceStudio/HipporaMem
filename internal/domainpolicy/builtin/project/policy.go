@@ -18,11 +18,26 @@ var memoryTypes = map[string]bool{
 	"lesson_learned":true,
 }
 
-type Policy struct { projectID string }
+type Policy struct {
+	projectID string
+	workspaceProjects map[string]string
+}
 
 func New(projectID string) (*Policy,error) {
 	if projectID == "" { return nil,errors.New("Project Development policy requires a project ID") }
 	return &Policy{projectID:projectID},nil
+}
+
+// NewWorkspaceMapped resolves project scope from normalized session metadata.
+// Keys are canonical workspace paths supplied by the Agent Adapter.
+func NewWorkspaceMapped(workspaceProjects map[string]string) (*Policy,error) {
+	if len(workspaceProjects)==0 { return nil,errors.New("workspace-to-project mapping must not be empty") }
+	mapping:=make(map[string]string,len(workspaceProjects))
+	for workspace,projectID:=range workspaceProjects {
+		if workspace=="" || projectID=="" { return nil,errors.New("workspace paths and project IDs must not be empty") }
+		mapping[workspace]=projectID
+	}
+	return &Policy{workspaceProjects:mapping},nil
 }
 
 func (p *Policy) Name() string { return "project_development" }
@@ -37,8 +52,15 @@ func (p *Policy) ShouldProcess(event policycontract.EventContext) bool {
 }
 
 func (p *Policy) ResolveScope(_ policycontract.EventContext) (domain.Scope,error) {
-	if p == nil || p.projectID == "" { return domain.Scope{},errors.New("Project Development policy is not configured") }
-	scope:=domain.Scope{Type:domain.ScopeProject,ID:p.projectID}
+	if p==nil { return domain.Scope{},errors.New("Project Development policy is not configured") }
+	projectID:=p.projectID
+	if projectID=="" {
+		workspace:=context.Metadata["workspace_path"]
+		mapped,ok:=p.workspaceProjects[workspace]
+		if !ok { return domain.Scope{},fmt.Errorf("no project is mapped for workspace %q",workspace) }
+		projectID=mapped
+	}
+	scope:=domain.Scope{Type:domain.ScopeProject,ID:projectID}
 	return scope,scope.Validate()
 }
 

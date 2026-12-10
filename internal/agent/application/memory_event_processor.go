@@ -68,7 +68,7 @@ func (p *MemoryEventProcessor) Process(ctx context.Context,event contract.Sessio
 		EventType:event.EventType,
 		Actor:event.Actor,
 		Content:event.Content,
-		Metadata:copyMetadata(event.Metadata),
+		Metadata:safeExtractionMetadata(event.Metadata),
 	})
 	if err!=nil { return fmt.Errorf("extract memory candidates using %s policy: %w",p.policy.Name(),err) }
 	if len(candidates)>p.maxCandidates {
@@ -125,6 +125,23 @@ func toPolicyContext(event contract.SessionEvent) policycontract.EventContext {
 		SourceRef:event.Source.URI+"#"+event.Source.RecordID,
 		Metadata:copyMetadata(event.Metadata),
 	}
+}
+
+
+func safeExtractionMetadata(input map[string]string) map[string]string {
+	// Only adapter-specific semantic labels are sent to the LLM. Local paths,
+	// cursors, fingerprints, and arbitrary metadata are excluded by default.
+	allowed:=map[string]bool{
+		"pi.entry_type":true,
+		"pi.parent_id":true,
+		"pi.custom_type":true,
+		"source_format":true,
+	}
+	output:=make(map[string]string)
+	for key,value:=range input {
+		if allowed[key] { output[key]=value }
+	}
+	return output
 }
 
 func copyMetadata(input map[string]string) map[string]string {

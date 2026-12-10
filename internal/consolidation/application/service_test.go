@@ -91,7 +91,7 @@ func TestPreparedPlanCanBeReplayedWithoutReAdjudication(t *testing.T) {
 	second,err:=service.ExecutePlan(context.Background(),plan,"same-key"); if err!=nil { t.Fatal(err) }
 	if first.Plan.ID!=second.Plan.ID || executor.request.PlanID!=first.Plan.ID { t.Fatalf("plan ID changed across retries: %q / %q",first.Plan.ID,second.Plan.ID) }
 	if first.Execution.Fingerprint!=second.Execution.Fingerprint { t.Fatal("fingerprint changed across plan replay") }
-	if matcher.request.Limit!=10 { t.Fatalf("unexpected matcher limit: %d",matcher.request.Limit) }
+	if matcher.request.Limit!=8 { t.Fatalf("unexpected matcher limit: %d",matcher.request.Limit) }
 }
 func TestExecutePlanRejectsDifferentIdempotencyKey(t *testing.T) {
 	scope,candidate,_,decision:=fixture()

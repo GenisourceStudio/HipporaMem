@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"hippora/internal/adapters/sqlitecore"
 	"hippora/internal/adapters/sqlitevector"
@@ -136,7 +137,7 @@ func TestVectorIndexTracksMemoryUpdateArchiveRestoreAndDelete(t *testing.T) {
 	memory:=createMemory(t,f,"vector-lifecycle","nebula memory architecture",scope)
 
 	updatedContent:="quasar storage architecture"
-	updated,err:=f.service.Update(ctx,memory.ID,coreapp.UpdateMemoryInput{
+	_,err:=f.service.Update(ctx,memory.ID,coreapp.UpdateMemoryInput{
 		Content:&updatedContent,IdempotencyKey:"vector-update",
 	})
 	if err!=nil { t.Fatalf("update and re-index Memory: %v",err) }
@@ -217,7 +218,7 @@ func TestVectorIndexFailureDoesNotRollbackMemoryAndRetryRepairsIndex(t *testing.
 	if first.Memory.ID=="" { t.Fatal("Create should return committed Memory alongside derived-index error") }
 
 	// Canonical Memory and Operation are committed although vector indexing failed.
-	canonical,loadErr:=f.store.GetMemory(ctx,first.Memory.ID)
+	_,loadErr:=f.store.GetMemory(ctx,first.Memory.ID)
 	if loadErr!=nil { t.Fatalf("canonical Memory was rolled back: %v",loadErr) }
 	f.embedder.fail=false
 	replayed,err:=f.service.Create(ctx,input)

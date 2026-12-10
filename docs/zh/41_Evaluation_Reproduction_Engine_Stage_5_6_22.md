@@ -180,3 +180,22 @@ go run ./cmd/eval-registry \
 可移植性由 CI 验证：将整个归档目录移动到另一个路径后，仍可检查并恢复报告。归档 manifest 与 snapshot 使用归档目录内部相对路径；快照中的 `source_registry_path` 仅用于 provenance 说明，不是恢复所需路径。恢复结果不包含 Registry 的原始字节，因此不能宣称是原始 Registry 的精确还原。
 
 该实现面向单机本地文件系统。临时目录与目标目录位于同一父目录，以利用同一文件系统内的目录重命名；不提供跨文件系统复制原子性、跨进程锁或远程对象存储。
+
+## Stage 5.6.29 — Restore Provenance Manifest & Verification
+
+每次恢复现在会在目标目录生成 `restore-manifest.json`，记录：
+- Restore Manifest Schema Version 与 UTC 创建时间；
+- 来源 Archive Manifest 的 SHA-256；
+- 每个恢复的 Reproduction ID、文件名及恢复后文件的 SHA-256。
+
+可以在不访问原始 Archive 的情况下验证恢复结果：
+
+```bash
+go run ./cmd/eval-registry \
+  -command verify-restored-reproduction-history \
+  -restore-dir artifacts/restored-reproductions
+```
+
+验证器检查 Manifest Schema、来源摘要格式、重复 ID、受限文件名、报告文件存在性及 SHA-256，并返回 total / verified / failed / failures。CI 覆盖恢复后验证及报告被篡改时的失败路径。
+
+Restore Manifest 是可审计的完整性清单，不是数字签名。来源 Archive Manifest 的摘要只能标识恢复时读取到的清单字节；如果攻击者能同时修改恢复报告和 Restore Manifest，SHA-256 本身不能提供真实性或防篡改保证。

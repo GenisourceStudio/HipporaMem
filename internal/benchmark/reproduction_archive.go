@@ -1,0 +1,111 @@
+package benchmark
+
+import (
+	"bufio"
+	"encoding/json"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+)
+
+const ReproductionArchiveSchemaVersion = "reproduction-archive-v1"
+
+type ReproductionArchiveRecord struct {
+	SchemaVersion string `json:"schema_version"`
+	ReproductionID string `json:"reproduction_id"`
+	OriginalDecisionID string `json:"original_decision_id"`
+	Status ReproductionStatus `json:"status"`
+	ReasonCode string `json:"reason_code"`
+	ReportFile string `json:"report_file"`
+	ReportSHA256 string `json:"report_sha256"`
+	RecordedAt string `json:"recorded_at"`
+}
+
+type ReproductionArchiveResult struct {
+	Total int `json:"total"`
+	Archived int `json:"archived"`
+	AlreadyArchived int `json:"already_archived"`
+}
+
+type ReproductionArchiveVerification struct {
+	Total int `json:"total"`
+	Verified int `json:"verified"`
+	Failed int `json:"failed"`
+	Failures []ReproductionHistoryVerificationFailure `json:"failures,omitempty"`
+}
+
+// ArchiveReproductionHistory copies verified reports into an archive directory
+// and appends portable relative-path entries to its manifest. Source history
+// and reports are never modified.
+func ArchiveReproductionHistory(historyPath, archiveDir string) (ReproductionArchiveResult, error) {
+	if strings.TrimSpace(archiveDir)=="" { return ReproductionArchiveResult{}, fmt.Errorf("archive directory is required") }
+	records, err := LoadReproductionHistory(historyPath)
+	if err != nil { return ReproductionArchiveResult{}, fmt.Errorf("load reproduction history: %w",err) }
+	if err:=os.MkdirAll(archiveDir,0o755);err!=nil{return ReproductionArchiveResult{},err}
+	manifest:=filepath.Join(archiveDir,"manifest.jsonl")
+	archived,err:=loadReproductionArchive(manifest)
+	if err!=nil{return ReproductionArchiveResult{},err}
+	byID:=make(map[string]ReproductionArchiveRecord,len(archived))
+	for _,r:=range archived{byID[r.ReproductionID]=r}
+	result:=ReproductionArchiveResult{Total:len(records)}
+	for _,record:=range records{
+		if _,err:=verifyReproductionHistoryRecord(record);err!=nil{return result,fmt.Errorf("verify reproduction %s before archive: %w",record.ReproductionID,err)}
+		file:=record.ReproductionID+".json"
+		dest:=filepath.Join(archiveDir,file)
+		if old,ok:=byID[record.ReproductionID];ok{
+			if old.ReportSHA256!=record.ReportSHA256 || old.ReportFile!=file{return result,fmt.Errorf("archive entry conflicts for reproduction %q",record.ReproductionID)}
+			data,err:=os.ReadFile(dest);if err!=nil{return result,fmt.Errorf("read archived report: %w",err)}
+			if SHA256(data)!=record.ReportSHA256{return result,fmt.Errorf("archived report hash mismatch for %q",record.ReproductionID)}
+			result.AlreadyArchived++;continue
+		}
+		if err:=copyVerifiedReport(record.ReportPath,dest,record.ReportSHA256);err!=nil{return result,fmt.Errorf("archive reproduction %s: %w",record.ReproductionID,err)}
+		entry:=ReproductionArchiveRecord{SchemaVersion:ReproductionArchiveSchemaVersion,ReproductionID:record.ReproductionID,OriginalDecisionID:record.OriginalDecisionID,Status:record.Status,ReasonCode:record.ReasonCode,ReportFile:file,ReportSHA256:record.ReportSHA256,RecordedAt:record.RecordedAt.UTC().Format(time.RFC3339Nano)}
+		if err:=appendReproductionArchive(manifest,entry);err!=nil{return result,err}
+		byID[entry.ReproductionID]=entry
+		result.Archived++
+	}
+	return result,nil
+}
+
+func copyVerifiedReport(source,dest,wantHash string) error {
+	in,err:=os.Open(source);if err!=nil{return err};defer in.Close()
+	f,err:=os.OpenFile(dest,os.O_CREATE|os.O_EXCL|os.O_WRONLY,0o600)
+	if err!=nil{
+		if !os.IsExist(err){return err}
+		data,e:=os.ReadFile(dest);if e!=nil{return e};if SHA256(data)!=wantHash{return fmt.Errorf("destination already exists with different content")};return nil
+	}
+	ok:=false
+	defer func(){if !ok{_ = os.Remove(dest)}}()
+	h:=newSHA256Writer()
+	if _,err:=io.Copy(io.MultiWriter(f,h),in);err!=nil{_ = f.Close();return err}
+	if err:=f.Sync();err!=nil{_ = f.Close();return err}
+	if err:=f.Close();err!=nil{return err}
+	if h.Sum()!=wantHash{return fmt.Errorf("source report hash changed during archive copy")}
+	ok=true
+	return nil
+}
+
+func appendReproductionArchive(path string,record ReproductionArchiveRecord)error{
+	data,err:=json.Marshal(record);if err!=nil{return err}
+	f,err:=os.OpenFile(path,os.O_CREATE|os.O_APPEND|os.O_WRONLY,0o600);if err!=nil{return err}
+	defer f.Close()
+	if _,err:=f.Write(append(data,'\n'));err!=nil{return err}
+	return f.Sync()
+}
+
+func loadReproductionArchive(path string)([]ReproductionArchiveRecord,error){
+	f,err:=os.Open(path);if os.IsNotExist(err){return []ReproductionArchiveRecord{},nil};if err!=nil{return nil,err};defer f.Close()
+	var out []ReproductionArchiveRecord;seen:=map[string]bool{};scanner:=bufio.NewScanner(f);scanner.Buffer(make([]byte,4096),4*1024*1024)
+	for line:=1;scanner.Scan();line++{raw:=strings.TrimSpace(scanner.Text());if raw==""{continue};var r ReproductionArchiveRecord;if err:=json.Unmarshal([]byte(raw),&r);err!=nil{return nil,fmt.Errorf("decode archive manifest line %d: %w",line,err)};if r.SchemaVersion!=ReproductionArchiveSchemaVersion||r.ReproductionID==""||r.ReportFile==""||filepath.Base(r.ReportFile)!=r.ReportFile||len(r.ReportSHA256)!=64||seen[r.ReproductionID]{return nil,fmt.Errorf("invalid or duplicate archive manifest line %d",line)};seen[r.ReproductionID]=true;out=append(out,r)}
+	if err:=scanner.Err();err!=nil{return nil,err};return out,nil
+}
+
+func VerifyReproductionArchive(archiveDir string)(ReproductionArchiveVerification,error){
+	manifest:=filepath.Join(archiveDir,"manifest.jsonl");records,err:=loadReproductionArchive(manifest);if err!=nil{return ReproductionArchiveVerification{},err}
+	result:=ReproductionArchiveVerification{Total:len(records),Failures:make([]ReproductionHistoryVerificationFailure,0)}
+	for _,r:=range records{data,err:=os.ReadFile(filepath.Join(archiveDir,r.ReportFile));if err==nil&&SHA256(data)!=r.ReportSHA256{err=fmt.Errorf("archive report SHA-256 mismatch")};if err==nil{var report ReproductionReport;err=json.Unmarshal(data,&report);if err==nil&&(report.SchemaVersion!=ReproductionReportSchemaVersion||report.OriginalDecisionID!=r.OriginalDecisionID||report.Status!=r.Status||report.ReasonCode!=r.ReasonCode){err=fmt.Errorf("archive report identity or status mismatch")}}
+		if err!=nil{result.Failed++;result.Failures=append(result.Failures,ReproductionHistoryVerificationFailure{ReproductionID:r.ReproductionID,Error:err.Error()})}else{result.Verified++}}
+	return result,nil
+}

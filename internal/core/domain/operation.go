@@ -41,6 +41,7 @@ func (o MemoryOperation) Validate() error {
 	if o.ID == "" { return errors.New("operation ID is required") }
 	if o.Type == "" { return errors.New("operation type is required") }
 	if o.IdempotencyKey == "" { return errors.New("operation idempotency key is required") }
+	if o.Fingerprint == "" { return errors.New("operation fingerprint is required") }
 	if o.Status != OperationApplied { return fmt.Errorf("unsupported operation status %q", o.Status) }
 	if o.Summary == "" { return errors.New("operation summary is required") }
 	return nil

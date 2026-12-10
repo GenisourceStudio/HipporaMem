@@ -49,7 +49,7 @@ Gold Release 固定为 `human_curated`。该值是数据来源类别，不代表
 
 ## Report 与 Registry
 
-每份 JSON / Markdown Report 均展示 `dataset_kind`。Experiment Registry 将其作为独立字段写入 append-only JSONL，并在加载时验证类型。
+每份 JSON / Markdown Report 和 Repeated-run Summary 均展示 `dataset_kind`。Repeated-run Summary 也拒绝混合类型的报告。Experiment Registry 将其作为独立字段写入 append-only JSONL，并在加载时验证类型。
 
 读取 Registry Report 时，同时核对 Report 与 Registry 中的 Dataset Kind、Version、Fingerprint。任一不一致均视为元数据完整性错误。
 

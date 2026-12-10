@@ -340,7 +340,7 @@ func TestVerifyReproductionArchiveRejectsRecordedAtIdentityTampering(t *testing.
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(manifestPath, append(changedManifest, '\\n'), 0o600); err != nil {
+	if err := os.WriteFile(manifestPath, append(changedManifest, '\n'), 0o600); err != nil {
 		t.Fatal(err)
 	}
 

@@ -161,7 +161,7 @@ Core 新增 `internal/core/domain/consolidation.go`，定义 Core 自有 Action�
 - RELATE：创建新 Memory，并从新 Memory 指向已 pin 的目标创建关系。
 - NOOP / CONFLICT：不写 canonical Memory / Relation。
 - Stale revision、scope 变化、deleted / archived target 会使整个事务失败。
-- Vector Index 仅在 canonical transaction commit 后同步；同步失败会明确提示需要修复派生索引。
+- Vector Index 仅在 canonical transaction commit 后同步；同步失败会明确返回“canonical 已提交、派生索引待修复”，可重建/修复流程与可靠 replay 留待 Stage 5.4.4。
 - FTS5 仍由 SQLite canonical transaction 内的 triggers 维护。
 
 说明：当前阶段的 operation ledger 已记录 CREATE / UPDATE / MERGE / RELATE / CONFLICT；纯 NOOP 没有可关联的 target，受现有 ledger schema 的 target_memory_id 必填约束，暂不写 ledger。完整幂等 replay / conflict 处理留在 Stage 5.4.4。

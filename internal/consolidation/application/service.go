@@ -65,6 +65,18 @@ func (s *Service) Prepare(ctx context.Context, scope core.Scope, candidate core.
 	if err := candidate.Validate(); err != nil { return consolidation.Plan{}, fmt.Errorf("invalid consolidation candidate: %w", err) }
 	idempotencyKey = strings.TrimSpace(idempotencyKey)
 	if idempotencyKey == "" { return consolidation.Plan{}, errors.New("consolidation idempotency key is required") }
+	if s.plans != nil {
+		existing, lookupErr := s.plans.Get(ctx, stablePlanID(idempotencyKey))
+		if lookupErr == nil {
+			if existing.Status != consolidation.PlanPrepared && existing.Status != consolidation.PlanApplied {
+				return consolidation.Plan{}, ErrPlanNotExecutable
+			}
+			return existing.Plan, nil
+		}
+		if !errors.Is(lookupErr, consolidationports.ErrPlanNotFound) {
+			return consolidation.Plan{}, fmt.Errorf("lookup existing consolidation plan: %w", lookupErr)
+		}
+	}
 
 	matches, err := s.matcher.FindSimilar(ctx, consolidationports.MatchRequest{Candidate:candidate, Scope:scope, Limit:s.options.MatchLimit})
 	if err != nil { return consolidation.Plan{}, fmt.Errorf("find consolidation matches: %w", err) }

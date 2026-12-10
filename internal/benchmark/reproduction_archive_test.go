@@ -535,3 +535,55 @@ func TestVerifyReproductionArchiveRejectsInvalidManifestRecordSchema(t *testing.
 		})
 	}
 }
+
+
+func TestVerifyReproductionArchiveRejectsSnapshotCoverageGaps(t *testing.T) {
+	dir := t.TempDir()
+	historyPath := filepath.Join(dir, "history.jsonl")
+	for i, decisionID := range []string{"decision-snapshot-coverage-a", "decision-snapshot-coverage-b"} {
+		reportPath := filepath.Join(dir, fmt.Sprintf("report-%d.json", i))
+		report := NewReproductionReport(decisionID, nil, nil, os.ErrNotExist)
+		if err := WriteReproductionReport(reportPath, report); err != nil {
+			t.Fatal(err)
+		}
+		recordedAt := time.Date(2026, 12, 11, 1, 2, 3+i, 0, time.UTC)
+		record, err := NewReproductionHistoryRecord(reportPath, report, recordedAt)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := AppendReproductionHistory(historyPath, record); err != nil {
+			t.Fatal(err)
+		}
+	}
+	archiveDir := filepath.Join(dir, "archive")
+	archived, err := ArchiveReproductionHistory(historyPath, archiveDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	snapshotPath := filepath.Join(archiveDir, "snapshots", archived.SnapshotID+".json")
+	data, err := os.ReadFile(snapshotPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var snapshot ReproductionArchiveSnapshot
+	if err := json.Unmarshal(data, &snapshot); err != nil {
+		t.Fatal(err)
+	}
+	if len(snapshot.Records) != 2 || len(snapshot.IncludedReproductionIDs) != 2 {
+		t.Fatalf("expected two snapshot records before tampering: %+v", snapshot)
+	}
+	snapshot.Records = snapshot.Records[1:]
+	snapshot.IncludedReproductionIDs = snapshot.IncludedReproductionIDs[1:]
+	changed, err := json.MarshalIndent(snapshot, "", "  ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(snapshotPath, changed, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := VerifyReproductionArchive(archiveDir); err == nil || !strings.Contains(err.Error(), "not covered by any registry snapshot") {
+		t.Fatalf("expected snapshot coverage gap to fail, got: %v", err)
+	}
+}

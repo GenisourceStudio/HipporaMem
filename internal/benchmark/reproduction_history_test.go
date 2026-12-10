@@ -39,3 +39,11 @@ func TestVerifyReproductionHistoryDetectsTampering(t *testing.T) {
 	if err := os.WriteFile(reportPath, []byte("{}"), 0600); err != nil { t.Fatal(err) }
 	if _, _, err := VerifyReproductionHistory(historyPath, record.ReproductionID); err == nil { t.Fatal("expected report hash mismatch") }
 }
+
+
+func TestQueryReproductionHistoryRejectsInvalidStatus(t *testing.T) {
+	_, err := QueryReproductionHistory(filepath.Join(t.TempDir(), "missing.jsonl"), ReproductionHistoryFilter{Status: ReproductionStatus("UNKNOWN")})
+	if err == nil {
+		t.Fatal("expected invalid reproduction status filter to fail")
+	}
+}

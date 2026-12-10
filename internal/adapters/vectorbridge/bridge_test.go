@@ -30,9 +30,15 @@ func TestBridgeAdaptsLegacyLexicalEmbedderAndCodec(t *testing.T) {
 	}
 }
 
+type differentModelEmbedder struct {
+	*lexvec.Embedder
+	modelID string
+}
+func (e differentModelEmbedder) ID() string { return e.modelID }
+
 func TestBridgeRejectsVectorsFromAnotherModelNamespace(t *testing.T) {
 	first,_:=New(lexvec.NewEmbedder())
-	second,_:=New(lexvec.NewEmbedder())
+	second,_:=New(differentModelEmbedder{Embedder:lexvec.NewEmbedder(),modelID:"different-embedding-model"})
 	vector,err:=first.Embed(context.Background(),"same model text")
 	if err!=nil { t.Fatal(err) }
 	if _,err:=second.MarshalVector(vector);err==nil {

@@ -23,7 +23,7 @@ func TestNewReproductionReport(t *testing.T) {
 		t.Fatalf("unexpected different report: %+v", got)
 	}
 	got = NewReproductionReport(originalID, original, nil, os.ErrNotExist)
-	if got.Status != ReproductionNotReproducible || got.ReasonCode != "SOURCE_EVIDENCE_UNAVAILABLE_OR_INVALID" {
+	if got.Status != ReproductionNotReproducible || got.ReasonCode != ReproductionReasonReplayFailed {
 		t.Fatalf("unexpected not reproducible report: %+v", got)
 	}
 }

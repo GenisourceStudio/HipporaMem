@@ -26,6 +26,9 @@ import (
 	coreapp "hippora/internal/core/application"
 	"hippora/internal/core/domain"
 	"hippora/internal/core/ports"
+	"hippora/internal/consolidation/adapters/coreretrieval"
+	"hippora/internal/consolidation/adapters/llmadjudicator"
+	consolidationapp "hippora/internal/consolidation/application"
 	policycontract "hippora/internal/domainpolicy/contract"
 	policyregistry "hippora/internal/domainpolicy/registry"
 )
@@ -40,6 +43,9 @@ type Config struct {
 	LLMTimeoutSeconds int
 	LLMMaxRetries int
 	ExtractionMaxTokens int
+	ConsolidationMaxTokens int
+	ConsolidationMatchLimit int
+	ConsolidationMinConfidence float64
 
 	// Vector retrieval is optional. An empty provider keeps the default FTS5
 	// route only. Supported providers are "lexvec" and "ollama".
@@ -61,6 +67,7 @@ type Orchestrator struct {
 	vectorIndex *sqlitevector.Index
 	vectorAdapter *vectorroute.Adapter
 	retrieval *coreapp.RetrievalService
+	consolidation *consolidationapp.Service
 	runtime *agentruntime.Runtime
 	closed bool
 	mu sync.RWMutex
@@ -123,6 +130,21 @@ func Open(ctx context.Context,config Config)(*Orchestrator,error) {
 	retrieval,err:=coreapp.NewRetrievalServiceWithRoutes(core,vectorRoutes)
 	if err!=nil { return nil,fmt.Errorf("create Core Retrieval Service: %w",err) }
 
+	matcher,err:=coreretrieval.NewMatcher(retrieval)
+	if err!=nil { return nil,fmt.Errorf("create Consolidation Matcher: %w",err) }
+	adjudicationProvider,err:=llmadjudicator.NewLLMProvider(client)
+	if err!=nil { return nil,fmt.Errorf("create Consolidation LLM Provider: %w",err) }
+	adjudicator,err:=llmadjudicator.New(adjudicationProvider,config.ConsolidationMaxTokens)
+	if err!=nil { return nil,fmt.Errorf("create Consolidation Adjudicator: %w",err) }
+	var vectorIndexer ports.MemoryVectorIndexer
+	if vectorAdapter!=nil { vectorIndexer=vectorAdapter }
+	consolidationExecutor:=coreapp.NewConsolidationExecutor(core,nil,vectorIndexer)
+	consolidationService,err:=consolidationapp.NewService(matcher,adjudicator,consolidationExecutor,consolidationapp.Options{
+		MatchLimit:config.ConsolidationMatchLimit,
+		MinConfidence:config.ConsolidationMinConfidence,
+	})
+	if err!=nil { return nil,fmt.Errorf("create Consolidation Application: %w",err) }
+
 	failed=false
 	return &Orchestrator{
 		core:core,
@@ -130,6 +152,7 @@ func Open(ctx context.Context,config Config)(*Orchestrator,error) {
 		vectorIndex:vectorIndex,
 		vectorAdapter:vectorAdapter,
 		retrieval:retrieval,
+		consolidation:consolidationService,
 		runtime:runtime,
 	},nil
 }
@@ -225,6 +248,18 @@ func (o *Orchestrator) RebuildVectorIndex(ctx context.Context,batchSize int)(vec
 	if o.closed { return vectorroute.RebuildResult{},errors.New("Agent Orchestrator is closed") }
 	if o.vectorAdapter==nil { return vectorroute.RebuildResult{},errors.New("Vector Retrieval is not enabled") }
 	return o.vectorAdapter.Rebuild(ctx,batchSize)
+}
+
+// Consolidate explicitly runs matching, adjudication, and the atomic Core
+// executor for one extracted candidate. It is intentionally not auto-triggered
+// by Agent session ingestion.
+func (o *Orchestrator) Consolidate(ctx context.Context,scope domain.Scope,candidate domain.MemoryCandidate,idempotencyKey string)(consolidationapp.Result,error) {
+	if o==nil { return consolidationapp.Result{},errors.New("Agent Orchestrator is nil") }
+	o.mu.RLock()
+	defer o.mu.RUnlock()
+	if o.closed { return consolidationapp.Result{},errors.New("Agent Orchestrator is closed") }
+	if o.consolidation==nil { return consolidationapp.Result{},errors.New("Consolidation Application is not configured") }
+	return o.consolidation.Consolidate(ctx,scope,candidate,idempotencyKey)
 }
 
 func (o *Orchestrator) Close() error {

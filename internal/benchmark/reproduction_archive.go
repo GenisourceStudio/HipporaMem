@@ -191,8 +191,39 @@ func VerifyReproductionArchive(archiveDir string)(ReproductionArchiveVerificatio
 	manifest:=filepath.Join(archiveDir,"manifest.jsonl");records,err:=loadReproductionArchive(manifest);if err!=nil{return ReproductionArchiveVerification{},err}
 	if err:=verifyReproductionArchiveReportSet(archiveDir,records);err!=nil{return ReproductionArchiveVerification{},err}
 	result:=ReproductionArchiveVerification{Total:len(records),Failures:make([]ReproductionHistoryVerificationFailure,0)}
-	for _,r:=range records{data,err:=os.ReadFile(filepath.Join(archiveDir,r.ReportFile));if err==nil&&SHA256(data)!=r.ReportSHA256{err=fmt.Errorf("archive report SHA-256 mismatch")};if err==nil{var report ReproductionReport;err=json.Unmarshal(data,&report);if err==nil&&(report.SchemaVersion!=ReproductionReportSchemaVersion||report.OriginalDecisionID!=r.OriginalDecisionID||report.Status!=r.Status||report.ReasonCode!=r.ReasonCode){err=fmt.Errorf("archive report identity or status mismatch")}}
-		if err!=nil{result.Failed++;result.Failures=append(result.Failures,ReproductionHistoryVerificationFailure{ReproductionID:r.ReproductionID,Error:err.Error()})}else{result.Verified++}}
+	for _, r := range records {
+		data, verifyErr := os.ReadFile(filepath.Join(archiveDir, r.ReportFile))
+		if verifyErr == nil && SHA256(data) != r.ReportSHA256 {
+			verifyErr = fmt.Errorf("archive report SHA-256 mismatch")
+		}
+		if verifyErr == nil {
+			var report ReproductionReport
+			if err := json.Unmarshal(data, &report); err != nil {
+				verifyErr = err
+			} else if report.SchemaVersion != ReproductionReportSchemaVersion ||
+				report.OriginalDecisionID != r.OriginalDecisionID ||
+				report.Status != r.Status || report.ReasonCode != r.ReasonCode {
+				verifyErr = fmt.Errorf("archive report identity or status mismatch")
+			}
+		}
+		if verifyErr == nil {
+			recordedAt, err := time.Parse(time.RFC3339Nano, r.RecordedAt)
+			if err != nil {
+				verifyErr = fmt.Errorf("invalid archive recorded_at: %w", err)
+			} else {
+				expectedID := SHA256([]byte(r.ReportSHA256 + "\\n" + recordedAt.UTC().Format(time.RFC3339Nano)))
+				if expectedID != r.ReproductionID {
+					verifyErr = fmt.Errorf("archive reproduction ID does not match report digest and recorded_at")
+				}
+			}
+		}
+		if verifyErr != nil {
+			result.Failed++
+			result.Failures = append(result.Failures, ReproductionHistoryVerificationFailure{ReproductionID: r.ReproductionID, Error: verifyErr.Error()})
+		} else {
+			result.Verified++
+		}
+	}
 	if err:=verifyReproductionArchiveSnapshots(archiveDir,records);err!=nil{return ReproductionArchiveVerification{},err}
 	return result,nil
 }

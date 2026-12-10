@@ -9,7 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"sort"
-	"strconv"
+	"encoding/json"
 	"strings"
 
 	"hippora/internal/agent/contract"
@@ -94,7 +94,7 @@ func (p *MemoryEventProcessor) Process(ctx context.Context,event contract.Sessio
 	if sourceRef!="" { sourceRef+="#" }
 	sourceRef+=event.Source.RecordID
 
-	for index,candidate:=range candidates {
+	for _,candidate:=range candidates {
 		if err:=p.policy.ValidateCandidate(candidate);err!=nil {
 			return fmt.Errorf("candidate %d rejected by %s Domain Policy: %w",index,p.policy.Name(),err)
 		}
@@ -110,7 +110,7 @@ func (p *MemoryEventProcessor) Process(ctx context.Context,event contract.Sessio
 		if !event.OccurredAt.IsZero() { metadata["source_occurred_at"]=event.OccurredAt.UTC().Format("2006-01-02T15:04:05.999999999Z07:00") }
 		
 
-		idempotencyKey:=candidateIdempotencyKey(event,index)
+		idempotencyKey:=candidateIdempotencyKey(event,candidate)
 		_,err:=p.memories.Create(ctx,coreapp.CreateMemoryInput{
 			Type:candidate.Type,
 			Content:candidate.Content,
@@ -166,7 +166,13 @@ func copyMetadata(input map[string]string) map[string]string {
 
 func stableCandidates(input []domain.MemoryCandidate) []domain.MemoryCandidate {
 	candidates:=append([]domain.MemoryCandidate(nil),input...)
-	for index:=range candidates { candidates[index].Content=strings.TrimSpace(candidates[index].Content) }
+	for index:=range candidates {
+		candidates[index].Content=strings.TrimSpace(candidates[index].Content)
+		candidates[index].Tags=append([]string(nil),candidates[index].Tags...)
+		candidates[index].Entities=append([]string(nil),candidates[index].Entities...)
+		sort.Strings(candidates[index].Tags)
+		sort.Strings(candidates[index].Entities)
+	}
 	sort.SliceStable(candidates,func(i,j int)bool{
 		if candidates[i].Type!=candidates[j].Type { return candidates[i].Type<candidates[j].Type }
 		if candidates[i].Content!=candidates[j].Content { return candidates[i].Content<candidates[j].Content }
@@ -184,10 +190,31 @@ func stableCandidates(input []domain.MemoryCandidate) []domain.MemoryCandidate {
 	return output
 }
 
-func candidateIdempotencyKey(event contract.SessionEvent,index int) string {
-	identity:=event.AgentID+"\x00"+event.SessionID+"\x00"+event.EventID
-	sum:=sha256.Sum256([]byte(identity))
-	return "agent-event:"+hex.EncodeToString(sum[:])+":candidate:"+strconv.Itoa(index)
+func candidateIdempotencyKey(event contract.SessionEvent,candidate domain.MemoryCandidate) string {
+	identity:=struct {
+		AgentID string
+		SessionID string
+		EventID string
+		Type string
+		Content string
+		Confidence float64
+		Importance float64
+		Tags []string
+		Entities []string
+	}{
+		AgentID:event.AgentID,
+		SessionID:event.SessionID,
+		EventID:event.EventID,
+		Type:candidate.Type,
+		Content:candidate.Content,
+		Confidence:candidate.Confidence,
+		Importance:candidate.Importance,
+		Tags:candidate.Tags,
+		Entities:candidate.Entities,
+	}
+	payload,_:=json.Marshal(identity)
+	sum:=sha256.Sum256(payload)
+	return "agent-event-candidate:"+hex.EncodeToString(sum[:])
 }
 
 var _ contract.EventProcessor = (*MemoryEventProcessor)(nil)

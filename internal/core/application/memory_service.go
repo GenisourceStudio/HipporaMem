@@ -213,7 +213,7 @@ func (s *MemoryService) appendOperation(ctx context.Context, tx ports.Transactio
 	id, err := s.nextID()
 	if err != nil { return err }
 	return tx.Operations().AppendOperation(ctx, domain.MemoryOperation{
-		ID: domain.OperationID(id), Type: opType, TargetMemoryID: target,
+		ID: domain.OperationID(id), Type: opType, TargetMemoryID: target, ResultObjectID: string(target),
 		IdempotencyKey: key, Fingerprint: fingerprint, Status: domain.OperationApplied,
 		Summary: summary, CreatedAt: s.now().UTC(),
 	})

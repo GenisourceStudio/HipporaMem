@@ -19,6 +19,7 @@ type BenchmarkManifest struct {
 
 type BenchmarkRun struct {
 	ID string `json:"id"`
+	DatasetKind DatasetKind `json:"dataset_kind,omitempty"`
 	DatasetPath string `json:"dataset_path,omitempty"`
 	PredictionsPath string `json:"predictions_path"`
 	ModelProvider string `json:"model_provider,omitempty"`
@@ -30,6 +31,7 @@ type BenchmarkRun struct {
 
 type RegistryEntry struct {
 	RunID string `json:"run_id"`
+	DatasetKind DatasetKind `json:"dataset_kind"`
 	RecordedAt time.Time `json:"recorded_at"`
 	DatasetVersion string `json:"dataset_version"`
 	DatasetFingerprint string `json:"dataset_fingerprint"`
@@ -60,6 +62,11 @@ func RunBenchmarkManifest(manifestPath, outDir, registryPath string) ([]Registry
 		seen[run.ID] = true
 		if strings.ContainsAny(run.ID, "/\\\\") || run.ID == "." || run.ID == ".." { return nil, fmt.Errorf("run ID %q must be a filename-safe identifier", run.ID) }
 		if strings.TrimSpace(run.PredictionsPath) == "" { return nil, fmt.Errorf("run %q predictions_path is required", run.ID) }
+		if run.DatasetPath == "" {
+			if run.DatasetKind != "" && run.DatasetKind != DatasetKindSynthetic { return nil, fmt.Errorf("run %q uses the embedded synthetic dataset and cannot declare dataset_kind %q", run.ID, run.DatasetKind) }
+		} else if !validDatasetKind(run.DatasetKind) {
+			return nil, fmt.Errorf("run %q must declare dataset_kind as %q or %q when dataset_path is set", run.ID, DatasetKindSynthetic, DatasetKindHumanCurated)
+		}
 	}
 	if err := os.MkdirAll(outDir, 0o755); err != nil { return nil, fmt.Errorf("create output directory: %w", err) }
 	if err := os.MkdirAll(filepath.Dir(registryPath), 0o755); err != nil { return nil, fmt.Errorf("create registry directory: %w", err) }
@@ -94,6 +101,9 @@ func RunBenchmarkManifest(manifestPath, outDir, registryPath string) ([]Registry
 		experiment := Experiment{DatasetVersion:dataset.Version,ModelProvider:run.ModelProvider,ModelVersion:run.ModelVersion,PromptVersion:run.PromptVersion,SchemaVersion:run.SchemaVersion}
 		report, buildErr := BuildReport(dataset,predictions,experiment,bins)
 		if buildErr != nil { return nil, fmt.Errorf("run %q evaluate: %w", run.ID, buildErr) }
+		datasetKind := run.DatasetKind
+		if datasetKind == "" { datasetKind = DatasetKindSynthetic }
+		report.DatasetKind = datasetKind
 		reportBytes, marshalErr := json.MarshalIndent(report,"","  ")
 		if marshalErr != nil { return nil, fmt.Errorf("run %q encode report: %w", run.ID, marshalErr) }
 		reportPath := filepath.Join(outDir,run.ID+".json")
@@ -104,7 +114,7 @@ func RunBenchmarkManifest(manifestPath, outDir, registryPath string) ([]Registry
 		if err := writeFileAtomic(markdownPath,[]byte(markdown.String()),0o644); err != nil { return nil, fmt.Errorf("run %q write markdown: %w",run.ID,err) }
 
 		entry := RegistryEntry{
-			RunID:run.ID,RecordedAt:time.Now().UTC(),DatasetVersion:dataset.Version,
+			RunID:run.ID,DatasetKind:datasetKind,RecordedAt:time.Now().UTC(),DatasetVersion:dataset.Version,
 			DatasetFingerprint:report.DatasetFingerprint,DatasetSHA256:hashBytes(datasetBytes),
 			PredictionsSHA256:hashBytes(predictionBytes),ReportSHA256:hashBytes(reportBytes),
 			ReportPath:reportPath,MarkdownPath:markdownPath,Experiment:experiment,Overall:report.Overall,

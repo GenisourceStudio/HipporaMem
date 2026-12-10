@@ -21,12 +21,14 @@ var (
 	ErrLowConfidence = errors.New("consolidation decision is below the execution confidence threshold")
 	ErrUnsafeMatchSet = errors.New("matcher returned an invalid or out-of-scope memory")
 	ErrPlanKeyMismatch = errors.New("consolidation plan does not belong to the supplied idempotency key")
+	ErrPlanNotExecutable = errors.New("consolidation plan is not in an executable lifecycle state")
 )
 
 type Options struct {
 	MatchLimit int
 	MinConfidence float64
 	Now func() time.Time
+	PlanRepository consolidationports.PlanRepository
 }
 
 type Result struct {
@@ -39,6 +41,7 @@ type Service struct {
 	adjudicator consolidationports.Adjudicator
 	executor coreports.ConsolidationExecutor
 	options Options
+	plans consolidationports.PlanRepository
 }
 
 func NewService(matcher consolidationports.Matcher, adjudicator consolidationports.Adjudicator, executor coreports.ConsolidationExecutor, options Options) (*Service, error) {
@@ -50,7 +53,7 @@ func NewService(matcher consolidationports.Matcher, adjudicator consolidationpor
 	if options.MinConfidence == 0 { options.MinConfidence = 0.7 }
 	if options.MinConfidence < 0 || options.MinConfidence > 1 { return nil, errors.New("minimum consolidation confidence must be within [0,1]") }
 	if options.Now == nil { options.Now = time.Now }
-	return &Service{matcher:matcher, adjudicator:adjudicator, executor:executor, options:options}, nil
+	return &Service{matcher:matcher, adjudicator:adjudicator, executor:executor, options:options, plans:options.PlanRepository}, nil
 }
 
 // Prepare runs candidate matching and adjudication, then returns an immutable
@@ -92,6 +95,11 @@ func (s *Service) Prepare(ctx context.Context, scope core.Scope, candidate core.
 		Decision:decision, CreatedAt:s.options.Now().UTC(),
 	}
 	if err := plan.Validate(); err != nil { return consolidation.Plan{}, fmt.Errorf("validate consolidation plan: %w", err) }
+	if s.plans != nil {
+		record, err := consolidation.NewPreparedPlanRecord(plan, plan.CreatedAt)
+		if err != nil { return consolidation.Plan{}, fmt.Errorf("create consolidation plan record: %w", err) }
+		if err := s.plans.SavePrepared(ctx, record); err != nil { return consolidation.Plan{}, fmt.Errorf("persist prepared consolidation plan: %w", err) }
+	}
 	return plan,nil
 }
 
@@ -130,6 +138,12 @@ func (s *Service) ExecutePlan(ctx context.Context, plan consolidation.Plan, idem
 	if execution.PlanID!=plan.ID || execution.Fingerprint!=fingerprint {
 		return Result{Plan:plan},errors.New("Core consolidation result does not match submitted plan")
 	}
+	if s.plans != nil && stored.Status == consolidation.PlanPrepared &&
+		(execution.Status == core.ConsolidationApplied || execution.Status == core.ConsolidationNoChange) {
+		if _, err := s.plans.Transition(ctx, plan.ID, consolidation.PlanPrepared, consolidation.PlanApplied, "", execution.AppliedAt); err != nil {
+			return Result{Plan:plan,Execution:execution}, fmt.Errorf("Core execution completed but plan lifecycle update failed; replay the same plan to reconcile: %w", err)
+		}
+	}
 	return Result{Plan:plan,Execution:execution},nil
 }
 
@@ -139,6 +153,29 @@ func (s *Service) Consolidate(ctx context.Context,scope core.Scope,candidate cor
 	plan,err:=s.Prepare(ctx,scope,candidate,idempotencyKey)
 	if err!=nil { return Result{},err }
 	return s.ExecutePlan(ctx,plan,idempotencyKey)
+}
+
+// GetPlan loads a durable immutable plan and its current lifecycle metadata.
+func (s *Service) GetPlan(ctx context.Context, planID string) (consolidation.PlanRecord, error) {
+	if err := s.ready(); err != nil { return consolidation.PlanRecord{}, err }
+	if s.plans == nil { return consolidation.PlanRecord{}, errors.New("consolidation plan repository is not configured") }
+	return s.plans.Get(ctx, planID)
+}
+
+// RejectPlan records an explicit human rejection. Rejection is terminal.
+func (s *Service) RejectPlan(ctx context.Context, planID, reason string) (consolidation.PlanRecord, error) {
+	if err := s.ready(); err != nil { return consolidation.PlanRecord{}, err }
+	if s.plans == nil { return consolidation.PlanRecord{}, errors.New("consolidation plan repository is not configured") }
+	if strings.TrimSpace(reason) == "" { return consolidation.PlanRecord{}, errors.New("plan rejection reason is required") }
+	return s.plans.Transition(ctx, planID, consolidation.PlanPrepared, consolidation.PlanRejected, reason, s.options.Now().UTC())
+}
+
+// MarkPlanStale explicitly invalidates a prepared plan after its snapshots or
+// source context are known to be obsolete. Stale plans cannot be executed.
+func (s *Service) MarkPlanStale(ctx context.Context, planID, reason string) (consolidation.PlanRecord, error) {
+	if err := s.ready(); err != nil { return consolidation.PlanRecord{}, err }
+	if s.plans == nil { return consolidation.PlanRecord{}, errors.New("consolidation plan repository is not configured") }
+	return s.plans.Transition(ctx, planID, consolidation.PlanPrepared, consolidation.PlanStale, reason, s.options.Now().UTC())
 }
 
 func (s *Service) ready() error {

@@ -297,7 +297,7 @@ Core provides one shared retrieval pipeline:
 6. Reranking using relevance, importance, confidence, freshness, and access signals.
 7. Context assembly under a token budget.
 
-Prioritize FTS5 + RRF + bounded Graph Expansion. Vector capability is optional behind an interface. Do not introduce a dedicated vector database or ANN service before scale measurements justify it.
+Each Recall Route returns Memory candidates in descending relevance order. Core ignores incomparable raw scores across routes and applies rank-based RRF. Scope, deleted-state, and Archived visibility are rechecked before fusion. Bounded Graph Expansion runs after multi-route fusion and is constrained by depth, fan-out, and total candidate count. The current implementation includes FTS5 + a pluggable Route Contract + RRF; concrete Vector/Tag/Recency routes are not wired yet. Vector capability is added behind independent Vector Ports/Adapters. Do not introduce a dedicated vector database or ANN service before scale measurements justify it.
 
 ## 8. Storage Port
 

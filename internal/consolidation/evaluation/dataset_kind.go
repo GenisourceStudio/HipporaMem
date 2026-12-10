@@ -1,22 +1,19 @@
 package evaluation
 
-import "fmt"
+import "hippora/internal/benchmark"
 
-// DatasetKind identifies the curation provenance of an evaluation dataset.
-type DatasetKind string
+// DatasetKind aliases the shared benchmark provenance type.
+type DatasetKind = benchmark.DatasetKind
 
 const (
-	DatasetKindSynthetic DatasetKind = "synthetic"
-	DatasetKindHumanCurated DatasetKind = "human_curated"
+	DatasetKindSynthetic = benchmark.DatasetKindSynthetic
+	DatasetKindHumanCurated = benchmark.DatasetKindHumanCurated
 )
 
 func validDatasetKind(kind DatasetKind) bool {
-	return kind == DatasetKindSynthetic || kind == DatasetKindHumanCurated
+	return benchmark.ValidDatasetKind(kind)
 }
 
 func validateDatasetKind(kind DatasetKind) error {
-	if !validDatasetKind(kind) {
-		return fmt.Errorf("dataset kind must be %q or %q, got %q", DatasetKindSynthetic, DatasetKindHumanCurated, kind)
-	}
-	return nil
+	return benchmark.ValidateDatasetKind(kind)
 }

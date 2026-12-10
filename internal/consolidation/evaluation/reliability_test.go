@@ -8,7 +8,7 @@ import (
 func TestAnalyzeAnnotationReliability(t *testing.T) {
 	d,a:=annotationFixture()
 	r,err:=AnalyzeAnnotationReliability(d,a);if err!=nil{t.Fatal(err)}
-	if r.TotalCases!=len(d.Cases)||r.AnnotatorCount!=2||r.ActionAgreement>=1 { t.Fatalf("unexpected reliability: %+v",r) }
+	if r.TotalCases!=len(d.Cases)||r.AnnotatorCount!=2||r.ActionAgreement==len(d.Cases) { t.Fatalf("unexpected reliability: %+v",r) }
 	if r.ActionCohensKappa==nil { t.Fatalf("expected defined kappa for this fixture: %+v",r) }
 	if r.DisagreementCounts["expected_action"]!=1 { t.Fatalf("unexpected disagreement counts: %+v",r.DisagreementCounts) }
 }

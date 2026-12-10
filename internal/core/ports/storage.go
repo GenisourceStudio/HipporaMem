@@ -6,21 +6,23 @@ import (
 	"hippora/internal/core/domain"
 )
 
+// Repository methods use resource-specific names so the interfaces can be
+// composed into CoreStorage and Transaction without Go method-name collisions.
 type MemoryRepository interface {
-	Create(context.Context, domain.Memory) error
-	Get(context.Context, domain.MemoryID) (domain.Memory, error)
-	Update(context.Context, domain.Memory) error
+	CreateMemory(context.Context, domain.Memory) error
+	GetMemory(context.Context, domain.MemoryID) (domain.Memory, error)
+	UpdateMemory(context.Context, domain.Memory) error
 }
 
 type RelationRepository interface {
-	Create(context.Context, domain.MemoryRelation) error
-	ListFrom(context.Context, domain.MemoryID, int) ([]domain.MemoryRelation, error)
-	ListTo(context.Context, domain.MemoryID, int) ([]domain.MemoryRelation, error)
+	CreateRelation(context.Context, domain.MemoryRelation) error
+	ListRelationsFrom(context.Context, domain.MemoryID, int) ([]domain.MemoryRelation, error)
+	ListRelationsTo(context.Context, domain.MemoryID, int) ([]domain.MemoryRelation, error)
 }
 
 type OperationRepository interface {
-	Create(context.Context, domain.MemoryOperation) error
-	GetByIdempotencyKey(context.Context, string) (domain.MemoryOperation, error)
+	AppendOperation(context.Context, domain.MemoryOperation) error
+	FindOperationByIdempotencyKey(context.Context, string) (domain.MemoryOperation, error)
 }
 
 type UnitOfWork interface {

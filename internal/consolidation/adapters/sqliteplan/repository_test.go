@@ -125,3 +125,45 @@ func TestRepositoryApprovalIsRecordedOnceWithoutExecuting(t *testing.T) {
 		t.Fatalf("approval was not persisted: %+v", loaded)
 	}
 }
+
+func TestRepositoryListsPlansAndRecoverableWork(t *testing.T) {
+	ctx := context.Background()
+	repo,err := Open(ctx,filepath.Join(t.TempDir(),"plans.db"))
+	if err != nil { t.Fatal(err) }
+	defer repo.Close()
+	prepared := testRecord(t)
+	if err := repo.SavePrepared(ctx,prepared); err != nil { t.Fatal(err) }
+	appliedAt := prepared.CreatedAt.Add(time.Minute)
+	if _,err := repo.Transition(ctx,prepared.Plan.ID,consolidation.PlanPrepared,consolidation.PlanApplied,"",appliedAt); err != nil { t.Fatal(err) }
+
+	second := testRecord(t)
+	second.Plan.ID = "plan-test-2"
+	second.Plan.CreatedAt = second.CreatedAt.Add(time.Hour)
+	second.CreatedAt = second.Plan.CreatedAt
+	second.UpdatedAt = second.CreatedAt
+	if err := repo.SavePrepared(ctx,second); err != nil { t.Fatal(err) }
+	recoverable,err := repo.ListRecoverablePlans(ctx,20)
+	if err != nil { t.Fatal(err) }
+	if len(recoverable)!=2 { t.Fatalf("recoverable count=%d, want 2",len(recoverable)) }
+	appliedStatus := consolidation.PlanApplied
+	appliedPlans,err := repo.List(ctx,consolidation.PlanListFilter{Status:&appliedStatus,Limit:10})
+	if err != nil { t.Fatal(err) }
+	if len(appliedPlans)!=1 || appliedPlans[0].Status!=consolidation.PlanApplied { t.Fatalf("unexpected applied plans: %+v",appliedPlans) }
+}
+
+func TestRepositoryAuditsPreparedApprovalAndTerminalTransitions(t *testing.T) {
+	ctx := context.Background()
+	repo,err := Open(ctx,filepath.Join(t.TempDir(),"plans.db"))
+	if err != nil { t.Fatal(err) }
+	defer repo.Close()
+	record := testRecord(t)
+	if err := repo.SavePrepared(ctx,record); err != nil { t.Fatal(err) }
+	if _,err := repo.Approve(ctx,record.Plan.ID,"reviewer",record.CreatedAt.Add(time.Minute)); err != nil { t.Fatal(err) }
+	if _,err := repo.Transition(ctx,record.Plan.ID,consolidation.PlanPrepared,consolidation.PlanRejected,"not acceptable",record.CreatedAt.Add(2*time.Minute)); err != nil { t.Fatal(err) }
+	events,err := repo.Events(ctx,record.Plan.ID,20)
+	if err != nil { t.Fatal(err) }
+	if len(events)!=3 { t.Fatalf("event count=%d, want 3: %+v",len(events),events) }
+	if events[0].Type!=consolidation.PlanEventRejected || events[1].Type!=consolidation.PlanEventApproved || events[2].Type!=consolidation.PlanEventPrepared {
+		t.Fatalf("unexpected audit event order: %+v",events)
+	}
+}

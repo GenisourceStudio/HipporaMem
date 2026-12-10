@@ -13,7 +13,7 @@ import (
 
 func main() {
 	registry := flag.String("registry", "artifacts/memory-evaluation.jsonl", "shared benchmark registry JSONL")
-	command := flag.String("command", "list", "operation: list, inspect, verify, compare, summarize, promote-baseline, list-baselines, verify-baseline, release, release-history, inspect-release, or verify-release")
+	command := flag.String("command", "list", "operation: list, inspect, verify, compare, summarize, promote-baseline, list-baselines, verify-baseline, release, release-history, inspect-release, or verify-release, or reproduce-release")
 	domain := flag.String("domain", "", "optional evaluation domain filter")
 	kind := flag.String("dataset-kind", "", "optional dataset provenance filter")
 	version := flag.String("dataset-version", "", "optional dataset version filter")
@@ -26,7 +26,8 @@ func main() {
 	baselineRegistry := flag.String("baseline-registry", "artifacts/memory-evaluation-baselines.jsonl", "append-only immutable baseline registry JSONL")
 	releaseLedger := flag.String("decision-ledger", "artifacts/release-decisions.jsonl", "append-only release decision ledger JSONL")
 	releaseArtifact := flag.String("decision-artifact", "", "optional output path for immutable release decision artifact")
-	decisionID := flag.String("decision-id", "", "release decision ID for inspect-release or verify-release")
+	decisionID := flag.String("decision-id", "", "release decision ID for inspect-release, verify-release, or reproduce-release")
+	reproductionReport := flag.String("reproduction-report", "", "optional immutable output path for reproduce-release report")
 	baselineName := flag.String("baseline-id", "", "baseline ID for promotion or verification")
 	baselineRef := flag.String("baseline-ref", "", "promoted baseline ID to use as the comparison baseline")
 	profilePath := flag.String("profile", "", "optional reusable evaluation profile JSON")
@@ -81,6 +82,16 @@ func main() {
 		var record benchmark.ReleaseLedgerRecord
 		artifact,record,err=benchmark.VerifyReleaseDecision(*releaseLedger,*decisionID)
 		if err==nil { value=map[string]any{"ledger_record":record,"artifact":artifact} }
+	case "reproduce-release":
+		if *decisionID=="" { fail("-decision-id is required for reproduce-release") }
+		var report benchmark.ReproductionReport
+		report,err=reproduceRegisteredRelease(*registry,*baselineRegistry,*releaseLedger,*decisionID)
+		if err==nil {
+			reportPath:=*reproductionReport
+			if reportPath=="" { reportPath=filepath.Join("artifacts","reproductions",*decisionID+".json") }
+			err=benchmark.WriteReproductionReport(reportPath,report)
+			if err==nil { value=map[string]any{"report_path":reportPath,"report":report} }
+		}
 	default:
 		fail("unsupported command %q; expected list, inspect, verify, compare, summarize, promote-baseline, list-baselines, verify-baseline, release, release-history, inspect-release, or verify-release", *command)
 	}
@@ -92,6 +103,9 @@ func main() {
 	if result,ok:=value.(repeatedOutput);ok && result.QualityGatePassed!=nil && !*result.QualityGatePassed { os.Exit(1) }
 	if result,ok:=value.(benchmark.ReleaseDecision);ok && result.Status!=benchmark.ReleaseApproved { os.Exit(1) }
 	if !releaseApproved { os.Exit(1) }
+	if result,ok:=value.(map[string]any);ok {
+		if report,exists:=result["report"].(benchmark.ReproductionReport);exists && report.Status!=benchmark.ReproductionIdentical { os.Exit(1) }
+	}
 }
 
 func fail(format string, args ...any) {

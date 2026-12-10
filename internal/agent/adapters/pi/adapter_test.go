@@ -194,3 +194,29 @@ func TestAdapterDoesNotModifySessionSourceFile(t *testing.T) {
 	if err!=nil { t.Fatal(err) }
 	if string(before)!=string(after) { t.Fatal("Pi Adapter modified the source session file") }
 }
+
+func TestReadRejectsOversizedJSONLRecords(t *testing.T) {
+	root:=t.TempDir()
+	longLine:=`{"type":"message","id":"too-long","timestamp":"2026-12-10T08:01:00Z","message":{"role":"user","content":"`+strings.Repeat("x",256)+`"}}`
+	path:=writeSession(t,root,"session.jsonl",longLine)
+	adapter:=newAdapter(t,root,Options{MaxRecords:10,MaxRecordBytes:128})
+	_,err:=adapter.Read(context.Background(),contract.SessionRef{
+		AgentID:AgentID,SessionID:"session-123",SourceID:path,
+	},contract.Cursor{})
+	if err==nil || !strings.Contains(err.Error(),"exceeds 128 bytes") {
+		t.Fatalf("oversized record error = %v, want bounded-size error",err)
+	}
+}
+
+func TestNormalizeSupportsPiCustomEntryType(t *testing.T) {
+	adapter:=newAdapter(t,t.TempDir())
+	ref:=contract.SessionRef{AgentID:AgentID,SessionID:"session-123",SourceID:"/tmp/session.jsonl"}
+	events,err:=adapter.Normalize(context.Background(),ref,contract.RawRecord{
+		RecordID:"custom-1",
+		Payload:[]byte(`{"type":"custom","id":"custom-1","timestamp":"2026-12-10T08:01:00Z","customType":"notification","content":[{"type":"text","text":"useful custom context"}]}`),
+	})
+	if err!=nil { t.Fatal(err) }
+	if len(events)!=1 || events[0].EventType!="session.custom_message" || events[0].Content!="useful custom context" {
+		t.Fatalf("unexpected Pi custom event: %+v",events)
+	}
+}

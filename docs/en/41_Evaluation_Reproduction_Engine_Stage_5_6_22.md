@@ -129,3 +129,20 @@ go run ./cmd/eval-registry \
 Archiving copies; it never moves or deletes source reports and never rewrites the original History Registry. Repeated execution is idempotent: matching IDs and digests are counted as already archived; conflicting digests or destination contents fail. Archive report files use exclusive creation, and the manifest is append-only. Verification checks manifest structure, duplicate IDs, report readability, SHA-256, schema, and identity fields, returning a non-zero exit code when evidence is damaged.
 
 The manifest uses filenames relative to the archive directory, so the directory can be copied as one archive unit. Automatic source deletion, retention policies, cross-process locking, and remote object storage are not included. Back up the archive directory independently. SHA-256 provides integrity checking, not signatures or protection against malicious tampering. CI uses synthetic fixtures.
+
+
+## Stage 5.6.27 — Archive Snapshot Provenance
+
+Archiving now also creates an immutable snapshot file:
+
+`snapshots/<source-registry-sha256>.json`
+
+The snapshot records:
+- Archive ID, derived from the SHA-256 of the source Registry's exact bytes at archive time
+- Creation time, source Registry path, and source Registry digest
+- The Reproduction IDs included in this snapshot
+- Each entry's relative archive filename, report digest, and identity fields
+
+Re-archiving the same Registry byte snapshot reuses the existing snapshot. Conflicting content under the same Archive ID is rejected rather than overwritten. Appending records to the source Registry creates a new snapshot ID and does not invalidate earlier snapshots. Archive verification checks the snapshot schema, ID/filename relationship, record-list consistency, and whether referenced reports remain present in the archive manifest.
+
+The snapshot preserves the source Registry digest and record list captured at archive time. Verification does not require the original Registry file to remain available, so it does not prove that the current source Registry is unchanged. SHA-256 is not a signature or trusted timestamp.

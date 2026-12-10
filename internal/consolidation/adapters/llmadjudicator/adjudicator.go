@@ -44,9 +44,18 @@ func New(provider Provider, maxTokens int) (*Adjudicator, error) {
 	return &Adjudicator{provider: provider, maxTokens: maxTokens}, nil
 }
 
+type candidateEnvelope struct {
+	Type string `json:"type"`
+	Content string `json:"content"`
+	Confidence float64 `json:"confidence"`
+	Importance float64 `json:"importance"`
+	Tags []string `json:"tags,omitempty"`
+	Entities []string `json:"entities,omitempty"`
+	Metadata map[string]string `json:"metadata,omitempty"`
+}
 type inputEnvelope struct {
 	Scope core.Scope `json:"scope"`
-	Candidate core.MemoryCandidate `json:"candidate"`
+	Candidate candidateEnvelope `json:"candidate"`
 	Matches []matchEnvelope `json:"matches"`
 }
 type matchEnvelope struct {
@@ -100,7 +109,15 @@ func (a *Adjudicator) Adjudicate(ctx context.Context, request ports.Adjudication
 			Tags: memory.Tags, Entities: memory.Entities, Metadata: memory.Metadata,
 		})
 	}
-	input, err := json.Marshal(inputEnvelope{Scope: request.Scope, Candidate: request.Candidate, Matches: matches})
+	input, err := json.Marshal(inputEnvelope{
+		Scope: request.Scope,
+		Candidate: candidateEnvelope{
+			Type: request.Candidate.Type, Content: request.Candidate.Content,
+			Confidence: request.Candidate.Confidence, Importance: request.Candidate.Importance,
+			Tags: request.Candidate.Tags, Entities: request.Candidate.Entities, Metadata: request.Candidate.Metadata,
+		},
+		Matches: matches,
+	})
 	if err != nil { return consolidation.Decision{}, fmt.Errorf("encode adjudication input: %w", err) }
 
 	system := strings.Join([]string{

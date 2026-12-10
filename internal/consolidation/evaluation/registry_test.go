@@ -23,7 +23,7 @@ func TestCompareRegisteredRuns(t *testing.T) {
 		raw,err:=json.Marshal(report);if err!=nil{t.Fatal(err)}
 		path:=filepath.Join(dir,id+".json")
 		if err:=os.WriteFile(path,raw,0o644);err!=nil{t.Fatal(err)}
-		return RegistryEntry{RunID:id,DatasetVersion:report.Experiment.DatasetVersion,DatasetFingerprint:report.DatasetFingerprint,ReportSHA256:hashBytes(raw),ReportPath:path}
+		return RegistryEntry{RunID:id,DatasetKind:report.DatasetKind,DatasetVersion:report.Experiment.DatasetVersion,DatasetFingerprint:report.DatasetFingerprint,ReportSHA256:hashBytes(raw),ReportPath:path}
 	}
 	entries:=[]RegistryEntry{makeEntry("base",baseline),makeEntry("candidate",candidate)}
 	registry:=filepath.Join(dir,"registry.jsonl")
@@ -41,7 +41,7 @@ func TestCompareRegisteredRunsRejectsTamperedReport(t *testing.T) {
 	raw,_:=json.Marshal(report)
 	reportPath:=filepath.Join(dir,"report.json")
 	if err:=os.WriteFile(reportPath,[]byte("{}"),0o644);err!=nil{t.Fatal(err)}
-	entry:=RegistryEntry{RunID:"run",DatasetVersion:"v1",DatasetFingerprint:"fingerprint",ReportSHA256:hashBytes(raw),ReportPath:reportPath}
+	entry:=RegistryEntry{RunID:"run",DatasetKind:DatasetKindSynthetic,DatasetVersion:"v1",DatasetFingerprint:"fingerprint",ReportSHA256:hashBytes(raw),ReportPath:reportPath}
 	registry:=filepath.Join(dir,"registry.jsonl")
 	line,_:=json.Marshal(entry)
 	if err:=os.WriteFile(registry,append(line,'\n'),0o644);err!=nil{t.Fatal(err)}

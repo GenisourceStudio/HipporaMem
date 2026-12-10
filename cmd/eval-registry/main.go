@@ -24,6 +24,7 @@ func main() {
 	runIDs := flag.String("run-ids", "", "comma-separated run IDs for repeated evaluation summarize")
 	baselineRegistry := flag.String("baseline-registry", "artifacts/memory-evaluation-baselines.jsonl", "append-only immutable baseline registry JSONL")
 	baselineName := flag.String("baseline-id", "", "baseline ID for promotion or verification")
+	baselineRef := flag.String("baseline-ref", "", "promoted baseline ID to use as the comparison baseline")
 	profilePath := flag.String("profile", "", "optional reusable evaluation profile JSON")
 	flag.Parse()
 
@@ -38,8 +39,14 @@ func main() {
 		inspection, err = benchmark.InspectRun(*registry, *runID)
 		if err == nil { value = inspection }
 	case "compare":
-		if *baselineID == "" || *candidateID == "" { fail("-baseline-run-id and -candidate-run-id are required for compare") }
-		value, err = compareRegisteredRuns(*registry,*baselineID,*candidateID,*gatesPath,*profilePath)
+		if *candidateID == "" || (*baselineID == "" && *baselineRef == "") || (*baselineID != "" && *baselineRef != "") { fail("provide exactly one of -baseline-run-id or -baseline-ref, plus -candidate-run-id") }
+		resolvedBaselineID := *baselineID
+		if *baselineRef != "" {
+			var promoted benchmark.BaselineRecord
+			promoted, err = benchmark.VerifyBaseline(*registry,*baselineRegistry,*baselineRef)
+			if err == nil { resolvedBaselineID = promoted.RunID }
+		}
+		if err == nil { value, err = compareRegisteredRuns(*registry,resolvedBaselineID,*candidateID,*gatesPath,*profilePath) }
 	case "summarize":
 		if *runIDs == "" { fail("-run-ids is required for summarize") }
 		value, err = summarizeRegisteredRuns(*registry,*runIDs,*gatesPath,*profilePath)

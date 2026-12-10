@@ -114,7 +114,7 @@ jobs:
           test -s /tmp/consolidation-run-comparison.json
           go run ./cmd/eval-registry \
             -command compare \
-            -registry /tmp/consolidation-experiments.jsonl \
+            -registry /tmp/memory-evaluation-registry.jsonl \
             -baseline-run-id ci-fixture-a \
             -candidate-run-id ci-fixture-b > /tmp/unified-evaluation-comparison.json
           test -s /tmp/unified-evaluation-comparison.json
@@ -126,7 +126,7 @@ jobs:
           EOF
           go run ./cmd/eval-registry \
             -command compare \
-            -registry /tmp/consolidation-experiments.jsonl \
+            -registry /tmp/memory-evaluation-registry.jsonl \
             -baseline-run-id ci-fixture-a \
             -candidate-run-id ci-fixture-b \
             -gates /tmp/consolidation-quality-gates.json > /tmp/unified-evaluation-gated-comparison.json

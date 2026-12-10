@@ -28,3 +28,15 @@ func TestCompareRegisteredRunsAndArtifactVerification(t *testing.T) {
 	if !got.Comparison.Metrics["action_accuracy"].Regression{t.Fatalf("expected regression: %+v",got)}
 	if _,err:=compareRegisteredRuns(registry,"base","candidate",filepath.Join(dir,"missing.json"));err==nil{t.Fatal("expected missing gates file error")}
 }
+
+func TestCompareRegisteredRunsWithEvaluationProfile(t *testing.T) {
+	dir:=t.TempDir();registry:=filepath.Join(dir,"registry.jsonl")
+	writeRun(t,registry,dir,"base",.9);writeRun(t,registry,dir,"candidate",.8)
+	profile:=filepath.Join(dir,"profile.json")
+	data:=[]byte(`{"schema_version":"evaluation-profile-v1","profile_id":"consolidation-smoke","domain":"consolidation","dataset_kind":"synthetic","dataset_version":"v1","required_metrics":["action_accuracy"],"comparison_gates":{"action_accuracy":{"min":0.7}}}`)
+	if err:=os.WriteFile(profile,data,0600);err!=nil{t.Fatal(err)}
+	got,err:=compareRegisteredRuns(registry,"base","candidate","",profile)
+	if err!=nil{t.Fatal(err)}
+	if got.QualityGatePassed==nil || !*got.QualityGatePassed{t.Fatalf("expected profile gate pass: %+v",got)}
+	if _,err:=compareRegisteredRuns(registry,"base","candidate",filepath.Join(dir,"gates.json"),profile);err==nil{t.Fatal("expected explicit gates/profile conflict")}
+}

@@ -74,24 +74,24 @@ HipporaMem Core
 
 ### 4.1 Agent Adapter Layer
 
-每个 Adapter 负责一种 Agent 数据源格式，向 Runtime 提供统一的 Session Event。
+Each Adapter owns one Agent source format and exposes normalized Session Events to the Runtime.
 
-职责：
-- Discovery：发现 Session 和数据源。
-- Reader：只读读取原始记录。
-- Parser：解析 Agent 专属格式。
-- Normalizer：映射为统一事件。
-- Checkpoint：保存游标、文件指纹和处理进度。
-- Runtime：调度扫描、增量读取、错误恢复和幂等处理。
+Responsibilities:
+- Discovery: discover sessions and source files.
+- Reader: read source records without mutation.
+- Parser: parse Agent-specific records.
+- Normalizer: map records into Unified Session Events.
+- Checkpoint: preserve cursor, source fingerprint, and progress metadata.
+- Runtime: coordinate incremental reads, retries, replay, and idempotency.
 
-约束：
-- 不写入或修改 Agent 原始文件。
-- 不直接调用 Storage Adapter 或 SQL。
-- 不在 Adapter 内实现领域记忆提取规则。
-- 不要求所有 Agent 都提供相同的原生事件粒度；Adapter 负责映射差异。
-- 来源定位信息应尽可能稳定；若源格式没有稳定事件 ID，使用 Adapter 生成的内容指纹与游标组合。
+Constraints:
+- Never write to or modify Agent source files.
+- Never call the Storage Adapter or SQL directly.
+- Do not implement domain-specific memory extraction inside an Adapter.
+- Adapters may map different native event granularities into the common event contract.
+- Prefer stable source locators; where native event IDs do not exist, derive stable IDs from source identity and record content/cursor.
 
-建议契约（示意，Stage 1/3 再冻结具体签名）：
+Suggested contract (the exact signatures are frozen during Stage 3):
 
 ```go
 type AgentAdapter interface {
@@ -102,7 +102,7 @@ type AgentAdapter interface {
 }
 ```
 
-CheckpointStore 由 Agent Runtime 使用独立接口管理，不要求 Adapter 自己负责数据库持久化。
+The Agent Runtime owns CheckpointStore through a separate interface; Adapters do not manage persistence themselves.
 
 ### 4.2 Unified Session Event
 

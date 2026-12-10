@@ -83,7 +83,7 @@ func TestCoreTransactionRollsBackMemoryRelationAndOperation(t *testing.T) {
 		}); err != nil { return err }
 		if err := tx.Operations().AppendOperation(ctx, domain.MemoryOperation{
 			ID:"op1", Type:domain.OperationMemoryCreated, TargetMemoryID:"m3",
-			IdempotencyKey:"adapter/session/event-3", Status:domain.OperationApplied, Summary:"created m3",
+			IdempotencyKey:"adapter/session/event-3", Fingerprint:"fp-m3", Status:domain.OperationApplied, Summary:"created m3",
 		}); err != nil { return err }
 		return rollback
 	})
@@ -102,7 +102,7 @@ func TestOperationAppendIsIdempotentAndDetectsKeyReuse(t *testing.T) {
 	ctx := context.Background()
 	first := domain.MemoryOperation{
 		ID:"op-1", Type:domain.OperationMemoryCreated, TargetMemoryID:"memory-1",
-		IdempotencyKey:"source/event-1", Status:domain.OperationApplied, Summary:"created memory",
+		IdempotencyKey:"source/event-1", Fingerprint:"fp-create-memory", Status:domain.OperationApplied, Summary:"created memory",
 	}
 	if err := store.AppendOperation(ctx, first); err != nil { t.Fatal(err) }
 	replay := first

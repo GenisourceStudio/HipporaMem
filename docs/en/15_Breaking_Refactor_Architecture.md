@@ -219,10 +219,10 @@ Suggested memory_relations fields:
 - relation_type, weight, metadata_json, created_at
 
 Suggested memory_operations fields:
-- id, operation_type, target_memory_id
-- idempotency_key, status, payload_json, created_at
+- id, operation_type, target_memory_id, result_object_id
+- idempotency_key, fingerprint, status, summary, created_at
 
-Operation payloads store only the summary/parameters required to complete the mutation, not full raw conversations.
+The fingerprint is a hash of the canonical operation request and detects reuse of one idempotency key for a different request. Operations retain a result-object reference and a short summary, not the full raw conversation or original request body.
 
 ### 5.2 Agent Integration-owned data
 

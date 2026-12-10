@@ -69,11 +69,11 @@ func (s *CheckpointStore) migrate(ctx context.Context) error {
 		tx,err:=s.db.BeginTx(ctx,nil)
 		if err!=nil { return fmt.Errorf("begin Agent Integration migration: %w",err) }
 		_,err=tx.ExecContext(ctx,`CREATE TABLE adapter_checkpoints(
-			adapter_name TEXT NOT NULL,
-			agent_id TEXT NOT NULL,
-			session_id TEXT NOT NULL,
+			adapter_name TEXT NOT NULL CHECK(length(adapter_name) > 0),
+			agent_id TEXT NOT NULL CHECK(length(agent_id) > 0),
+			session_id TEXT NOT NULL CHECK(length(session_id) > 0),
 			cursor_value TEXT NOT NULL DEFAULT '',
-			source_fingerprint TEXT NOT NULL,
+			source_fingerprint TEXT NOT NULL CHECK(length(source_fingerprint) > 0),
 			last_event_key TEXT NOT NULL DEFAULT '',
 			updated_at TEXT NOT NULL,
 			PRIMARY KEY(adapter_name,agent_id,session_id)

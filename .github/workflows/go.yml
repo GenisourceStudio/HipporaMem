@@ -70,7 +70,15 @@ jobs:
             "version": "v1",
             "runs": [
               {
-                "id": "ci-fixture",
+                "id": "ci-fixture-a",
+                "predictions_path": "$GITHUB_WORKSPACE/internal/consolidation/evaluation/testdata/predictions_v1.example.jsonl",
+                "model_provider": "synthetic-fixture",
+                "model_version": "fixture-v1",
+                "prompt_version": "fixture-prompt-v1",
+                "schema_version": "decision-v1"
+              },
+              {
+                "id": "ci-fixture-b",
                 "predictions_path": "$GITHUB_WORKSPACE/internal/consolidation/evaluation/testdata/predictions_v1.example.jsonl",
                 "model_provider": "synthetic-fixture",
                 "model_version": "fixture-v1",
@@ -87,6 +95,11 @@ jobs:
           test -s /tmp/consolidation-benchmark/ci-fixture.json
           test -s /tmp/consolidation-benchmark/ci-fixture.md
           test -s /tmp/consolidation-experiments.jsonl
+          go run ./cmd/eval-consolidation \
+            -registry /tmp/consolidation-experiments.jsonl \
+            -compare-runs ci-fixture-a,ci-fixture-b \
+            -comparison /tmp/consolidation-run-comparison.json
+          test -s /tmp/consolidation-run-comparison.json
 
       - name: Run race detector
         run: go test -race ./...

@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -63,6 +64,36 @@ func Open(ctx context.Context, path string) (*Store, error) {
 	s := &Store{db: db}
 	if err := s.Migrate(ctx); err != nil { _ = db.Close(); return nil, err }
 	return s, nil
+}
+
+// OpenReadOnly opens an existing Core database without running migrations,
+// changing journal mode, or changing file permissions. SQLite rejects writes
+// through the returned Store connection.
+func OpenReadOnly(ctx context.Context, path string) (*Store, error) {
+	if strings.TrimSpace(path) == "" { return nil, fmt.Errorf("sqlite database path is required") }
+	absolute, err := filepath.Abs(path)
+	if err != nil { return nil, fmt.Errorf("resolve Core database path: %w", err) }
+	info, err := os.Stat(absolute)
+	if err != nil { return nil, fmt.Errorf("stat Core database: %w", err) }
+	if !info.Mode().IsRegular() { return nil, fmt.Errorf("Core database path must be a regular file") }
+
+	u := url.URL{Scheme:"file", Path:absolute}
+	query := url.Values{}
+	query.Set("mode", "ro")
+	query.Add("_pragma", "foreign_keys(1)")
+	query.Add("_pragma", "busy_timeout(5000)")
+	u.RawQuery = query.Encode()
+
+	db, err := sql.Open("sqlite", u.String())
+	if err != nil { return nil, fmt.Errorf("open Core SQLite read-only: %w", err) }
+	db.SetMaxOpenConns(4)
+	db.SetMaxIdleConns(4)
+	if err := db.PingContext(ctx); err != nil { _ = db.Close(); return nil, fmt.Errorf("ping Core SQLite read-only: %w", err) }
+	if err := rejectLegacyDatabase(ctx, db); err != nil { _ = db.Close(); return nil, err }
+	hasCore, err := hasTable(ctx, db, "core_schema_migrations")
+	if err != nil { _ = db.Close(); return nil, err }
+	if !hasCore { _ = db.Close(); return nil, fmt.Errorf("database is not an initialized HipporaMem Core database") }
+	return &Store{db:db}, nil
 }
 
 func rejectLegacyDatabase(ctx context.Context, db *sql.DB) error {

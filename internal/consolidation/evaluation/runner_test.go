@@ -13,7 +13,7 @@ func TestRunBenchmarkManifest(t *testing.T) {
 	predictions:=`{"case_id":"c1","action":"create","confidence":0.9}`+"\n"
 	if err:=os.WriteFile(filepath.Join(dir,"dataset.jsonl"),[]byte(dataset),0o644);err!=nil{t.Fatal(err)}
 	if err:=os.WriteFile(filepath.Join(dir,"predictions.jsonl"),[]byte(predictions),0o644);err!=nil{t.Fatal(err)}
-	manifest:=BenchmarkManifest{Version:"v1",Runs:[]BenchmarkRun{{ID:"baseline",DatasetPath:"dataset.jsonl",PredictionsPath:"predictions.jsonl",ModelProvider:"fixture",ModelVersion:"test",PromptVersion:"p1"}}}
+	manifest:=BenchmarkManifest{Version:"v1",Runs:[]BenchmarkRun{{ID:"baseline",DatasetPath:"dataset.jsonl",DatasetKind:DatasetKindSynthetic,PredictionsPath:"predictions.jsonl",ModelProvider:"fixture",ModelVersion:"test",PromptVersion:"p1"}}}
 	raw,err:=json.Marshal(manifest);if err!=nil{t.Fatal(err)}
 	manifestPath:=filepath.Join(dir,"manifest.json")
 	if err:=os.WriteFile(manifestPath,raw,0o644);err!=nil{t.Fatal(err)}
@@ -59,8 +59,8 @@ func TestBenchmarkRunnerRegistryComparisonEndToEnd(t *testing.T) {
 	if err:=os.WriteFile(filepath.Join(dir,"dataset.jsonl"),[]byte(dataset),0o644);err!=nil{t.Fatal(err)}
 	if err:=os.WriteFile(filepath.Join(dir,"predictions.jsonl"),[]byte(predictions),0o644);err!=nil{t.Fatal(err)}
 	manifest:=BenchmarkManifest{Version:"v1",Runs:[]BenchmarkRun{
-		{ID:"baseline",DatasetPath:"dataset.jsonl",PredictionsPath:"predictions.jsonl"},
-		{ID:"candidate",DatasetPath:"dataset.jsonl",PredictionsPath:"predictions.jsonl"},
+		{ID:"baseline",DatasetPath:"dataset.jsonl",DatasetKind:DatasetKindSynthetic,PredictionsPath:"predictions.jsonl"},
+		{ID:"candidate",DatasetPath:"dataset.jsonl",DatasetKind:DatasetKindSynthetic,PredictionsPath:"predictions.jsonl"},
 	}}
 	raw,_:=json.Marshal(manifest)
 	manifestPath:=filepath.Join(dir,"manifest.json")

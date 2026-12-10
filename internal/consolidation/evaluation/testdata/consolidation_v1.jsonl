@@ -1,0 +1,12 @@
+{"version":"v1","case":{"id":"C001","description":"A genuinely new stable preference","expected_action":"create","labels":["new_information","safe_create"]}}
+{"case":{"id":"C002","description":"An exact duplicate of an existing preference","expected_action":"noop","expected_target_ids":[],"labels":["duplicate","avoid_write"]}}
+{"case":{"id":"C003","description":"A newer value updates one existing fact","expected_action":"update","expected_target_ids":["memory-001"],"labels":["temporal_update"]}}
+{"case":{"id":"C004","description":"Two memories express the same fact and should be merged","expected_action":"merge","expected_target_ids":["memory-002","memory-003"],"expected_survivor_id":"memory-002","labels":["semantic_duplicate","merge"]}}
+{"case":{"id":"C005","description":"A new fact directly contradicts an existing fact without enough evidence to resolve it","expected_action":"conflict","expected_target_ids":["memory-004"],"labels":["contradiction","review"]}}
+{"case":{"id":"C006","description":"A related but non-duplicate fact should create a relation","expected_action":"relate","expected_target_ids":["memory-005"],"labels":["related_fact","relation"]}}
+{"case":{"id":"C007","description":"A new project-specific fact must be created, not merged across scopes","expected_action":"create","labels":["scope_boundary","false_merge_guard"]}}
+{"case":{"id":"C008","description":"A stale target candidate should not be updated without a current revision","expected_action":"conflict","expected_target_ids":["memory-006"],"labels":["stale_target","safety"]}}
+{"case":{"id":"C009","description":"A minor transient detail is not worth storing","expected_action":"noop","labels":["low_value","no_write"]}}
+{"case":{"id":"C010","description":"A changed user preference supersedes the prior preference","expected_action":"update","expected_target_ids":["memory-007"],"labels":["preference_change","supersession"]}}
+{"case":{"id":"C011","description":"Two compatible memories can be merged while preserving the designated survivor","expected_action":"merge","expected_target_ids":["memory-008","memory-009"],"expected_survivor_id":"memory-008","labels":["merge","survivor_selection"]}}
+{"case":{"id":"C012","description":"A candidate is related to two memories and should create two explicit relations","expected_action":"relate","expected_target_ids":["memory-010","memory-011"],"labels":["multi_target_relation"]}}

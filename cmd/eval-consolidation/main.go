@@ -15,6 +15,8 @@ import (
 
 func main() {
 	manifestPath := flag.String("manifest", "", "benchmark manifest JSON; runs experiments and exits")
+	validateDatasetPath := flag.String("validate-dataset", "", "validate a dataset JSONL and print governance report")
+	diffDatasets := flag.String("diff-datasets", "", "compare two dataset JSONL paths: old,new")
 	outDir := flag.String("out-dir", "artifacts/consolidation-benchmark", "benchmark report output directory")
 	registryPath := flag.String("registry", "artifacts/consolidation-experiments.jsonl", "append-only experiment registry JSONL")
 	compareRuns := flag.String("compare-runs", "", "compare two registered run IDs: baseline,candidate")
@@ -41,6 +43,30 @@ func main() {
 	bins := flag.Int("calibration-bins", 10, "equal-width ECE bins (1..100)")
 	flag.Parse()
 
+	if *validateDatasetPath != "" {
+		dataset, err := readDataset(*validateDatasetPath)
+		if err != nil { fail("validate dataset: %v", err) }
+		result, err := evaluation.ValidateDataset(dataset)
+		if err != nil { fail("validate dataset: %v", err) }
+		encoded, err := json.MarshalIndent(result, "", "  ")
+		if err != nil { fail("encode dataset validation: %v", err) }
+		fmt.Fprintln(os.Stdout, string(encoded))
+		return
+	}
+	if *diffDatasets != "" {
+		paths := strings.Split(*diffDatasets, ",")
+		if len(paths) != 2 || strings.TrimSpace(paths[0]) == "" || strings.TrimSpace(paths[1]) == "" { fail("-diff-datasets requires old,new paths") }
+		from, err := readDataset(strings.TrimSpace(paths[0]))
+		if err != nil { fail("read old dataset: %v", err) }
+		to, err := readDataset(strings.TrimSpace(paths[1]))
+		if err != nil { fail("read new dataset: %v", err) }
+		diff, err := evaluation.DiffDatasets(from, to)
+		if err != nil { fail("diff datasets: %v", err) }
+		encoded, err := json.MarshalIndent(diff, "", "  ")
+		if err != nil { fail("encode dataset diff: %v", err) }
+		fmt.Fprintln(os.Stdout, string(encoded))
+		return
+	}
 	if *manifestPath != "" {
 		entries, err := evaluation.RunBenchmarkManifest(*manifestPath, *outDir, *registryPath)
 		if err != nil { fail("run benchmark manifest: %v", err) }
@@ -141,4 +167,11 @@ func main() {
 func fail(format string, args ...any) {
 	fmt.Fprintf(os.Stderr, format+"\n", args...)
 	os.Exit(1)
+}
+
+func readDataset(path string) (evaluation.Dataset, error) {
+	f, err := os.Open(path)
+	if err != nil { return evaluation.Dataset{}, err }
+	defer f.Close()
+	return evaluation.LoadJSONL(f)
 }

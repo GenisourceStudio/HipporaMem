@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 
 	"hippora/internal/core/domain"
 	"hippora/internal/core/ports"
@@ -62,3 +63,37 @@ func TestRelationRepositoryEnforcesEndpointsAndListsBothDirections(t *testing.T)
 	}
 }
 
+
+func TestListMemoriesForVectorIndexUsesStableIDPagesAndExcludesDeleted(t *testing.T) {
+	store:=openTestStore(t)
+	ctx:=context.Background()
+	items:=[]domain.Memory{
+		memory("page-a","active one"),
+		memory("page-b","active two"),
+		memory("page-c","active three"),
+		memory("page-d","active four"),
+		memory("page-e","deleted five"),
+	}
+	items[1].Status=domain.MemoryArchived
+	items[3].Status=domain.MemoryArchived
+	items[4].Status=domain.MemoryDeleted
+	now:=time.Now().UTC()
+	items[4].DeletedAt=&now
+	for _,item:=range items {
+		if err:=store.CreateMemory(ctx,item);err!=nil { t.Fatalf("create %s: %v",item.ID,err) }
+	}
+
+	first,err:=store.ListMemoriesForVectorIndex(ctx,"",2)
+	if err!=nil { t.Fatal(err) }
+	if len(first)!=2 || first[0].ID!="page-a" || first[1].ID!="page-b" {
+		t.Fatalf("first vector index page = %+v",first)
+	}
+	second,err:=store.ListMemoriesForVectorIndex(ctx,first[1].ID,2)
+	if err!=nil { t.Fatal(err) }
+	if len(second)!=2 || second[0].ID!="page-c" || second[1].ID!="page-d" {
+		t.Fatalf("second vector index page = %+v",second)
+	}
+	third,err:=store.ListMemoriesForVectorIndex(ctx,second[1].ID,2)
+	if err!=nil { t.Fatal(err) }
+	if len(third)!=0 { t.Fatalf("deleted Memory must not be backfilled: %+v",third) }
+}

@@ -102,7 +102,7 @@ func (e *ConsolidationExecutor) ExecuteConsolidation(ctx context.Context, reques
 		// Keep the ledger write in the same transaction as canonical mutations.
 		targetID := result.ResultMemoryID
 		if targetID == "" && len(request.Targets) > 0 { targetID = request.Targets[0].MemoryID }
-		if targetID == "" { return errors.New("consolidation ledger requires a target memory") }
+		if targetID == "" { return nil } // A pure NOOP has no canonical target to attach to the legacy ledger schema.
 		opID, err := e.nextID(); if err != nil { return err }
 		op := domain.MemoryOperation{
 			ID: domain.OperationID(opID), Type: domain.OperationConsolidated,

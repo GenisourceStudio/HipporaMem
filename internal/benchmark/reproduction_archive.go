@@ -147,6 +147,45 @@ func loadReproductionArchive(path string)([]ReproductionArchiveRecord,error){
 	if err:=scanner.Err();err!=nil{return nil,err};return out,nil
 }
 
+// verifyReproductionArchiveDirectory rejects untracked entries and non-regular
+// files before any archive content is trusted. Symlinks are never followed.
+func verifyReproductionArchiveDirectory(archiveDir string) error {
+	rootInfo, err := os.Lstat(archiveDir)
+	if err != nil { return err }
+	if !rootInfo.IsDir() || rootInfo.Mode()&os.ModeSymlink != 0 { return fmt.Errorf("archive path must be a real directory") }
+	manifestInfo, err := os.Lstat(filepath.Join(archiveDir, "manifest.jsonl"))
+	if err != nil { return fmt.Errorf("archive manifest: %w", err) }
+	if !manifestInfo.Mode().IsRegular() { return fmt.Errorf("archive manifest must be a regular file") }
+	snapshotDir := filepath.Join(archiveDir, "snapshots")
+	snapshotInfo, err := os.Lstat(snapshotDir)
+	if err != nil { return fmt.Errorf("archive snapshots directory: %w", err) }
+	if !snapshotInfo.IsDir() || snapshotInfo.Mode()&os.ModeSymlink != 0 { return fmt.Errorf("archive snapshots path must be a real directory") }
+	rootEntries, err := os.ReadDir(archiveDir)
+	if err != nil { return err }
+	for _, entry := range rootEntries {
+		name := entry.Name()
+		if name == "manifest.jsonl" { continue }
+		if name == "snapshots" {
+			info, err := entry.Info()
+			if err != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 { return fmt.Errorf("archive snapshots entry must be a real directory") }
+			continue
+		}
+		info, err := entry.Info()
+		if err != nil || !info.Mode().IsRegular() { return fmt.Errorf("archive report entry %q must be a regular file", name) }
+		id := strings.TrimSuffix(name, ".json")
+		if !validReproductionArchiveID(id) || name != id+".json" { return fmt.Errorf("unexpected archive directory entry %q", name) }
+	}
+	snapshotEntries, err := os.ReadDir(snapshotDir)
+	if err != nil { return err }
+	for _, entry := range snapshotEntries {
+		info, err := entry.Info()
+		if err != nil || !info.Mode().IsRegular() { return fmt.Errorf("archive snapshot entry %q must be a regular file", entry.Name()) }
+		id := strings.TrimSuffix(entry.Name(), ".json")
+		if !validReproductionArchiveID(id) || entry.Name() != id+".json" { return fmt.Errorf("unexpected archive snapshot entry %q", entry.Name()) }
+	}
+	return nil
+}
+
 func VerifyReproductionArchive(archiveDir string)(ReproductionArchiveVerification,error){
 	if err := verifyReproductionArchiveDirectory(archiveDir); err != nil { return ReproductionArchiveVerification{}, err }
 	manifest:=filepath.Join(archiveDir,"manifest.jsonl");records,err:=loadReproductionArchive(manifest);if err!=nil{return ReproductionArchiveVerification{},err}

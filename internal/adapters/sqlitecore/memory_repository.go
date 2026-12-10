@@ -77,7 +77,9 @@ func (r *memoryRepository) UpdateMemory(ctx context.Context, memory domain.Memor
 	return nil
 }
 
-func scanMemory(row *sql.Row) (domain.Memory, error) {
+type rowScanner interface { Scan(...any) error }
+
+func scanMemory(row rowScanner) (domain.Memory, error) {
 	var m domain.Memory
 	var id, scopeType, status string
 	var tagsJSON, entitiesJSON, metadataJSON []byte

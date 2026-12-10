@@ -229,6 +229,16 @@ func RestoreReproductionArchive(archiveDir, outputDir string, reproductionIDs []
 // VerifyReproductionRestore validates the restore manifest and every restored
 // report without consulting the source archive.
 func VerifyReproductionRestore(outputDir string) (ReproductionRestoreVerification, error) {
+	if strings.TrimSpace(outputDir) == "" {
+		return ReproductionRestoreVerification{}, fmt.Errorf("restore output directory is required")
+	}
+	rootInfo, err := os.Lstat(outputDir)
+	if err != nil {
+		return ReproductionRestoreVerification{}, err
+	}
+	if !rootInfo.IsDir() || rootInfo.Mode()&os.ModeSymlink != 0 {
+		return ReproductionRestoreVerification{}, fmt.Errorf("restore output path must be a real directory")
+	}
 	manifestPath := filepath.Join(outputDir, "restore-manifest.json")
 	manifestInfo, err := os.Lstat(manifestPath)
 	if err != nil { return ReproductionRestoreVerification{}, err }
@@ -237,7 +247,9 @@ func VerifyReproductionRestore(outputDir string) (ReproductionRestoreVerificatio
 	if err != nil { return ReproductionRestoreVerification{}, err }
 	var manifest ReproductionRestoreManifest
 	if err := json.Unmarshal(data, &manifest); err != nil { return ReproductionRestoreVerification{}, fmt.Errorf("decode restore manifest: %w", err) }
-	if manifest.SchemaVersion != ReproductionRestoreManifestSchemaVersion || !validReproductionArchiveID(manifest.SourceArchiveManifestSHA256) || manifest.Records == nil {
+	if manifest.SchemaVersion != ReproductionRestoreManifestSchemaVersion ||
+		!validReproductionArchiveID(manifest.SourceArchiveManifestSHA256) ||
+		manifest.CreatedAt.IsZero() || len(manifest.Records) == 0 {
 		return ReproductionRestoreVerification{}, fmt.Errorf("invalid restore manifest")
 	}
 	entries, err := os.ReadDir(outputDir)

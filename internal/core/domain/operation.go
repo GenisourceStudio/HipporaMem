@@ -17,6 +17,7 @@ const (
 	OperationMemoryArchived OperationType = "memory_archived"
 	OperationMemoryRestored OperationType = "memory_restored"
 	OperationRelationCreated OperationType = "relation_created"
+	OperationConsolidated OperationType = "consolidated"
 )
 
 type OperationStatus string
@@ -41,7 +42,7 @@ func (o MemoryOperation) Validate() error {
 	if o.ID == "" { return errors.New("operation ID is required") }
 	switch o.Type {
 	case OperationMemoryCreated, OperationMemoryUpdated, OperationMemoryDeleted,
-		OperationMemoryArchived, OperationMemoryRestored, OperationRelationCreated:
+		OperationMemoryArchived, OperationMemoryRestored, OperationRelationCreated, OperationConsolidated:
 	default:
 		return fmt.Errorf("unsupported operation type %q", o.Type)
 	}

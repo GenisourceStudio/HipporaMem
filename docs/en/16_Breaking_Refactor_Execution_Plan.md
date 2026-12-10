@@ -10,16 +10,30 @@
 
 Vector Retrieval, RRF multi-route fusion, a separate Reranker, relation-type policy, and Memory Merge remain open. Stage 2 as a whole is not complete.
 
-### Stage 3 — Agent Adapter: foundation and first format Adapter implemented (E2E incomplete)
+### Stage 3 — Agent Adapter: foundation and first Core integration implemented (real local verification incomplete)
 
 - **Adapter Contract**: Defines SessionRef, Cursor, RawRecord, ReadBatch, SessionEvent, SourceLocator, AgentAdapter, CheckpointStore, and EventProcessor.
-- **Agent Runtime**: Discovers and syncs sessions incrementally, processing one RawRecord at a time. The cursor advances only after all events from that record succeed. If processing succeeds but checkpoint saving fails, stable EventIDs make replay safe.
-- **Source Integrity**: Requires a stable Source Fingerprint; detects edits to the consumed source prefix, truncation, replacement, and non-advancing cursors.
-- **SQLite Checkpoint Store**: Uses its own `adapter_schema_migrations` and `adapter_checkpoints` tables. It shares the SQLite file with Core but is not part of the Core Schema. Checkpoints contain no RawRecord payload or SessionEvent body.
-- **Initial Pi Adapter**: Reads Pi Agent JSONL sessions incrementally; validates complete lines, uses an offset + SHA-256 prefix cursor, source fingerprint, and path boundary checks. The first Normalizer supports user/assistant text, tool results, compaction, branch summaries, and custom messages; it skips Thinking, image payloads, and tool-call arguments by default.
-- **Tests**: Cover synthetic JSONL discovery, incremental append, incomplete trailing lines, prefix rewrite detection, maximum record size, text-block filtering, source locators, read-only behavior, and checkpoint recovery.
+- **Agent Runtime**: Supports Discovery and incremental per-session/per-record sync. The cursor advances only after all events from a RawRecord succeed. Stable EventIDs make replay safe when Core processing succeeds but checkpoint saving fails.
+- **Source Integrity**: Requires a stable Source Fingerprint; detects edits to the consumed prefix, truncation, replacement, non-advancing cursors, and mismatched Source Locators.
+- **SQLite Checkpoint Store**: Uses independent `adapter_schema_migrations` and `adapter_checkpoints` tables. It shares the SQLite file with Core but is not Core-owned and stores no RawRecord payload or SessionEvent body.
+- **Pi Adapter**: Reads Pi JSONL sessions read-only. Its cursor combines a byte offset with a SHA-256 prefix; it supports complete-line handling, maximum record size, source fingerprints, path-boundary checks, and source rewrite detection. The initial Normalizer supports user/assistant text, tool results, compaction, branch summaries, and custom messages; Thinking, image Base64, and tool-call arguments are excluded.
+- **Memory Extractor**: Adds a narrow Core `MemoryExtractor` Port and an Anthropic/Flowrig-protocol Adapter. HTTP Stub tests cover structured input, JSON parsing, candidate validation, and invalid responses; no live model service is called.
+- **Agent Event Processor**: Routes Unified Session Events through a Domain Policy and Memory Extractor, validates candidates, then calls the Core Memory Service. Candidates are deterministically normalized and use EventID + candidate index for idempotency keys.
+- **Privacy Boundary**: workspace_path is used only to resolve Project Scope; it is not sent to the LLM or persisted in Memory Metadata. Provider free-form Metadata is not persisted by default. Raw Session text is not written to Core.
+- **Synthetic E2E**: Pi JSONL → Runtime → Policy → Extractor → Core Memory Service → SQLite → FTS Retrieval, with Project / Companion policy, Scope, idempotent replay, and source-file read-only assertions.
 
-Boundary: This is an independent Adapter / Runtime / Checkpoint implementation validated with synthetic fixtures. The Pi Runtime is not yet wired into the Core Memory Orchestrator, and no end-to-end test against real local Session files has been completed. This is not yet a full production Pi Agent integration. Every other Agent still requires its own Adapter and format tests.
+Boundary: This E2E uses synthetic Pi JSONL fixtures and a fake extractor. Read-only verification against real local session files has not been performed; HTTP/MCP runtime cutover is also incomplete. Do not claim a full production integration.
+
+### Stage 4 — Domain Policy: minimal policies and static registry implemented
+
+- **Policy Contract**: Defines Name, ShouldProcess, ResolveScope, ExtractionGuidance, and ValidateCandidate.
+- **Static Registry**: Explicitly registers Project Development and Emotional Companion. Duplicate names and unknown policies fail; no dynamic plugin loading.
+- **Project Development**: Supports project_fact, decision, constraint, task, progress, bug, and lesson_learned; maps the generic workspace_path metadata to a Project ID and fails closed for unknown paths.
+- **Emotional Companion**: Uses Personal Scope and initially processes direct user messages only, avoiding promotion of Assistant output or tool results into user facts. Supported types include user_preference, personal_context, relationship_context, important_event, experience, and goal.
+- **Shared validation**: Both policies use the same Core Memory Service, SQLite Schema, Operation Ledger, and Retrieval Engine. Synthetic Pi E2E validates Scope isolation and Memory Type boundaries.
+
+These policies are minimal runnable baselines. Complex multi-Agent Policy Routing, Policy versioning, and advanced type evolution remain open.
+
 
 ### Validation Status
 

@@ -6,6 +6,7 @@ import (
 	"bufio"
 	"bytes"
 	"encoding/json"
+	"embed"
 	"errors"
 	"fmt"
 	"io"
@@ -14,6 +15,16 @@ import (
 
 	consolidation "hippora/internal/consolidation/domain"
 )
+
+//go:embed testdata/consolidation_v1.jsonl
+var builtinDataset embed.FS
+
+func LoadBuiltinDataset() (Dataset, error) {
+	f, err := builtinDataset.Open("testdata/consolidation_v1.jsonl")
+	if err != nil { return Dataset{}, err }
+	defer f.Close()
+	return LoadJSONL(f)
+}
 
 type Case struct {
 	ID string `json:"id"`
@@ -51,6 +62,9 @@ type Metrics struct {
 	ActionAccuracy float64 `json:"action_accuracy"`
 	TargetExactCorrect int `json:"target_exact_correct"`
 	TargetSelectionAccuracy float64 `json:"target_selection_accuracy"`
+	SurvivorCorrect int `json:"survivor_correct"`
+	SurvivorSelectionAccuracy float64 `json:"survivor_selection_accuracy"`
+	SurvivorSamples int `json:"survivor_samples"`
 	MutationFalsePositives int `json:"mutation_false_positives"`
 	MutationFalseNegatives int `json:"mutation_false_negatives"`
 	ConfidenceBrierScore float64 `json:"confidence_brier_score"`
@@ -115,6 +129,10 @@ func Evaluate(dataset Dataset, predictions []Prediction, calibrationBins int) (M
 		if actionOK { m.ActionCorrect++ }
 		targetOK := sameStrings(p.TargetIDs, c.ExpectedTargetIDs)
 		if targetOK { m.TargetExactCorrect++ }
+		if c.ExpectedSurvivorID != "" {
+			m.SurvivorSamples++
+			if p.SurvivorID == c.ExpectedSurvivorID { m.SurvivorCorrect++ }
+		}
 		expectedMutates := mutating(c.ExpectedAction)
 		predictedMutates := mutating(p.Action)
 		if predictedMutates && !expectedMutates { m.MutationFalsePositives++ }
@@ -131,6 +149,7 @@ func Evaluate(dataset Dataset, predictions []Prediction, calibrationBins int) (M
 	n := float64(m.Total)
 	m.ActionAccuracy = float64(m.ActionCorrect)/n
 	m.TargetSelectionAccuracy = float64(m.TargetExactCorrect)/n
+	if m.SurvivorSamples > 0 { m.SurvivorSelectionAccuracy = float64(m.SurvivorCorrect)/float64(m.SurvivorSamples) }
 	m.ConfidenceBrierScore = brier/n
 	for _, b := range bins {
 		if b.count == 0 { continue }

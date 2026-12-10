@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"hippora/internal/core/domain"
+	coreapp "hippora/internal/core/application"
 	"hippora/internal/domainpolicy/builtin/project"
 	policycontract "hippora/internal/domainpolicy/contract"
 	"hippora/internal/domainpolicy/registry"
@@ -85,6 +86,7 @@ func TestOrchestratorComposesPiToCorePipeline(t *testing.T) {
 		LLMBaseURL:server.URL,
 		LLMToken:"test-token",
 		LLMModel:"test-model",
+		EmbeddingProvider:"lexvec",
 		Policies:[]policycontract.Policy{policy},
 		Routes:[]registry.Route{{
 			PolicyName:"project_development",
@@ -108,6 +110,23 @@ func TestOrchestratorComposesPiToCorePipeline(t *testing.T) {
 	if err!=nil { t.Fatalf("search through Orchestrator: %v",err) }
 	if len(memories)!=1 || memories[0].Type!="decision" {
 		t.Fatalf("unexpected Core memory result: %+v",memories)
+	}
+	recalled,err:=orchestrator.Recall(context.Background(),coreapp.RetrievalInput{
+		Query:"bootstrap composition root",
+		VisibleScopes:[]domain.Scope{{Type:domain.ScopeProject,ID:"project-bootstrap"}},
+		TopK:10,
+	})
+	if err!=nil { t.Fatalf("multi-route Recall: %v",err) }
+	if len(recalled.Items)!=1 || recalled.Items[0].Memory.ID!=memories[0].ID {
+		t.Fatalf("unexpected multi-route Recall results: %+v",recalled.Items)
+	}
+	if len(recalled.Items[0].MatchedRoutes)!=2 || recalled.Items[0].MatchedRoutes[0]!="fts5" || recalled.Items[0].MatchedRoutes[1]!="vector" {
+		t.Fatalf("Recall should fuse FTS5 and Vector routes: %+v",recalled.Items[0].MatchedRoutes)
+	}
+	rebuild,err:=orchestrator.RebuildVectorIndex(context.Background(),10)
+	if err!=nil { t.Fatalf("idempotent vector rebuild: %v",err) }
+	if rebuild.Scanned!=1 || rebuild.Indexed!=0 || rebuild.SkippedCurrentOrStale!=1 {
+		t.Fatalf("unexpected vector rebuild status: %+v",rebuild)
 	}
 	if extractionCalls.Load()!=1 { t.Fatalf("LLM extraction calls = %d, want 1",extractionCalls.Load()) }
 

@@ -63,6 +63,6 @@ func TestCompareRegisteredRunsRejectsRegistryDatasetKindTampering(t *testing.T) 
 	entry:=RegistryEntry{RunID:"run",DatasetKind:DatasetKindHumanCurated,DatasetVersion:"v1",DatasetFingerprint:"fp",ReportSHA256:hashBytes(raw),ReportPath:reportPath}
 	registry:=filepath.Join(dir,"registry.jsonl")
 	line,_:=json.Marshal(entry)
-	if err:=os.WriteFile(registry,append(line,'\\n'),0o644);err!=nil { t.Fatal(err) }
+	if err:=os.WriteFile(registry,append(line,'\n'),0o644);err!=nil { t.Fatal(err) }
 	if _,err:=CompareRegisteredRuns(registry,"run","run");err==nil { t.Fatal("expected registry/report dataset kind mismatch to fail") }
 }

@@ -90,16 +90,10 @@ func main() {
 		value, err = benchmark.QueryReproductionHistory(*reproductionRegistry, benchmark.ReproductionHistoryFilter{DecisionID:*decisionID, Status:benchmark.ReproductionStatus(*reproductionStatus)})
 	case "inspect-reproduction":
 		if *reproductionID == "" { fail("-reproduction-id is required for inspect-reproduction") }
+		var report benchmark.ReproductionReport
 		var record benchmark.ReproductionHistoryRecord
-		record, err = benchmark.FindReproductionHistory(*reproductionRegistry, *reproductionID)
-		if err == nil {
-			data, readErr := os.ReadFile(record.ReportPath)
-			if readErr != nil { err = readErr } else {
-				var report benchmark.ReproductionReport
-				err = json.Unmarshal(data, &report)
-				if err == nil { value = map[string]any{"history_record":record,"report":report} }
-			}
-		}
+		report, record, err = benchmark.VerifyReproductionHistory(*reproductionRegistry, *reproductionID)
+		if err == nil { value = map[string]any{"history_record":record,"report":report,"verified":true} }
 	case "verify-reproduction":
 		if *reproductionID == "" { fail("-reproduction-id is required for verify-reproduction") }
 		var report benchmark.ReproductionReport
@@ -122,7 +116,7 @@ func main() {
 			}
 		}
 	default:
-		fail("unsupported command %q; expected list, inspect, verify, compare, summarize, promote-baseline, list-baselines, verify-baseline, release, release-history, inspect-release, or verify-release, reproduce-release", *command)
+		fail("unsupported command %q; expected list, inspect, verify, compare, summarize, promote-baseline, list-baselines, verify-baseline, release, release-history, inspect-release, verify-release, reproduce-release, reproduction-history, inspect-reproduction, or verify-reproduction", *command)
 	}
 	if err != nil { fail("%s: %v", *command, err) }
 	encoded, err := json.MarshalIndent(value, "", "  ")

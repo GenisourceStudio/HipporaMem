@@ -20,7 +20,7 @@ type Runtime struct {
 type SyncResult struct {
 	RecordsRead int
 	EventsProcessed int
-	Checkpoint Cursor
+	Checkpoint contract.Cursor
 }
 
 func New(adapter contract.AgentAdapter, checkpoints contract.CheckpointStore, processor contract.EventProcessor) (*Runtime, error) {

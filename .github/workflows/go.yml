@@ -92,8 +92,10 @@ jobs:
             -manifest /tmp/benchmark-manifest.json \
             -out-dir /tmp/consolidation-benchmark \
             -registry /tmp/consolidation-experiments.jsonl
-          test -s /tmp/consolidation-benchmark/ci-fixture.json
-          test -s /tmp/consolidation-benchmark/ci-fixture.md
+          test -s /tmp/consolidation-benchmark/ci-fixture-a.json
+          test -s /tmp/consolidation-benchmark/ci-fixture-b.json
+          test -s /tmp/consolidation-benchmark/ci-fixture-a.md
+          test -s /tmp/consolidation-benchmark/ci-fixture-b.md
           test -s /tmp/consolidation-experiments.jsonl
           go run ./cmd/eval-consolidation \
             -registry /tmp/consolidation-experiments.jsonl \

@@ -172,14 +172,33 @@ func (r *Repository) SavePrepared(ctx context.Context, record consolidation.Plan
 	if err := record.Validate(); err != nil { return fmt.Errorf("validate prepared plan record: %w", err) }
 	encoded, err := json.Marshal(record)
 	if err != nil { return fmt.Errorf("encode prepared plan record: %w", err) }
-	_, err = r.db.ExecContext(ctx, `INSERT INTO consolidation_plans(plan_id,status,record_json,created_at,updated_at)
+	tx, err := r.db.BeginTx(ctx,nil)
+	if err != nil { return fmt.Errorf("begin prepared plan save: %w",err) }
+	defer tx.Rollback()
+	result, err := tx.ExecContext(ctx, `INSERT INTO consolidation_plans(plan_id,status,record_json,created_at,updated_at)
 		VALUES(?,?,?,?,?) ON CONFLICT(plan_id) DO NOTHING`,
-		record.Plan.ID, string(record.Status), string(encoded), record.CreatedAt.UTC().Format(time.RFC3339Nano), record.UpdatedAt.UTC().Format(time.RFC3339Nano))
-	if err != nil { return fmt.Errorf("persist prepared consolidation plan: %w", err) }
-	existing, err := r.Get(ctx, record.Plan.ID)
-	if err != nil { return err }
-	existingJSON, _ := json.Marshal(existing)
-	if string(existingJSON) != string(encoded) { return ports.ErrPlanStateConflict }
+		record.Plan.ID,string(record.Status),string(encoded),record.CreatedAt.UTC().Format(time.RFC3339Nano),record.UpdatedAt.UTC().Format(time.RFC3339Nano))
+	if err != nil { return fmt.Errorf("persist prepared consolidation plan: %w",err) }
+	inserted, err := result.RowsAffected()
+	if err != nil { return fmt.Errorf("check prepared plan insert: %w",err) }
+	if inserted == 1 {
+		if err := appendEventTx(ctx,tx,consolidation.PlanEvent{PlanID:record.Plan.ID,Type:consolidation.PlanEventPrepared,OccurredAt:record.CreatedAt}); err != nil {
+			return fmt.Errorf("audit prepared plan: %w",err)
+		}
+	} else {
+		var existing string
+		if err := tx.QueryRowContext(ctx,"SELECT record_json FROM consolidation_plans WHERE plan_id=?",record.Plan.ID).Scan(&existing); err != nil {
+			return fmt.Errorf("read existing plan after idempotent insert: %w",err)
+		}
+		var decoded consolidation.PlanRecord
+		if err := json.Unmarshal([]byte(existing),&decoded); err != nil { return fmt.Errorf("decode existing plan: %w",err) }
+		existingFingerprint, existingErr := decoded.Plan.Fingerprint()
+		incomingFingerprint, incomingErr := record.Plan.Fingerprint()
+		if existingErr != nil || incomingErr != nil || existingFingerprint != incomingFingerprint {
+			return ports.ErrPlanStateConflict
+		}
+	}
+	if err := tx.Commit(); err != nil { return fmt.Errorf("commit prepared plan: %w",err) }
 	return nil
 }
 

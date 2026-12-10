@@ -13,6 +13,9 @@ import (
 )
 
 func main() {
+	manifestPath := flag.String("manifest", "", "benchmark manifest JSON; runs experiments and exits")
+	outDir := flag.String("out-dir", "artifacts/consolidation-benchmark", "benchmark report output directory")
+	registryPath := flag.String("registry", "artifacts/consolidation-experiments.jsonl", "append-only experiment registry JSONL")
 	datasetPath := flag.String("dataset", "", "JSONL dataset path (default: embedded v1 fixture)")
 	predictionsPath := flag.String("predictions", "", "JSONL predictions file (required)")
 	jsonPath := flag.String("json", "", "write machine-readable report to this path")
@@ -36,6 +39,12 @@ func main() {
 	bins := flag.Int("calibration-bins", 10, "equal-width ECE bins (1..100)")
 	flag.Parse()
 
+	if *manifestPath != "" {
+		entries, err := evaluation.RunBenchmarkManifest(*manifestPath, *outDir, *registryPath)
+		if err != nil { fail("run benchmark manifest: %v", err) }
+		fmt.Printf("completed %d benchmark runs; registry: %s\\n", len(entries), *registryPath)
+		return
+	}
 	if *predictionsPath == "" { fail("-predictions is required") }
 	var dataset evaluation.Dataset
 	var err error

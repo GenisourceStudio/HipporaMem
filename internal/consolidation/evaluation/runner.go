@@ -99,11 +99,10 @@ func RunBenchmarkManifest(manifestPath, outDir, registryPath string) ([]Registry
 		bins := run.CalibrationBins
 		if bins == 0 { bins = 10 }
 		experiment := Experiment{DatasetVersion:dataset.Version,ModelProvider:run.ModelProvider,ModelVersion:run.ModelVersion,PromptVersion:run.PromptVersion,SchemaVersion:run.SchemaVersion}
-		report, buildErr := BuildReport(dataset,predictions,experiment,bins)
-		if buildErr != nil { return nil, fmt.Errorf("run %q evaluate: %w", run.ID, buildErr) }
 		datasetKind := run.DatasetKind
 		if datasetKind == "" { datasetKind = DatasetKindSynthetic }
-		report.DatasetKind = datasetKind
+		report, buildErr := BuildReportWithDatasetKind(dataset,predictions,experiment,bins,datasetKind)
+		if buildErr != nil { return nil, fmt.Errorf("run %q evaluate: %w", run.ID, buildErr) }
 		reportBytes, marshalErr := json.MarshalIndent(report,"","  ")
 		if marshalErr != nil { return nil, fmt.Errorf("run %q encode report: %w", run.ID, marshalErr) }
 		reportPath := filepath.Join(outDir,run.ID+".json")

@@ -27,7 +27,12 @@ func (AllowPreparedExecution) AuthorizeExecution(_ context.Context, record conso
 type RequireHumanApproval struct{}
 
 func (RequireHumanApproval) AuthorizeExecution(_ context.Context, record consolidation.PlanRecord) error {
-	if record.Status != consolidation.PlanPrepared && record.Status != consolidation.PlanApplied {
+	if record.Status == consolidation.PlanApplied {
+		// Replays of an already-applied plan cannot repeat canonical mutations;
+		// they are needed to repair post-commit derived indexes.
+		return nil
+	}
+	if record.Status != consolidation.PlanPrepared {
 		return errors.New("plan is not executable in its current lifecycle state")
 	}
 	if record.ApprovedAt == nil || record.ApprovedBy == "" {

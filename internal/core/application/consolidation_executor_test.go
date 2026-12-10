@@ -5,7 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
-	"sync/atomic"\n\t"strings"
+	"sync/atomic"
+	"strings"
 	"testing"
 	"time"
 

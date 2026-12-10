@@ -263,3 +263,4 @@ Candidate + Scope + Idempotency Key
 当前审批人为调用方提供的 actor 标识；身份认证与授权仍由上层应用负责，本阶段不实现审批 UI、用户目录或权限系统。
 
 - Core 在执行时发现目标 revision 已变化、Scope 不匹配或目标已归档/删除，会通过 Core Port 暴露稳定错误；Application 自动将对应 Prepared Plan 标记为 Stale，阻止后续重放覆盖新状态。
+- RequireHumanApproval 对 Prepared Plan 强制审批；已经 Applied 的 Plan 允许幂等重放，以便修复 post-commit Vector Index，不会重复 canonical mutation。

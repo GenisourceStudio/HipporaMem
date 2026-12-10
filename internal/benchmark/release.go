@@ -61,6 +61,19 @@ func DecideRelease(comparisons []Comparison, repeated RepeatedSummary, compariso
 	if len(comparisons)==0 { return ReleaseDecision{},fmt.Errorf("at least one baseline comparison is required") }
 	if repeated.Domain=="" || len(repeated.RunIDs)==0 { return ReleaseDecision{},fmt.Errorf("repeated evaluation evidence is required") }
 	if len(repeated.RunIDs)<policy.MinRepeatedRuns { inconclusive(fmt.Sprintf("requires at least %d repeated runs; got %d",policy.MinRepeatedRuns,len(repeated.RunIDs))) }
+	repeatedIDs:=make(map[string]bool,len(repeated.RunIDs))
+	for _,id:=range repeated.RunIDs { repeatedIDs[id]=true }
+	for _,comparison:=range comparisons {
+		if comparison.Domain!=repeated.Domain || comparison.DatasetKind!=repeated.DatasetKind || comparison.DatasetVersion!=repeated.DatasetVersion || comparison.DatasetFingerprint!=repeated.DatasetFingerprint {
+			return ReleaseDecision{},fmt.Errorf("comparison evidence does not match repeated evaluation provenance")
+		}
+		if !repeatedIDs[comparison.CandidateRunID] { return ReleaseDecision{},fmt.Errorf("comparison candidate %q is absent from repeated evaluation",comparison.CandidateRunID) }
+	}
+	for name,metric:=range repeated.Metrics {
+		if metric.SamplesPerRun<policy.MinSamplesPerRun {
+			inconclusive(fmt.Sprintf("metric %q has %d samples per run; requires %d",name,metric.SamplesPerRun,policy.MinSamplesPerRun))
+		}
+	}
 	if policy.RejectOnRegression {
 		for _, comparison := range comparisons {
 			names:=make([]string,0,len(comparison.Metrics));for name:=range comparison.Metrics{names=append(names,name)};sort.Strings(names)

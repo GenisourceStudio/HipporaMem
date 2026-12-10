@@ -11,8 +11,8 @@ import (
 )
 
 var (
-	ErrStaleConsolidationPlan = errors.New("stale consolidation plan")
-	ErrConsolidationTargetUnavailable = errors.New("consolidation target unavailable")
+	ErrStaleConsolidationPlan = ports.ErrStaleConsolidationPlan
+	ErrConsolidationTargetUnavailable = ports.ErrConsolidationTargetUnavailable
 )
 
 type ConsolidationExecutor struct {

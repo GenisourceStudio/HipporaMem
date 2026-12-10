@@ -95,6 +95,16 @@ func TestReproductionArchiveRestoreAndPortability(t *testing.T) {
 	all, err := RestoreReproductionArchive(movedArchive, allDir, nil)
 	if err != nil { t.Fatal(err) }
 	if all.Restored != 1 { t.Fatalf("unexpected full restore: %+v", all) }
+	verifiedRestore, err := VerifyReproductionRestore(allDir)
+	if err != nil { t.Fatal(err) }
+	if verifiedRestore.Total != 1 || verifiedRestore.Verified != 1 || verifiedRestore.Failed != 0 {
+		t.Fatalf("unexpected restore verification: %+v", verifiedRestore)
+	}
+	if _, err := os.Stat(filepath.Join(allDir, "restore-manifest.json")); err != nil { t.Fatal(err) }
+	if err := os.WriteFile(filepath.Join(allDir, record.ReproductionID+".json"), []byte("{}"), 0o600); err != nil { t.Fatal(err) }
+	tamperedRestore, err := VerifyReproductionRestore(allDir)
+	if err != nil { t.Fatal(err) }
+	if tamperedRestore.Failed != 1 || tamperedRestore.Verified != 0 { t.Fatalf("expected tampered restored report to fail: %+v", tamperedRestore) }
 }
 
 func TestRestoreReproductionArchiveRejectsUnknownAndDuplicateIDs(t *testing.T) {

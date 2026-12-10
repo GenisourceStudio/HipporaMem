@@ -86,7 +86,7 @@ go run ./cmd/eval-registry -command verify-reproduction -reproduction-registry a
 
 ### Registry 记录
 
-记录包含 `reproduction_id`、`original_decision_id`、`status`、`reason_code`、`report_path`、`report_sha256` 和 `recorded_at`。`reproduction_id` 是报告原始字节的 SHA-256 内容寻址标识，因此同一份报告不会被重复登记；报告不需要包含自引用 ID。
+记录包含 `reproduction_id`、`original_decision_id`、`status`、`reason_code`、`report_path`、`report_sha256` 和 `recorded_at`。`reproduction_id` 由报告 SHA-256 与记录时间共同派生，因此即使两次重放产生完全相同的报告，也能作为不同尝试登记；`report_sha256` 单独保存报告原始字节的摘要，报告不需要包含自引用 ID。
 
 Registry 只追加、不覆盖。查询支持 Decision ID 和 Status 过滤。验证会重新计算报告 SHA-256，并检查报告 Schema、Decision ID、Status、Reason Code 是否与 Registry 一致。
 

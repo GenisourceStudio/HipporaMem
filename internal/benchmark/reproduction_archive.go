@@ -4,7 +4,7 @@ import (
 	"bufio"
 	"encoding/json"
 	"fmt"
-	"io"
+	"time"
 	"os"
 	"path/filepath"
 	"strings"
@@ -70,19 +70,18 @@ func ArchiveReproductionHistory(historyPath, archiveDir string) (ReproductionArc
 }
 
 func copyVerifiedReport(source,dest,wantHash string) error {
-	in,err:=os.Open(source);if err!=nil{return err};defer in.Close()
+	data,err:=os.ReadFile(source);if err!=nil{return err}
+	if SHA256(data)!=wantHash{return fmt.Errorf("source report hash changed before archive copy")}
 	f,err:=os.OpenFile(dest,os.O_CREATE|os.O_EXCL|os.O_WRONLY,0o600)
 	if err!=nil{
 		if !os.IsExist(err){return err}
-		data,e:=os.ReadFile(dest);if e!=nil{return e};if SHA256(data)!=wantHash{return fmt.Errorf("destination already exists with different content")};return nil
+		existing,e:=os.ReadFile(dest);if e!=nil{return e};if SHA256(existing)!=wantHash{return fmt.Errorf("destination already exists with different content")};return nil
 	}
 	ok:=false
 	defer func(){if !ok{_ = os.Remove(dest)}}()
-	h:=newSHA256Writer()
-	if _,err:=io.Copy(io.MultiWriter(f,h),in);err!=nil{_ = f.Close();return err}
+	if _,err:=f.Write(data);err!=nil{_ = f.Close();return err}
 	if err:=f.Sync();err!=nil{_ = f.Close();return err}
 	if err:=f.Close();err!=nil{return err}
-	if h.Sum()!=wantHash{return fmt.Errorf("source report hash changed during archive copy")}
 	ok=true
 	return nil
 }

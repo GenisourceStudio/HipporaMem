@@ -2,6 +2,7 @@ package benchmark
 
 import (
 	"bufio"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"time"
@@ -142,7 +143,7 @@ func appendReproductionArchive(path string,record ReproductionArchiveRecord)erro
 func loadReproductionArchive(path string)([]ReproductionArchiveRecord,error){
 	f,err:=os.Open(path);if os.IsNotExist(err){return []ReproductionArchiveRecord{},nil};if err!=nil{return nil,err};defer f.Close()
 	var out []ReproductionArchiveRecord;seen:=map[string]bool{};scanner:=bufio.NewScanner(f);scanner.Buffer(make([]byte,4096),4*1024*1024)
-	for line:=1;scanner.Scan();line++{raw:=strings.TrimSpace(scanner.Text());if raw==""{continue};var r ReproductionArchiveRecord;if err:=json.Unmarshal([]byte(raw),&r);err!=nil{return nil,fmt.Errorf("decode archive manifest line %d: %w",line,err)};if r.SchemaVersion!=ReproductionArchiveSchemaVersion||r.ReproductionID==""||r.ReportFile==""||filepath.Base(r.ReportFile)!=r.ReportFile||len(r.ReportSHA256)!=64||seen[r.ReproductionID]{return nil,fmt.Errorf("invalid or duplicate archive manifest line %d",line)};seen[r.ReproductionID]=true;out=append(out,r)}
+	for line:=1;scanner.Scan();line++{raw:=strings.TrimSpace(scanner.Text());if raw==""{continue};var r ReproductionArchiveRecord;if err:=json.Unmarshal([]byte(raw),&r);err!=nil{return nil,fmt.Errorf("decode archive manifest line %d: %w",line,err)};if r.SchemaVersion!=ReproductionArchiveSchemaVersion||!validReproductionArchiveID(r.ReproductionID)||r.ReportFile!=r.ReproductionID+".json"||len(r.ReportSHA256)!=64||seen[r.ReproductionID]{return nil,fmt.Errorf("invalid or duplicate archive manifest line %d",line)};seen[r.ReproductionID]=true;out=append(out,r)}
 	if err:=scanner.Err();err!=nil{return nil,err};return out,nil
 }
 
@@ -163,4 +164,10 @@ func verifyReproductionArchiveSnapshots(archiveDir string,records []Reproduction
 		seen:=map[string]bool{};for i,id:=range snap.IncludedReproductionIDs{r:=snap.Records[i];if id!=r.ReproductionID||seen[id]{return fmt.Errorf("invalid reproduction IDs in archive snapshot %s",entry.Name())};seen[id]=true;current,ok:=known[id];if !ok||current.ReportSHA256!=r.ReportSHA256||current.ReportFile!=r.ReportFile{return fmt.Errorf("archive snapshot references missing or conflicting reproduction %q",id)}}
 	}
 	return nil
+}
+
+func validReproductionArchiveID(id string) bool {
+	if len(id) != 64 { return false }
+	decoded, err := hex.DecodeString(id)
+	return err == nil && len(decoded) == 32
 }

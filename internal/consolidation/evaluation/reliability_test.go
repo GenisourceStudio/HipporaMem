@@ -9,7 +9,7 @@ func TestAnalyzeAnnotationReliability(t *testing.T) {
 	d,a:=annotationFixture()
 	r,err:=AnalyzeAnnotationReliability(d,a);if err!=nil{t.Fatal(err)}
 	if r.TotalCases!=len(d.Cases)||r.AnnotatorCount!=2||r.ActionAgreement>=1 { t.Fatalf("unexpected reliability: %+v",r) }
-	if r.ActionCohensKappa==nil && r.ActionKappaUndefinedReason=="" { t.Fatalf("expected kappa or reason: %+v",r) }
+	if r.ActionCohensKappa==nil { t.Fatalf("expected defined kappa for this fixture: %+v",r) }
 	if r.DisagreementCounts["expected_action"]!=1 { t.Fatalf("unexpected disagreement counts: %+v",r.DisagreementCounts) }
 }
 
@@ -27,6 +27,6 @@ func TestBuildAndVerifyGoldRelease(t *testing.T) {
 func TestCohensKappaUndefinedAndPerfect(t *testing.T) {
 	k,reason:=cohensKappa([]string{"a","a","a","a"})
 	if reason!=""||k!=1 { t.Fatalf("perfect agreement should be kappa=1, got %v %q",k,reason) }
-	_,reason=cohensKappa([]string{"a","a","a","b"})
-	if reason=="" { t.Fatal("expected undefined kappa for zero denominator") }
+	k,reason=cohensKappa([]string{"a","a","a","b"})
+	if reason!="" || k!=0 { t.Fatalf("expected kappa=0, got %v %q",k,reason) }
 }

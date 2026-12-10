@@ -97,7 +97,9 @@ func EvaluateQualityGates(m Metrics, gates QualityGates) []GateFailure {
 	}
 	check("action_accuracy",">=",m.ActionAccuracy,gates.MinActionAccuracy)
 	check("target_selection_accuracy",">=",m.TargetSelectionAccuracy,gates.MinTargetSelectionAccuracy)
-	if gates.MinSurvivorSelectionAccuracy != nil {\n\t\tif m.SurvivorSamples == 0 { failures=append(failures,GateFailure{Metric:"survivor_selection_accuracy",Actual:0,Operator:">=",Threshold:*gates.MinSurvivorSelectionAccuracy}) } else { check("survivor_selection_accuracy",">=",m.SurvivorSelectionAccuracy,gates.MinSurvivorSelectionAccuracy) }\n\t}
+	if gates.MinSurvivorSelectionAccuracy != nil {
+	\tif m.SurvivorSamples == 0 { failures=append(failures,GateFailure{Metric:"survivor_selection_accuracy",Actual:0,Operator:">=",Threshold:*gates.MinSurvivorSelectionAccuracy}) } else { check("survivor_selection_accuracy",">=",m.SurvivorSelectionAccuracy,gates.MinSurvivorSelectionAccuracy) }
+	}
 	check("mutation_false_positives","<=",float64(m.MutationFalsePositives),gates.MaxMutationFalsePositives)
 	check("mutation_false_negatives","<=",float64(m.MutationFalseNegatives),gates.MaxMutationFalseNegatives)
 	check("confidence_brier_score","<=",m.ConfidenceBrierScore,gates.MaxConfidenceBrierScore)

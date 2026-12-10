@@ -60,3 +60,14 @@ func TestSummarizeRegisteredRunsGatesAndValidation(t *testing.T) {
 	if _,err:=summarizeRegisteredRuns(registry,"run-a,run-a","","");err==nil { t.Fatal("expected duplicate run ID error") }
 	if _,err:=summarizeRegisteredRuns(registry,"run-a","","");err==nil { t.Fatal("expected minimum run count error") }
 }
+
+func TestSummarizeRegisteredRunsWithEvaluationProfile(t *testing.T) {
+	dir:=t.TempDir();registry:=filepath.Join(dir,"registry.jsonl")
+	writeRepeatedRun(t,registry,dir,"run-a",.8);writeRepeatedRun(t,registry,dir,"run-b",.9)
+	profile:=filepath.Join(dir,"profile.json")
+	data:=[]byte(`{"schema_version":"evaluation-profile-v1","profile_id":"consolidation-stability","domain":"consolidation","dataset_kind":"synthetic","dataset_version":"v1","required_metrics":["action_accuracy"],"repeated_gates":{"action_accuracy":{"min_mean":0.95,"max_std_dev":1.0}}}`)
+	if err:=os.WriteFile(profile,data,0600);err!=nil{t.Fatal(err)}
+	got,err:=summarizeRegisteredRuns(registry,"run-a,run-b","",profile)
+	if err!=nil{t.Fatal(err)}
+	if got.QualityGatePassed==nil || *got.QualityGatePassed || len(got.GateFailures)!=1{t.Fatalf("expected profile stability gate failure: %+v",got)}
+}

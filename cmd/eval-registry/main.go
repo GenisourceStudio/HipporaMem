@@ -120,6 +120,9 @@ func main() {
 		var ids []string
 		if strings.TrimSpace(*reproductionIDs) != "" { ids = strings.Split(*reproductionIDs, ",") }
 		value, err = benchmark.RestoreReproductionArchive(*archiveDir, *restoreDir, ids)
+	case "verify-restored-reproduction-history":
+		if *restoreDir == "" { fail("-restore-dir is required for verify-restored-reproduction-history") }
+		value, err = benchmark.VerifyReproductionRestore(*restoreDir)
 	case "reproduce-release":
 		if *decisionID=="" { fail("-decision-id is required for reproduce-release") }
 		var report benchmark.ReproductionReport
@@ -146,6 +149,7 @@ func main() {
 	if result,ok:=value.(benchmark.ReproductionHistoryVerification);ok && result.Failed > 0 { os.Exit(1) }
 	if result,ok:=value.(benchmark.ReproductionArchiveVerification);ok && result.Failed > 0 { os.Exit(1) }
 	if result,ok:=value.(benchmark.ReproductionArchiveInspection);ok && result.Failed > 0 { os.Exit(1) }
+	if result,ok:=value.(benchmark.ReproductionRestoreVerification);ok && result.Failed > 0 { os.Exit(1) }
 	if result,ok:=value.(repeatedOutput);ok && result.QualityGatePassed!=nil && !*result.QualityGatePassed { os.Exit(1) }
 	if result,ok:=value.(benchmark.ReleaseDecision);ok && result.Status!=benchmark.ReleaseApproved { os.Exit(1) }
 	if !releaseApproved { os.Exit(1) }

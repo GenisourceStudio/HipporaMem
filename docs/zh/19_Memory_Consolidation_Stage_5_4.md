@@ -149,3 +149,19 @@ Vector Index 不是 canonical source of truth。
 ## 12. Stage 5.4.2 实施记录
 
 Core 新增 `internal/core/domain/consolidation.go`，定义 Core 自有 Action、Target Snapshot、Relation Proposal、Request、Result DTO；请求校验覆盖 Scope、目标版本、重复目标、Survivor、关系端点与六种 Action 形态。新增 `internal/core/ports/consolidation.go` 作为唯一执行边界。该阶段只定义契约，不代表原子执行器已经实现。
+
+
+## Stage 5.4.3 — Atomic Core Application
+
+已实现 Core Application 的 `ConsolidationExecutor`，并通过 `ports.ConsolidationExecutor` 暴露能力。执行时在一个 Unit of Work 中重新读取并校验全部目标快照，再执行 canonical Memory / Relation 写入与 operation ledger 写入。
+
+- CREATE：创建新 Memory。
+- UPDATE：更新唯一目标。
+- MERGE：显式 Survivor 接收 Proposed，其余目标归档；不自动重写历史关系。
+- RELATE：创建新 Memory，并从新 Memory 指向已 pin 的目标创建关系。
+- NOOP / CONFLICT：不写 canonical Memory / Relation。
+- Stale revision、scope 变化、deleted / archived target 会使整个事务失败。
+- Vector Index 仅在 canonical transaction commit 后同步；同步失败会明确提示需要修复派生索引。
+- FTS5 仍由 SQLite canonical transaction 内的 triggers 维护。
+
+说明：当前阶段的 operation ledger 已记录 CREATE / UPDATE / MERGE / RELATE / CONFLICT；纯 NOOP 没有可关联的 target，受现有 ledger schema 的 target_memory_id 必填约束，暂不写 ledger。完整幂等 replay / conflict 处理留在 Stage 5.4.4。

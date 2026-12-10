@@ -146,3 +146,37 @@ Manifest 使用归档目录内的相对文件名，整个目录可以作为一�
 同一个 Registry 字节快照重复归档时复用既有快照；若相同 Archive ID 对应不同内容则拒绝覆盖。Registry 后续追加新记录会产生新的快照 ID，不会使旧快照失效。归档验证会检查快照 Schema、ID/文件名关系、记录列表一致性，以及快照引用的报告是否仍存在于归档清单中。
 
 注意：快照保存的是归档时 Registry 的摘要和记录清单。验证过程不要求原始 Registry 文件仍然存在，因此不能据此证明源 Registry 当前内容未变化，也不能将 SHA-256 当作签名或可信时间戳。
+
+
+
+## Stage 5.6.28 — Archive Restore & Portability Verification
+
+新增归档检查与安全恢复能力：
+
+```bash
+# 查看归档记录、完整性结果和 Registry 快照摘要
+go run ./cmd/eval-registry \
+  -command inspect-reproduction-archive \
+  -reproduction-archive artifacts/reproduction-archive
+
+# 恢复归档中的全部报告
+go run ./cmd/eval-registry \
+  -command restore-reproduction-history \
+  -reproduction-archive artifacts/reproduction-archive \
+  -restore-dir artifacts/restored-reproductions
+
+# 只恢复指定记录（逗号分隔）
+go run ./cmd/eval-registry \
+  -command restore-reproduction-history \
+  -reproduction-archive artifacts/reproduction-archive \
+  -restore-dir artifacts/restored-selected \
+  -reproduction-ids <reproduction-id>
+```
+
+恢复前会执行完整归档验证；只要有报告验证失败，就拒绝恢复。恢复目标目录必须不存在，防止覆盖已有文件。实现先写入目标目录同级的临时 staging 目录，全部报告写入成功后再通过目录重命名发布，失败时清理 staging，避免留下半成品。省略 `-reproduction-ids` 表示恢复全部报告；指定 ID 时仅恢复对应报告，并拒绝未知或重复 ID。
+
+归档清单中的报告文件名必须严格匹配 `<64位十六进制 reproduction_id>.json`，避免将不可信清单内容解释为路径。恢复仅输出报告文件，不会重建原始 Reproduction History Registry，也不会恢复原始 Source Registry 字节。
+
+可移植性由 CI 验证：将整个归档目录移动到另一个路径后，仍可检查并恢复报告。归档 manifest 与 snapshot 使用归档目录内部相对路径；快照中的 `source_registry_path` 仅用于 provenance 说明，不是恢复所需路径。恢复结果不包含 Registry 的原始字节，因此不能宣称是原始 Registry 的精确还原。
+
+该实现面向单机本地文件系统。临时目录与目标目录位于同一父目录，以利用同一文件系统内的目录重命名；不提供跨文件系统复制原子性、跨进程锁或远程对象存储。

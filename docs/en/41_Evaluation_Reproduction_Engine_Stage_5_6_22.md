@@ -93,3 +93,20 @@ The registry is append-only. Queries support Decision ID and Status filters. Ver
 ### Integrity boundaries
 
 This is an append-only JSONL record intended for a local single-writer workflow. Duplicate detection uses load-then-append and does not provide cross-process transactional concurrency. SHA-256 detects report changes; it is not a digital signature or protection against a malicious administrator. Report paths depend on the filesystem layout at invocation time. Moving reports requires a deliberate archive/path-management strategy; the registry is not a self-contained archive.
+
+
+## Stage 5.6.25 — Reproduction History Integrity Audit
+
+A read-only full audit command is now available:
+
+```bash
+go run ./cmd/eval-registry \
+  -command verify-reproduction-history \
+  -reproduction-registry artifacts/reproduction-history.jsonl
+```
+
+The command first validates JSONL registry structure, schema, and duplicate IDs. It then verifies every referenced Reproduction Report: readability, SHA-256, supported report schema, and consistency of Decision ID, Status, and Reason Code with the registry record.
+
+The output includes `total`, `verified`, `failed`, and per-record `failures`. A malformed registry causes a direct command error. If the registry is readable but one or more reports fail integrity checks, the command still emits the audit summary and exits non-zero. The audit does not modify the registry or reports.
+
+Use this command in CI, before archiving, or for periodic integrity checks. It validates reports referenced by the current registry; it does not establish whether an authorized operator previously rewrote the registry. SHA-256 is not a signature or protection against malicious tampering. CI uses synthetic fixtures.

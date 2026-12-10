@@ -6,7 +6,7 @@ import (
 	"fmt"
 )
 
-const schemaVersion = 2
+const schemaVersion = 3
 
 var schemaMigrations = []struct {
 	version int
@@ -83,6 +83,10 @@ var schemaMigrations = []struct {
 		END`,
 	}},
 	{version: 2, statements: nil},
+	{version: 3, statements: []string{
+		`ALTER TABLE memory_operations ADD COLUMN plan_id TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE memory_operations ADD COLUMN result_status TEXT NOT NULL DEFAULT ''`,
+	}},
 }
 
 func migrate(ctx context.Context, db *sql.DB) error {
@@ -119,6 +123,7 @@ func migrate(ctx context.Context, db *sql.DB) error {
 			return fmt.Errorf("record core schema migration %d: %w", migration.version, err)
 		}
 		if err := tx.Commit(); err != nil { return fmt.Errorf("commit core schema migration %d: %w", migration.version, err) }
+		current = migration.version
 	}
 	return nil
 }

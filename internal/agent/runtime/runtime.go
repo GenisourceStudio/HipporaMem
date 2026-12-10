@@ -93,7 +93,7 @@ func (r *Runtime) SyncSession(ctx context.Context, ref contract.SessionRef) (Syn
 		checkpoint = next
 		result.Checkpoint = next.Cursor
 	}
-	if len(batch.Records) == 0 {
+	if len(batch.Records) == 0 && checkpoint.SourceFingerprint == "" {
 		next := checkpoint
 		next.SourceFingerprint = batch.SourceFingerprint
 		next.UpdatedAt = r.now().UTC()

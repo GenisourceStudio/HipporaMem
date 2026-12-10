@@ -244,7 +244,8 @@ jobs:
             -baseline-registry /tmp/memory-evaluation-baselines.jsonl \
             -decision-ledger artifacts/release-decisions.jsonl \
             -decision-id "$RELEASE_DECISION_ID" \
-            -reproduction-report /tmp/release-reproduction.json > /tmp/release-reproduction-output.json
+            -reproduction-report /tmp/release-reproduction.json \\
+            -reproduction-registry /tmp/reproduction-history.jsonl > /tmp/release-reproduction-output.json
           jq -e '.report.status == "IDENTICAL" and .report.reason_code == "REPLAY_EVIDENCE_IDENTICAL"' /tmp/release-reproduction-output.json
           test -s /tmp/release-reproduction.json
           REPRODUCTION_ID=$(jq -r '.history_record.reproduction_id' /tmp/release-reproduction-output.json)

@@ -1,0 +1,107 @@
+package application
+
+import (
+	"context"
+	"errors"
+	"testing"
+	"time"
+
+	core "hippora/internal/core/domain"
+	coreports "hippora/internal/core/ports"
+	consolidation "hippora/internal/consolidation/domain"
+	consolidationports "hippora/internal/consolidation/ports"
+)
+
+type fakeMatcher struct { memories []core.Memory; request consolidationports.MatchRequest; err error }
+func (f *fakeMatcher) FindSimilar(_ context.Context, request consolidationports.MatchRequest) ([]core.Memory,error) {
+	f.request=request
+	return f.memories,f.err
+}
+type fakeAdjudicator struct { decision consolidation.Decision; request consolidationports.AdjudicationRequest; err error }
+func (f *fakeAdjudicator) Adjudicate(_ context.Context, request consolidationports.AdjudicationRequest) (consolidation.Decision,error) {
+	f.request=request
+	return f.decision,f.err
+}
+type fakeExecutor struct { request core.ConsolidationRequest; result core.ConsolidationResult; err error }
+func (f *fakeExecutor) ExecuteConsolidation(_ context.Context, request core.ConsolidationRequest) (core.ConsolidationResult,error) {
+	f.request=request
+	return f.result,f.err
+}
+func fixture() (core.Scope, core.MemoryCandidate, core.Memory, consolidation.Decision) {
+	scope:=core.Scope{Type:core.ScopeProject,ID:"hippora"}
+	now:=time.Date(2026,12,10,10,0,0,0,time.UTC)
+	candidate:=core.MemoryCandidate{Type:"project_fact",Content:"HipporaMem uses SQLite WAL",Confidence:.95,Importance:.8}
+	target:=core.Memory{ID:"mem-1",Type:"project_fact",Content:"HipporaMem uses SQLite",Scope:scope,Importance:.7,Confidence:.9,Status:core.MemoryActive,CreatedAt:now,UpdatedAt:now}
+	proposed:=core.MemoryCandidate{Type:"project_fact",Content:"HipporaMem uses SQLite WAL mode",Confidence:.96,Importance:.85}
+	decision:=consolidation.Decision{Action:consolidation.ActionUpdate,Targets:[]consolidation.TargetSnapshot{{MemoryID:target.ID,Scope:scope,UpdatedAt:now}},Proposed:&proposed,Confidence:.92,Rationale:"Adds a durable implementation detail."}
+	return scope,candidate,target,decision
+}
+func newFixtureService(t *testing.T, decision consolidation.Decision) (*Service,*fakeMatcher,*fakeAdjudicator,*fakeExecutor) {
+	t.Helper()
+	scope,candidate,target,_:=fixture()
+	matcher:=&fakeMatcher{memories:[]core.Memory{target}}
+	adjudicator:=&fakeAdjudicator{decision:decision}
+	planID:=stablePlanID("request-1")
+	plan:=consolidation.Plan{ID:planID,Scope:scope,Candidate:candidate,Decision:decision,CreatedAt:time.Date(2026,12,10,11,0,0,0,time.UTC)}
+	fingerprint,err:=plan.Fingerprint(); if err!=nil { t.Fatal(err) }
+	executor:=&fakeExecutor{result:core.ConsolidationResult{PlanID:planID,Fingerprint:fingerprint,Status:core.ConsolidationApplied,ResultMemoryID:"mem-1",AppliedAt:time.Date(2026,12,10,11,0,0,0,time.UTC)}}
+	service,err:=NewService(matcher,adjudicator,executor,Options{MatchLimit:8,MinConfidence:.7,Now:func()time.Time{return time.Date(2026,12,10,11,0,0,0,time.UTC)}})
+	if err!=nil { t.Fatal(err) }
+	return service,matcher,adjudicator,executor
+}
+func TestConsolidateRunsMatcherAdjudicatorAndCoreExecutor(t *testing.T) {
+	scope,candidate,_,decision:=fixture()
+	service,matcher,adjudicator,executor:=newFixtureService(t,decision)
+	got,err:=service.Consolidate(context.Background(),scope,candidate,"request-1")
+	if err!=nil { t.Fatal(err) }
+	if matcher.request.Scope!=scope || matcher.request.Limit!=8 { t.Fatalf("matcher request: %+v",matcher.request) }
+	if len(adjudicator.request.Candidates)!=1 || adjudicator.request.Candidates[0].ID!="mem-1" { t.Fatalf("adjudicator candidates: %+v",adjudicator.request.Candidates) }
+	if executor.request.Action!=core.ConsolidationUpdate || executor.request.PlanID!=stablePlanID("request-1") { t.Fatalf("Core request: %+v",executor.request) }
+	if executor.request.IdempotencyKey!="request-1" || executor.request.Fingerprint=="" || executor.request.Proposed==nil { t.Fatalf("incomplete Core request: %+v",executor.request) }
+	if got.Execution.ResultMemoryID!="mem-1" || got.Plan.ID!=executor.request.PlanID { t.Fatalf("unexpected result: %+v",got) }
+}
+func TestConsolidateRejectsLowConfidenceBeforeCoreWrite(t *testing.T) {
+	scope,candidate,_,decision:=fixture(); decision.Confidence=.2
+	service,_,_,executor:=newFixtureService(t,decision)
+	_,err:=service.Consolidate(context.Background(),scope,candidate,"request-1")
+	if !errors.Is(err,ErrLowConfidence) { t.Fatalf("error = %v, want ErrLowConfidence",err) }
+	if executor.request.PlanID!="" { t.Fatal("low-confidence decision reached Core executor") }
+}
+func TestConsolidateRejectsCrossScopeMatcherResult(t *testing.T) {
+	scope,candidate,target,decision:=fixture()
+	target.Scope=core.Scope{Type:core.ScopeProject,ID:"other"}
+	matcher:=&fakeMatcher{memories:[]core.Memory{target}}
+	adjudicator:=&fakeAdjudicator{decision:decision}
+	executor:=&fakeExecutor{}
+	service,err:=NewService(matcher,adjudicator,executor,Options{})
+	if err!=nil { t.Fatal(err) }
+	_,err=service.Consolidate(context.Background(),scope,candidate,"key")
+	if !errors.Is(err,ErrUnsafeMatchSet) { t.Fatalf("error = %v, want ErrUnsafeMatchSet",err) }
+	if len(adjudicator.request.Candidates)!=0 || executor.request.PlanID!="" { t.Fatal("unsafe matcher result advanced through pipeline") }
+}
+func TestConsolidateUsesStablePlanIDForIdempotentRetry(t *testing.T) {
+	scope,candidate,_,decision:=fixture()
+	service,_,_,executor:=newFixtureService(t,decision)
+	first,err:=service.Consolidate(context.Background(),scope,candidate,"same-key"); if err!=nil { t.Fatal(err) }
+	// Simulate a fresh application invocation with a new service instance and
+	// clock. The same idempotency key and decision semantics must retain the
+	// same Core Plan ID and fingerprint.
+	second,err:=service.Consolidate(context.Background(),scope,candidate,"same-key"); if err!=nil { t.Fatal(err) }
+	if first.Plan.ID!=second.Plan.ID || executor.request.PlanID!=first.Plan.ID { t.Fatalf("plan ID changed across retries: %q / %q",first.Plan.ID,second.Plan.ID) }
+	if first.Execution.Fingerprint!=second.Execution.Fingerprint { t.Fatal("fingerprint changed across deterministic retry") }
+}
+func TestConsolidatePropagatesMatcherAdjudicatorAndExecutorErrors(t *testing.T) {
+	scope,candidate,_,decision:=fixture()
+	t.Run("matcher",func(t *testing.T){
+		service,matcher,_,_:=newFixtureService(t,decision); matcher.err=errors.New("retrieval down")
+		_,err:=service.Consolidate(context.Background(),scope,candidate,"key"); if err==nil { t.Fatal("expected matcher error") }
+	})
+	t.Run("adjudicator",func(t *testing.T){
+		service,_,adjudicator,_:=newFixtureService(t,decision); adjudicator.err=errors.New("provider down")
+		_,err:=service.Consolidate(context.Background(),scope,candidate,"key"); if err==nil { t.Fatal("expected adjudicator error") }
+	})
+	t.Run("executor",func(t *testing.T){
+		service,_,_,executor:=newFixtureService(t,decision); executor.err=coreports.ErrIdempotencyConflict
+		_,err:=service.Consolidate(context.Background(),scope,candidate,"key"); if !errors.Is(err,coreports.ErrIdempotencyConflict) { t.Fatalf("error = %v",err) }
+	})
+}

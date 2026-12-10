@@ -59,7 +59,10 @@ func VerifyGoldRelease(release GoldRelease) error {
 	if m.SchemaVersion!=GoldReleaseSchemaVersion { return fmt.Errorf("unsupported release schema version %q",m.SchemaVersion) }
 	v,err:=ValidateDataset(release.Dataset);if err!=nil{return err}
 	if release.Dataset.Version!=m.DatasetVersion || v.Fingerprint!=m.DatasetFingerprint || len(release.Dataset.Cases)!=m.CaseCount { return fmt.Errorf("release dataset does not match manifest") }
-	if strings.TrimSpace(m.ReleaseID)=="" || m.AnnotationSetSHA256=="" || m.AdjudicationSetSHA256=="" || m.ReleasedAt.IsZero() { return fmt.Errorf("release manifest is incomplete") }
+	if strings.TrimSpace(m.ReleaseID)=="" || m.AnnotationSetSHA256=="" || m.AdjudicationSetSHA256=="" || m.ReleasedAt.IsZero() || m.SourceDatasetVersion=="" || m.SourceDatasetFingerprint=="" { return fmt.Errorf("release manifest is incomplete") }
+	identity:=struct{Kind DatasetKind;Version,Fingerprint,SourceFingerprint,Annotations,Adjudications,Schema string}{m.Kind,m.DatasetVersion,m.DatasetFingerprint,m.SourceDatasetFingerprint,m.AnnotationSetSHA256,m.AdjudicationSetSHA256,m.SchemaVersion}
+	raw,_:=json.Marshal(identity);sum:=sha256.Sum256(raw)
+	if hex.EncodeToString(sum[:])!=m.ReleaseID { return fmt.Errorf("release ID does not match manifest content identity") }
 	return nil
 }
 

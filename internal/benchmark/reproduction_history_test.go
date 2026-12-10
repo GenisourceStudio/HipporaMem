@@ -15,7 +15,7 @@ func TestReproductionHistoryAppendQueryAndVerify(t *testing.T) {
 	if err := WriteReproductionReport(reportPath, report); err != nil { t.Fatal(err) }
 	record, err := NewReproductionHistoryRecord(reportPath, report, time.Date(2026, 12, 11, 0, 0, 0, 0, time.UTC))
 	if err != nil { t.Fatal(err) }
-	if record.ReproductionID != record.ReportSHA256 { t.Fatal("reproduction ID must be content-addressed") }
+	if record.ReproductionID == record.ReportSHA256 { t.Fatal("attempt ID must be distinct from report digest") }
 	if err := AppendReproductionHistory(historyPath, record); err != nil { t.Fatal(err) }
 	if err := AppendReproductionHistory(historyPath, record); err == nil { t.Fatal("expected duplicate ID rejection") }
 

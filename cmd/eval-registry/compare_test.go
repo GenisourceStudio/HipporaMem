@@ -23,7 +23,7 @@ func writeRun(t *testing.T, registry, dir, id string, score float64) {
 func TestCompareRegisteredRunsAndArtifactVerification(t *testing.T) {
 	dir:=t.TempDir();registry:=filepath.Join(dir,"registry.jsonl")
 	writeRun(t,registry,dir,"base",.9);writeRun(t,registry,dir,"candidate",.8)
-	got,err:=compareRegisteredRuns(registry,"base","candidate","")
+	got,err:=compareRegisteredRuns(registry,"base","candidate","","")
 	if err!=nil{t.Fatal(err)}
 	if !got.Comparison.Metrics["action_accuracy"].Regression{t.Fatalf("expected regression: %+v",got)}
 	if _,err:=compareRegisteredRuns(registry,"base","candidate",filepath.Join(dir,"missing.json"));err==nil{t.Fatal("expected missing gates file error")}

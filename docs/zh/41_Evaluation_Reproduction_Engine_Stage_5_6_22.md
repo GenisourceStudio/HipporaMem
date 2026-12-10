@@ -267,7 +267,7 @@ Restore Manifest 是可审计的完整性清单，不是数字签名。来源 Ar
 
 归档验证现在会从 Manifest 中的报告 SHA-256 与 RecordedAt 重新计算 Reproduction ID：
 
-`SHA256(report_sha256 + "\\n" + UTC(RecordedAt).RFC3339Nano)`
+`SHA256(report_sha256 + "\n" + UTC(RecordedAt).RFC3339Nano)`
 
 - RecordedAt 必须是有效的 RFC3339Nano 时间。
 - 重新计算的 ID 必须与 Manifest 中的 Reproduction ID 完全一致。

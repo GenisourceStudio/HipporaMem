@@ -1,9 +1,13 @@
 package domain
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"math"
+	"sort"
 	"time"
 
 	core "hippora/internal/core/domain"
@@ -42,6 +46,7 @@ type RelationProposal struct {
 // durable execution plan.
 type Decision struct {
 	Action      Action
+	SurvivorID  core.MemoryID
 	Targets     []TargetSnapshot
 	Proposed    *core.MemoryCandidate
 	Relations   []RelationProposal
@@ -103,26 +108,33 @@ func (d Decision) Validate(scope core.Scope) error {
 
 	switch d.Action {
 	case ActionCreate:
+		if d.SurvivorID != "" { return errors.New("survivor ID is only valid for merge decisions") }
 		if len(d.Targets) != 0 || d.Proposed != nil || len(d.Relations) != 0 {
 			return errors.New("create decision must not contain targets, proposed memory, or relations")
 		}
 	case ActionUpdate:
+		if d.SurvivorID != "" { return errors.New("survivor ID is only valid for merge decisions") }
 		if len(d.Targets) != 1 || d.Proposed == nil || len(d.Relations) != 0 {
 			return errors.New("update decision requires exactly one target and a proposed memory")
 		}
 	case ActionMerge:
+		if d.SurvivorID == "" { return errors.New("merge decision requires an explicit survivor ID") }
+		if _, exists := targets[d.SurvivorID]; !exists { return errors.New("merge survivor must be one of the decision targets") }
 		if len(d.Targets) < 2 || d.Proposed == nil || len(d.Relations) != 0 {
 			return errors.New("merge decision requires at least two targets and a proposed memory")
 		}
 	case ActionRelate:
+		if d.SurvivorID != "" { return errors.New("survivor ID is only valid for merge decisions") }
 		if len(d.Targets) == 0 || len(d.Relations) == 0 || d.Proposed != nil {
 			return errors.New("relate decision requires targets and relations, but no proposed memory")
 		}
 	case ActionNoop:
+		if d.SurvivorID != "" { return errors.New("survivor ID is only valid for merge decisions") }
 		if len(d.Targets) != 0 || d.Proposed != nil || len(d.Relations) != 0 {
 			return errors.New("noop decision must not contain mutation targets or proposals")
 		}
 	case ActionConflict:
+		if d.SurvivorID != "" { return errors.New("survivor ID is only valid for merge decisions") }
 		if len(d.Targets) == 0 || d.Proposed != nil || len(d.Relations) != 0 {
 			return errors.New("conflict decision requires at least one target and must not propose mutations")
 		}
@@ -156,4 +168,34 @@ func (p Plan) Validate() error {
 		return fmt.Errorf("invalid plan candidate: %w", err)
 	}
 	return p.Decision.Validate(p.Scope)
+}
+
+
+// Fingerprint returns a stable SHA-256 digest of the plan's execution semantics.
+// Plan ID and creation time are intentionally excluded: they identify the
+// envelope, not the requested mutation. Target and relation ordering is
+// normalized; candidate field ordering remains significant where represented
+// by slices.
+func (p Plan) Fingerprint() (string, error) {
+	decision := p.Decision
+	decision.Targets = append([]TargetSnapshot(nil), p.Decision.Targets...)
+	decision.Relations = append([]RelationProposal(nil), p.Decision.Relations...)
+	sort.Slice(decision.Targets, func(i, j int) bool {
+		return decision.Targets[i].MemoryID < decision.Targets[j].MemoryID
+	})
+	sort.Slice(decision.Relations, func(i, j int) bool {
+		left, right := decision.Relations[i], decision.Relations[j]
+		if left.TargetID != right.TargetID { return left.TargetID < right.TargetID }
+		if left.Type != right.Type { return left.Type < right.Type }
+		return left.Weight < right.Weight
+	})
+	payload := struct {
+		Scope core.Scope
+		Candidate core.MemoryCandidate
+		Decision Decision
+	}{Scope:p.Scope, Candidate:p.Candidate, Decision:decision}
+	encoded, err := json.Marshal(payload)
+	if err != nil { return "", fmt.Errorf("encode consolidation plan fingerprint: %w", err) }
+	sum := sha256.Sum256(encoded)
+	return hex.EncodeToString(sum[:]), nil
 }

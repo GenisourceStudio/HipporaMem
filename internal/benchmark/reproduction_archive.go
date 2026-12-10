@@ -301,7 +301,10 @@ func verifyReproductionArchiveSnapshots(archiveDir string, records []Reproductio
 	if len(entries) == 0 { return fmt.Errorf("archive must contain at least one registry snapshot") }
 
 	known := make(map[string]ReproductionArchiveRecord, len(records))
-	for _, record := range records { known[record.ReproductionID] = record }
+	for _, record := range records {
+		known[record.ReproductionID] = record
+	}
+	covered := make(map[string]bool, len(records))
 	for _, entry := range entries {
 		if entry.IsDir() || filepath.Ext(entry.Name()) != ".json" {
 			return fmt.Errorf("invalid archive snapshot entry %q", entry.Name())
@@ -329,10 +332,16 @@ func verifyReproductionArchiveSnapshots(archiveDir string, records []Reproductio
 				return fmt.Errorf("invalid reproduction IDs in archive snapshot %s", entry.Name())
 			}
 			seen[id] = true
+			covered[id] = true
 			current, ok := known[id]
 			if !ok || current != record {
 				return fmt.Errorf("archive snapshot references missing or conflicting reproduction %q", id)
 			}
+		}
+	}
+	for id := range known {
+		if !covered[id] {
+			return fmt.Errorf("archive reproduction %q is not covered by any registry snapshot", id)
 		}
 	}
 	return nil

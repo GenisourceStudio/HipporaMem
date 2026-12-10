@@ -11,6 +11,7 @@ import (
 )
 
 const ReproductionArchiveSchemaVersion = "reproduction-archive-v1"
+const ReproductionArchiveSnapshotSchemaVersion = "reproduction-archive-snapshot-v1"
 
 type ReproductionArchiveRecord struct {
 	SchemaVersion string `json:"schema_version"`
@@ -41,6 +42,8 @@ type ReproductionArchiveVerification struct {
 // and reports are never modified.
 func ArchiveReproductionHistory(historyPath, archiveDir string) (ReproductionArchiveResult, error) {
 	if strings.TrimSpace(archiveDir)=="" { return ReproductionArchiveResult{}, fmt.Errorf("archive directory is required") }
+	registryBytes, err := os.ReadFile(historyPath)
+	if err != nil { return ReproductionArchiveResult{}, fmt.Errorf("read reproduction history snapshot: %w",err) }
 	records, err := LoadReproductionHistory(historyPath)
 	if err != nil { return ReproductionArchiveResult{}, fmt.Errorf("load reproduction history: %w",err) }
 	if err:=os.MkdirAll(archiveDir,0o755);err!=nil{return ReproductionArchiveResult{},err}
@@ -66,7 +69,26 @@ func ArchiveReproductionHistory(historyPath, archiveDir string) (ReproductionArc
 		byID[entry.ReproductionID]=entry
 		result.Archived++
 	}
+	archiveRecords,err:=loadReproductionArchive(manifest)
+	if err!=nil{return result,err}
+	ids:=make([]string,0,len(records));recordByID:=make(map[string]ReproductionArchiveRecord,len(archiveRecords))
+	for _,r:=range archiveRecords{recordByID[r.ReproductionID]=r}
+	for _,r:=range records{ids=append(ids,r.ReproductionID);if _,ok:=recordByID[r.ReproductionID];!ok{return result,fmt.Errorf("archive manifest missing reproduction %q",r.ReproductionID)}}
+	registryDigest:=SHA256(registryBytes)
+	snapshot:=ReproductionArchiveSnapshot{SchemaVersion:ReproductionArchiveSnapshotSchemaVersion,ArchiveID:registryDigest,CreatedAt:time.Now().UTC(),SourceRegistryPath:historyPath,SourceRegistrySHA256:registryDigest,IncludedReproductionIDs:ids,Records:make([]ReproductionArchiveRecord,0,len(ids))}
+	for _,id:=range ids{snapshot.Records=append(snapshot.Records,recordByID[id])}
+	snapshotData,err:=json.MarshalIndent(snapshot,"","  ");if err!=nil{return result,err}
+	snapshotPath:=filepath.Join(archiveDir,"snapshots",registryDigest+".json")
+	if err:=os.MkdirAll(filepath.Dir(snapshotPath),0o755);err!=nil{return result,err}
+	if err:=writeImmutableFile(snapshotPath,snapshotData);err!=nil{return result,fmt.Errorf("write archive snapshot: %w",err)}
+	result.SnapshotID=registryDigest;result.SnapshotPath=snapshotPath;result.SourceRegistrySHA256=registryDigest
 	return result,nil
+}
+
+func writeImmutableFile(path string,data []byte)error{
+	f,err:=os.OpenFile(path,os.O_CREATE|os.O_EXCL|os.O_WRONLY,0o600)
+	if err!=nil{if !os.IsExist(err){return err};existing,e:=os.ReadFile(path);if e!=nil{return e};if string(existing)!=string(data){return fmt.Errorf("immutable snapshot already exists with different content")};return nil}
+	if _,err:=f.Write(data);err!=nil{_ = f.Close();_ = os.Remove(path);return err};if err:=f.Sync();err!=nil{_ = f.Close();_ = os.Remove(path);return err};return f.Close()
 }
 
 func copyVerifiedReport(source,dest,wantHash string) error {
@@ -106,5 +128,16 @@ func VerifyReproductionArchive(archiveDir string)(ReproductionArchiveVerificatio
 	result:=ReproductionArchiveVerification{Total:len(records),Failures:make([]ReproductionHistoryVerificationFailure,0)}
 	for _,r:=range records{data,err:=os.ReadFile(filepath.Join(archiveDir,r.ReportFile));if err==nil&&SHA256(data)!=r.ReportSHA256{err=fmt.Errorf("archive report SHA-256 mismatch")};if err==nil{var report ReproductionReport;err=json.Unmarshal(data,&report);if err==nil&&(report.SchemaVersion!=ReproductionReportSchemaVersion||report.OriginalDecisionID!=r.OriginalDecisionID||report.Status!=r.Status||report.ReasonCode!=r.ReasonCode){err=fmt.Errorf("archive report identity or status mismatch")}}
 		if err!=nil{result.Failed++;result.Failures=append(result.Failures,ReproductionHistoryVerificationFailure{ReproductionID:r.ReproductionID,Error:err.Error()})}else{result.Verified++}}
+	if err:=verifyReproductionArchiveSnapshots(archiveDir,records);err!=nil{return ReproductionArchiveVerification{},err}
 	return result,nil
+}
+
+func verifyReproductionArchiveSnapshots(archiveDir string,records []ReproductionArchiveRecord)error{
+	dir:=filepath.Join(archiveDir,"snapshots");entries,err:=os.ReadDir(dir);if os.IsNotExist(err){return fmt.Errorf("archive snapshots directory is missing")};if err!=nil{return err}
+	known:=make(map[string]ReproductionArchiveRecord,len(records));for _,r:=range records{known[r.ReproductionID]=r}
+	for _,entry:=range entries{if entry.IsDir()||filepath.Ext(entry.Name())!=".json"{continue};data,err:=os.ReadFile(filepath.Join(dir,entry.Name()));if err!=nil{return err};var snap ReproductionArchiveSnapshot;if err:=json.Unmarshal(data,&snap);err!=nil{return fmt.Errorf("decode archive snapshot %s: %w",entry.Name(),err)}
+		if snap.SchemaVersion!=ReproductionArchiveSnapshotSchemaVersion||snap.ArchiveID==""||snap.SourceRegistrySHA256!=snap.ArchiveID||filepath.Base(entry.Name())!=snap.ArchiveID+".json"||len(snap.IncludedReproductionIDs)!=len(snap.Records){return fmt.Errorf("invalid archive snapshot %s",entry.Name())}
+		seen:=map[string]bool{};for i,id:=range snap.IncludedReproductionIDs{r:=snap.Records[i];if id!=r.ReproductionID||seen[id]{return fmt.Errorf("invalid reproduction IDs in archive snapshot %s",entry.Name())};seen[id]=true;current,ok:=known[id];if !ok||current.ReportSHA256!=r.ReportSHA256||current.ReportFile!=r.ReportFile{return fmt.Errorf("archive snapshot references missing or conflicting reproduction %q",id)}}
+	}
+	return nil
 }

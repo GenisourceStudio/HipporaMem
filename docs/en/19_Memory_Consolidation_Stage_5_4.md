@@ -263,3 +263,4 @@ An explicit approval mechanism is layered onto Plan Lifecycle:
 The approver actor is supplied by the caller. Authentication and authorization of that identity remain the responsibility of the hosting application; this stage does not implement an approval UI, user directory, or permission system.
 
 - When Core detects a changed target revision, scope mismatch, or archived/deleted target, it returns stable errors through the Core Port. The Application automatically marks the corresponding Prepared Plan as Stale, preventing later replay from overwriting newer state.
+- RequireHumanApproval gates Prepared plans. Already Applied plans remain replayable for post-commit Vector Index repair; Core idempotency prevents repeated canonical mutations.

@@ -74,6 +74,10 @@ func TestReproductionDifferenceLimit(t *testing.T) {
 func TestClassifyReproductionError(t *testing.T) {
 	cases:=[]struct{message,want string}{
 		{"release decision \"x\" not found",ReproductionReasonArtifactNotFound},
+		{"read release artifact: missing file",ReproductionReasonArtifactUnavailable},
+		{"unsupported release artifact schema \"old\"",ReproductionReasonArtifactSchemaUnsupported},
+		{"unsupported evaluation profile schema \"old\"",ReproductionReasonProfileSchemaUnsupported},
+		{"baseline ID \"base\" not found",ReproductionReasonRegistryUnavailable},
 		{"release artifact SHA-256 mismatch",ReproductionReasonArtifactHashMismatch},
 		{"baseline report SHA-256 mismatch",ReproductionReasonBaselineHashMismatch},
 		{"read release profile: file does not exist",ReproductionReasonProfileUnavailable},

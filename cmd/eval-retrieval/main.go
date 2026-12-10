@@ -8,6 +8,9 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"time"
+
+	"hippora/internal/benchmark"
 
 	"hippora/internal/adapters/sqlitecore"
 	"hippora/internal/core/application"
@@ -19,18 +22,24 @@ func main() {
 	datasetPath := flag.String("dataset", "", "retrieval benchmark dataset JSONL")
 	dbPath := flag.String("db", "", "existing HipporaMem SQLite database path")
 	outPath := flag.String("out", "", "optional JSON report output path (default stdout)")
+	runID := flag.String("run-id", "", "optional unique experiment run ID (requires -registry and -out)")
+	registryPath := flag.String("registry", "", "optional shared benchmark registry JSONL path")
 	flag.Parse()
 	if *manifestPath == "" || *datasetPath == "" || *dbPath == "" {
 		fmt.Fprintln(os.Stderr, "-manifest, -dataset, and -db are required")
 		os.Exit(2)
 	}
-	if err := run(context.Background(), *manifestPath, *datasetPath, *dbPath, *outPath); err != nil {
+	if (*runID == "") != (*registryPath == "") || (*registryPath != "" && *outPath == "") {
+		fmt.Fprintln(os.Stderr, "-run-id and -registry must be supplied together, and registry requires -out")
+		os.Exit(2)
+	}
+	if err := run(context.Background(), *manifestPath, *datasetPath, *dbPath, *outPath, *runID, *registryPath); err != nil {
 		fmt.Fprintln(os.Stderr, "retrieval evaluation:", err)
 		os.Exit(1)
 	}
 }
 
-func run(ctx context.Context, manifestPath, datasetPath, dbPath, outPath string) error {
+func run(ctx context.Context, manifestPath, datasetPath, dbPath, outPath, runID, registryPath string) error {
 	manifestFile, err := os.Open(manifestPath)
 	if err != nil { return fmt.Errorf("open manifest: %w", err) }
 	defer manifestFile.Close()
@@ -64,5 +73,22 @@ func run(ctx context.Context, manifestPath, datasetPath, dbPath, outPath string)
 	file, err := os.OpenFile(outPath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
 	if err != nil { return fmt.Errorf("create report: %w", err) }
 	if _, err := file.Write(append(encoded, '\n')); err != nil { _ = file.Close(); _ = os.Remove(outPath); return err }
-	return file.Close()
+	if err:=file.Close();err!=nil{return err}
+	if registryPath!="" {
+		if runID=="" { _ = os.Remove(outPath); return fmt.Errorf("run ID is required when registering an experiment") }
+		entry:=benchmark.RunRecord{
+			SchemaVersion:benchmark.RegistrySchemaVersion,
+			RunID:runID,
+			Domain:"retrieval",
+			DatasetKind:manifest.DatasetKind,
+			DatasetVersion:result.Report.DatasetVersion,
+			DatasetFingerprint:result.Report.DatasetFingerprint,
+			RunnerVersion:manifest.Version,
+			RecordedAt:time.Now().UTC(),
+			ReportPath:outPath,
+			ReportSHA256:benchmark.SHA256(append(encoded,'\n')),
+		}
+		if err:=benchmark.AppendRunRecord(registryPath,entry);err!=nil{return fmt.Errorf("register benchmark run: %w",err)}
+	}
+	return nil
 }

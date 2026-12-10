@@ -53,7 +53,7 @@ var schemaMigrations = []struct {
 			target_memory_id TEXT NOT NULL DEFAULT '',
 			result_object_id TEXT NOT NULL DEFAULT '',
 			idempotency_key TEXT NOT NULL UNIQUE,
-			fingerprint TEXT NOT NULL,
+			fingerprint TEXT NOT NULL CHECK(length(fingerprint) > 0),
 			status TEXT NOT NULL CHECK(status = 'applied'),
 			summary TEXT NOT NULL,
 			created_at TEXT NOT NULL

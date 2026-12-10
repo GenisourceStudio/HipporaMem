@@ -146,3 +146,37 @@ The snapshot records:
 Re-archiving the same Registry byte snapshot reuses the existing snapshot. Conflicting content under the same Archive ID is rejected rather than overwritten. Appending records to the source Registry creates a new snapshot ID and does not invalidate earlier snapshots. Archive verification checks the snapshot schema, ID/filename relationship, record-list consistency, and whether referenced reports remain present in the archive manifest.
 
 The snapshot preserves the source Registry digest and record list captured at archive time. Verification does not require the original Registry file to remain available, so it does not prove that the current source Registry is unchanged. SHA-256 is not a signature or trusted timestamp.
+
+
+
+## Stage 5.6.28 — Archive Restore & Portability Verification
+
+Archive inspection and safe report restoration are now available:
+
+```bash
+# Inspect records, integrity results, and Registry snapshot summaries
+go run ./cmd/eval-registry \
+  -command inspect-reproduction-archive \
+  -reproduction-archive artifacts/reproduction-archive
+
+# Restore every report in the archive
+go run ./cmd/eval-registry \
+  -command restore-reproduction-history \
+  -reproduction-archive artifacts/reproduction-archive \
+  -restore-dir artifacts/restored-reproductions
+
+# Restore selected records (comma-separated IDs)
+go run ./cmd/eval-registry \
+  -command restore-reproduction-history \
+  -reproduction-archive artifacts/reproduction-archive \
+  -restore-dir artifacts/restored-selected \
+  -reproduction-ids <reproduction-id>
+```
+
+Restore performs full archive verification first and refuses to proceed if any archived report fails verification. The destination directory must not already exist, preventing accidental overwrites. Reports are written into a temporary staging directory beside the destination; the completed directory is published with a directory rename only after all files have been written. Failed restores clean up the staging directory. Omitting `-reproduction-ids` restores every report; specifying IDs restores only those records and rejects unknown or duplicate IDs.
+
+Manifest report filenames must exactly match `<64-character-hex-reproduction_id>.json`, preventing untrusted manifest values from being interpreted as arbitrary paths. Restore outputs report files only. It does not reconstruct the original Reproduction History Registry or restore the original Source Registry bytes.
+
+CI validates portability by moving the entire archive directory and then inspecting and restoring it from the new location. Manifest and snapshot paths are archive-relative; the snapshot's `source_registry_path` is provenance metadata, not a dependency for restore. Since the snapshot does not contain the original Registry bytes, restore is not an exact reconstruction of that Registry.
+
+This implementation targets a local single-machine filesystem. The staging directory is created under the destination's parent so publication can use a same-filesystem directory rename. Cross-filesystem atomic copy, cross-process locking, and remote object storage are not provided.

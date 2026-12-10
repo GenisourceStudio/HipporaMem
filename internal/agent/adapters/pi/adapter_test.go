@@ -51,7 +51,6 @@ func TestDiscoverFindsJSONLSessionsAndIgnoresOtherFiles(t *testing.T) {
 func TestReadIncrementallyReturnsCompleteRecordsOnly(t *testing.T) {
 	root:=t.TempDir()
 	line1:=`{"type":"message","id":"entry-1","parentId":null,"timestamp":"2026-12-10T08:01:00.000Z","message":{"role":"user","content":"hello"}}`
-	line2:=`{"type":"message","id":"entry-2","parentId":"entry-1","timestamp":"2026-12-10T08:02:00.000Z","message":{"role":"assistant","content":[{"type":"text","text":"hi"}]}}`
 	path:=writeSession(t,root,"session.jsonl",line1)
 	adapter:=newAdapter(t,root)
 	ref:=contract.SessionRef{AgentID:AgentID,SessionID:"session-123",SourceID:path}

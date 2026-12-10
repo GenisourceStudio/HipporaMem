@@ -144,6 +144,9 @@ func (s *Store) GetMemory(ctx context.Context, id domain.MemoryID) (domain.Memor
 func (s *Store) SearchMemories(ctx context.Context, request domain.MemorySearchRequest) ([]domain.Memory, error) {
 	return s.Memories().SearchMemories(ctx, request)
 }
+func (s *Store) ListMemoriesForVectorIndex(ctx context.Context, afterID domain.MemoryID, limit int) ([]domain.Memory, error) {
+	return s.Memories().ListMemoriesForVectorIndex(ctx, afterID, limit)
+}
 func (s *Store) UpdateMemory(ctx context.Context, m domain.Memory) error {
 	return s.WithinTransaction(ctx, func(tx ports.Transaction) error { return tx.Memories().UpdateMemory(ctx, m) })
 }

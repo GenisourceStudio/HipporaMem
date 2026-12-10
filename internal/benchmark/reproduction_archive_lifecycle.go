@@ -29,6 +29,10 @@ const ReproductionRestoreManifestSchemaVersion = "reproduction-restore-manifest-
 
 type ReproductionRestoreManifestRecord struct {
 	ReproductionID string `json:"reproduction_id"`
+	OriginalDecisionID string `json:"original_decision_id"`
+	Status ReproductionStatus `json:"status"`
+	ReasonCode string `json:"reason_code"`
+	RecordedAt string `json:"recorded_at"`
 	File string `json:"file"`
 	SHA256 string `json:"sha256"`
 }
@@ -194,7 +198,13 @@ func RestoreReproductionArchive(archiveDir, outputDir string, reproductionIDs []
 		}
 		files = append(files, name)
 		restoreManifest.Records = append(restoreManifest.Records, ReproductionRestoreManifestRecord{
-			ReproductionID: record.ReproductionID, File: name, SHA256: SHA256(data),
+			ReproductionID: record.ReproductionID,
+			OriginalDecisionID: record.OriginalDecisionID,
+			Status: record.Status,
+			ReasonCode: record.ReasonCode,
+			RecordedAt: record.RecordedAt,
+			File: name,
+			SHA256: SHA256(data),
 		})
 	}
 	manifestBytes, err := json.MarshalIndent(restoreManifest, "", "  ")
@@ -230,21 +240,48 @@ func VerifyReproductionRestore(outputDir string) (ReproductionRestoreVerificatio
 	result := ReproductionRestoreVerification{Total: len(manifest.Records), Failures: make([]string, 0)}
 	seen := make(map[string]bool, len(manifest.Records))
 	for _, record := range manifest.Records {
-		if !validReproductionArchiveID(record.ReproductionID) || record.File != record.ReproductionID+".json" || seen[record.ReproductionID] || !validReproductionArchiveID(record.SHA256) {
+		if !validReproductionArchiveID(record.ReproductionID) || strings.TrimSpace(record.OriginalDecisionID) == "" || record.File != record.ReproductionID+".json" || seen[record.ReproductionID] || !validReproductionArchiveID(record.SHA256) || record.RecordedAt == "" {
 			result.Failed++
 			result.Failures = append(result.Failures, "invalid or duplicate restore manifest record")
 			continue
 		}
 		seen[record.ReproductionID] = true
+		recordedAt, err := time.Parse(time.RFC3339Nano, record.RecordedAt)
+		if err != nil {
+			result.Failed++
+			result.Failures = append(result.Failures, fmt.Sprintf("%s: invalid recorded_at", record.ReproductionID))
+			continue
+		}
+		switch record.Status {
+		case ReproductionIdentical, ReproductionDifferent, ReproductionNotReproducible:
+		default:
+			result.Failed++
+			result.Failures = append(result.Failures, fmt.Sprintf("%s: invalid status", record.ReproductionID))
+			continue
+		}
 		fileData, err := os.ReadFile(filepath.Join(outputDir, record.File))
 		if err != nil {
 			result.Failed++
 			result.Failures = append(result.Failures, fmt.Sprintf("%s: %v", record.ReproductionID, err))
 			continue
 		}
-		if SHA256(fileData) != record.SHA256 {
+		digest := SHA256(fileData)
+		if digest != record.SHA256 {
 			result.Failed++
 			result.Failures = append(result.Failures, fmt.Sprintf("%s: SHA-256 mismatch", record.ReproductionID))
+			continue
+		}
+		var report ReproductionReport
+		if err := json.Unmarshal(fileData, &report); err != nil || report.SchemaVersion != ReproductionReportSchemaVersion ||
+			report.OriginalDecisionID != record.OriginalDecisionID || report.Status != record.Status || report.ReasonCode != record.ReasonCode {
+			result.Failed++
+			result.Failures = append(result.Failures, fmt.Sprintf("%s: report identity mismatch", record.ReproductionID))
+			continue
+		}
+		expectedID := SHA256([]byte(digest + "\\n" + recordedAt.UTC().Format(time.RFC3339Nano)))
+		if expectedID != record.ReproductionID {
+			result.Failed++
+			result.Failures = append(result.Failures, fmt.Sprintf("%s: reproduction ID mismatch", record.ReproductionID))
 			continue
 		}
 		result.Verified++

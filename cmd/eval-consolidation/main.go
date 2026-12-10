@@ -164,12 +164,11 @@ func main() {
 	_ = pf.Close()
 	if err != nil { fail("load predictions: %v", err) }
 
-	report, err := evaluation.BuildReport(dataset, predictions, evaluation.Experiment{
+	report, err := evaluation.BuildReportWithDatasetKind(dataset, predictions, evaluation.Experiment{
 		ModelProvider:*modelProvider, ModelVersion:*modelVersion,
 		PromptVersion:*promptVersion, SchemaVersion:*schemaVersion,
-	}, *bins)
+	}, *bins, kind)
 	if err != nil { fail("evaluate: %v", err) }
-	report.DatasetKind = kind
 
 	if *jsonPath != "" {
 		b, err := json.MarshalIndent(report, "", "  ")

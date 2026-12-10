@@ -21,7 +21,7 @@ type RunInspection struct {
 // QueryRegistry returns matching records in deterministic chronological order.
 // Empty filter fields are ignored.
 func QueryRegistry(path string, filter RunFilter) ([]RunRecord, error) {
-	if strings.TrimSpace(filter.Domain) == "" && filter.DatasetKind != "" {
+	if filter.DatasetKind != "" {
 		if err := ValidateDatasetKind(filter.DatasetKind); err != nil { return nil, err }
 	}
 	records, err := LoadRegistry(path)

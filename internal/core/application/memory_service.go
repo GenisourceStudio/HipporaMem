@@ -250,6 +250,14 @@ func replayedMemory(ctx context.Context, tx ports.Transaction, key string, opTyp
 	}
 	memory, err := tx.Memories().GetMemory(ctx, existing.TargetMemoryID)
 	if err != nil { return domain.Memory{}, false, fmt.Errorf("load memory from idempotent operation: %w", err) }
+	if memory.Status == domain.MemoryDeleted {
+		// A replay after deletion must not re-expose the deleted content.
+		tombstone := domain.Memory{
+			ID: memory.ID, Scope: memory.Scope, Status: domain.MemoryDeleted,
+			DeletedAt: memory.DeletedAt,
+		}
+		return tombstone, true, nil
+	}
 	return memory, true, nil
 }
 

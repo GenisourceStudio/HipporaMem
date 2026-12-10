@@ -18,7 +18,7 @@ type comparisonOutput struct {
 	QualityGatePassed *bool `json:"quality_gate_passed,omitempty"`
 }
 
-func compareRegisteredRuns(registryPath, baselineID, candidateID, gatesPath string) (comparisonOutput, error) {
+func compareRegisteredRuns(registryPath, baselineID, candidateID, gatesPath, profilePath string) (comparisonOutput, error) {
 	baseRecord, err := benchmark.FindRun(registryPath, baselineID)
 	if err != nil { return comparisonOutput{}, fmt.Errorf("baseline: %w",err) }
 	candidateRecord, err := benchmark.FindRun(registryPath, candidateID)
@@ -30,6 +30,20 @@ func compareRegisteredRuns(registryPath, baselineID, candidateID, gatesPath stri
 	if err!=nil { return comparisonOutput{}, fmt.Errorf("adapt baseline: %w",err) }
 	candidateSnapshot,err:=snapshotFromArtifact(candidateRecord)
 	if err!=nil { return comparisonOutput{}, fmt.Errorf("adapt candidate: %w",err) }
+	if profilePath!="" {
+		if gatesPath!="" { return comparisonOutput{},fmt.Errorf("-profile and -gates cannot be combined") }
+		profile,err:=benchmark.LoadEvaluationProfile(profilePath);if err!=nil{return comparisonOutput{},err}
+		if err:=benchmark.ValidateProfileForRun(profile,baseRecord);err!=nil{return comparisonOutput{},fmt.Errorf("baseline profile: %w",err)}
+		if err:=benchmark.ValidateProfileForRun(profile,candidateRecord);err!=nil{return comparisonOutput{},fmt.Errorf("candidate profile: %w",err)}
+		if err:=benchmark.ValidateProfileMetrics(profile,baseSnapshot);err!=nil{return comparisonOutput{},err}
+		if err:=benchmark.ValidateProfileMetrics(profile,candidateSnapshot);err!=nil{return comparisonOutput{},err}
+		if len(profile.ComparisonGates)>0 { gatesData,marshalErr:=json.Marshal(profile.ComparisonGates);if marshalErr!=nil{return comparisonOutput{},marshalErr};gatesPathData:=gatesData;_ = gatesPathData }
+		if len(profile.ComparisonGates)>0 {
+			failures,gateErr:=benchmark.EvaluateMetricGates(candidateSnapshot,profile.ComparisonGates);if gateErr!=nil{return comparisonOutput{},gateErr}
+			passed:=len(failures)==0;output:=comparisonOutput{GateFailures:failures,QualityGatePassed:&passed}
+			comparison,cmpErr:=benchmark.CompareSnapshots(baseSnapshot,candidateSnapshot);if cmpErr!=nil{return comparisonOutput{},cmpErr};output.Comparison=comparison;return output,nil
+		}
+	}
 	comparison,err:=benchmark.CompareSnapshots(baseSnapshot,candidateSnapshot)
 	if err!=nil { return comparisonOutput{},err }
 	output:=comparisonOutput{Comparison:comparison}

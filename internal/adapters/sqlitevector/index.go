@@ -87,6 +87,20 @@ func (ix *Index) migrate(ctx context.Context)error {
 // PutIfCurrent persists a derived vector only if the canonical Memory still
 // matches the supplied revision and remains searchable. An obsolete
 // background embedding is skipped rather than overwriting a newer vector.
+func (ix *Index) HasCurrent(ctx context.Context,id domain.MemoryID,modelID string,updatedAt time.Time)(bool,error) {
+	if ix==nil || ix.db==nil { return false,errors.New("SQLite Vector Index is closed") }
+	if id=="" || strings.TrimSpace(modelID)=="" || updatedAt.IsZero() { return false,errors.New("Memory ID, model ID, and revision timestamp are required") }
+	var exists int
+	err:=ix.db.QueryRowContext(ctx,`SELECT EXISTS(
+		SELECT 1 FROM memory_vectors v
+		INNER JOIN memories m ON m.id=v.memory_id AND m.updated_at=v.memory_updated_at
+		WHERE v.memory_id=? AND v.embedding_model=? AND v.memory_updated_at=?
+			AND m.status IN (?,?)
+	)`,string(id),modelID,formatTime(updatedAt),string(domain.MemoryActive),string(domain.MemoryArchived)).Scan(&exists)
+	if err!=nil { return false,fmt.Errorf("check current vector for Memory %s: %w",id,err) }
+	return exists==1,nil
+}
+
 func (ix *Index) PutIfCurrent(ctx context.Context,memory domain.Memory,modelID string,payload []byte)(bool,error) {
 	if ix==nil || ix.db==nil { return false,errors.New("SQLite Vector Index is closed") }
 	if memory.ID=="" || modelID=="" || len(payload)==0 { return false,errors.New("memory ID, embedding model ID, and vector payload are required") }

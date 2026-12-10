@@ -258,3 +258,45 @@ func TestVerifyReproductionArchiveRequiresExactManifestReportSet(t *testing.T) {
 		if _, err := VerifyReproductionArchive(archiveDir); err == nil { t.Fatal("expected missing manifest report to fail") }
 	})
 }
+
+
+func TestVerifyReproductionArchiveRejectsSnapshotProvenanceTampering(t *testing.T) {
+	dir := t.TempDir()
+	reportPath := filepath.Join(dir, "report.json")
+	historyPath := filepath.Join(dir, "history.jsonl")
+	report := NewReproductionReport("decision-archive-snapshot-provenance", nil, nil, os.ErrNotExist)
+	if err := WriteReproductionReport(reportPath, report); err != nil { t.Fatal(err) }
+	record, err := NewReproductionHistoryRecord(reportPath, report, time.Date(2026, 12, 11, 1, 2, 3, 0, time.UTC))
+	if err != nil { t.Fatal(err) }
+	if err := AppendReproductionHistory(historyPath, record); err != nil { t.Fatal(err) }
+	archiveDir := filepath.Join(dir, "archive")
+	result, err := ArchiveReproductionHistory(historyPath, archiveDir)
+	if err != nil { t.Fatal(err) }
+
+	t.Run("identity metadata tampering", func(t *testing.T) {
+		snapshotPath := filepath.Join(archiveDir, "snapshots", result.SnapshotID+".json")
+		data, err := os.ReadFile(snapshotPath)
+		if err != nil { t.Fatal(err) }
+		var snapshot ReproductionArchiveSnapshot
+		if err := json.Unmarshal(data, &snapshot); err != nil { t.Fatal(err) }
+		snapshot.Records[0].OriginalDecisionID = "tampered-decision-id"
+		changed, err := json.MarshalIndent(snapshot, "", "  ")
+		if err != nil { t.Fatal(err) }
+		if err := os.WriteFile(snapshotPath, changed, 0o600); err != nil { t.Fatal(err) }
+		if _, err := VerifyReproductionArchive(archiveDir); err == nil { t.Fatal("expected snapshot identity tampering to fail") }
+	})
+
+	t.Run("missing snapshot", func(t *testing.T) {
+		snapshotPath := filepath.Join(archiveDir, "snapshots", result.SnapshotID+".json")
+		data, err := os.ReadFile(snapshotPath)
+		if err != nil { t.Fatal(err) }
+		var snapshot ReproductionArchiveSnapshot
+		if err := json.Unmarshal(data, &snapshot); err != nil { t.Fatal(err) }
+		snapshot.Records[0].OriginalDecisionID = record.OriginalDecisionID
+		restored, err := json.MarshalIndent(snapshot, "", "  ")
+		if err != nil { t.Fatal(err) }
+		if err := os.WriteFile(snapshotPath, restored, 0o600); err != nil { t.Fatal(err) }
+		if err := os.Remove(snapshotPath); err != nil { t.Fatal(err) }
+		if _, err := VerifyReproductionArchive(archiveDir); err == nil { t.Fatal("expected archive without snapshots to fail") }
+	})
+}

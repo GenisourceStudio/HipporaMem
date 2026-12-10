@@ -275,3 +275,15 @@ Restore Manifest 是可审计的完整性清单，不是数字签名。来源 Ar
 - 新增测试：同时篡改 Manifest 与 Snapshot 中的 RecordedAt，保持两者字段一致，但不更新 Reproduction ID，验证必须失败。
 
 该校验补齐归档层的身份派生关系，与 Restore 验证采用相同规则。它仍然是内部一致性校验，不提供数字签名、可信时间戳或来源主体认证。
+
+
+## Stage 5.6.36 — Restore Root and Manifest Structural Integrity
+
+Restore 验证现在在读取 Manifest 前校验输出根路径，并加强 Manifest 结构约束：
+
+- 输出路径必须非空，且必须是实际目录；拒绝符号链接根目录。
+- Restore Manifest 必须具有非零 CreatedAt。
+- Restore Manifest 必须至少包含一条记录，拒绝空记录集。
+- 新增测试覆盖空路径、符号链接根目录、空 Records 和零 CreatedAt。
+
+这些检查防止将任意目录别名或结构上空洞的 Manifest 误判为有效 Restore。它们仍属于结构与一致性校验，不构成数字签名或真实性证明。

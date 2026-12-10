@@ -465,3 +465,73 @@ func TestVerifyReproductionRestoreRejectsInvalidRootAndEmptyManifest(t *testing.
 		}
 	})
 }
+
+
+func TestVerifyReproductionArchiveRejectsInvalidManifestRecordSchema(t *testing.T) {
+	newArchive := func(t *testing.T) (string, ReproductionArchiveRecord) {
+		t.Helper()
+		dir := t.TempDir()
+		reportPath := filepath.Join(dir, "report.json")
+		historyPath := filepath.Join(dir, "history.jsonl")
+		report := NewReproductionReport("decision-archive-manifest-schema", nil, nil, os.ErrNotExist)
+		if err := WriteReproductionReport(reportPath, report); err != nil {
+			t.Fatal(err)
+		}
+		record, err := NewReproductionHistoryRecord(reportPath, report, time.Date(2026, 12, 11, 1, 2, 3, 0, time.UTC))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := AppendReproductionHistory(historyPath, record); err != nil {
+			t.Fatal(err)
+		}
+		archiveDir := filepath.Join(dir, "archive")
+		if _, err := ArchiveReproductionHistory(historyPath, archiveDir); err != nil {
+			t.Fatal(err)
+		}
+		return archiveDir, ReproductionArchiveRecord{
+			SchemaVersion: ReproductionArchiveSchemaVersion,
+			ReproductionID: record.ReproductionID,
+			OriginalDecisionID: record.OriginalDecisionID,
+			Status: record.Status,
+			ReasonCode: record.ReasonCode,
+			ReportFile: record.ReproductionID + ".json",
+			ReportSHA256: record.ReportSHA256,
+			RecordedAt: record.RecordedAt.Format(time.RFC3339Nano),
+		}
+	}
+
+	tests := []struct {
+		name   string
+		mutate func(*ReproductionArchiveRecord)
+	}{
+		{name: "malformed report digest", mutate: func(r *ReproductionArchiveRecord) { r.ReportSHA256 = strings.Repeat("z", 64) }},
+		{name: "empty original decision", mutate: func(r *ReproductionArchiveRecord) { r.OriginalDecisionID = " " }},
+		{name: "unknown status", mutate: func(r *ReproductionArchiveRecord) { r.Status = ReproductionStatus("UNKNOWN") }},
+		{name: "invalid recorded at", mutate: func(r *ReproductionArchiveRecord) { r.RecordedAt = "not-a-timestamp" }},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			archiveDir, _ := newArchive(t)
+			manifestPath := filepath.Join(archiveDir, "manifest.jsonl")
+			data, err := os.ReadFile(manifestPath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var record ReproductionArchiveRecord
+			if err := json.Unmarshal([]byte(strings.TrimSpace(string(data))), &record); err != nil {
+				t.Fatal(err)
+			}
+			test.mutate(&record)
+			changed, err := json.Marshal(record)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(manifestPath, append(changed, '\\n'), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := VerifyReproductionArchive(archiveDir); err == nil {
+				t.Fatal("expected invalid manifest record to fail archive verification")
+			}
+		})
+	}
+}

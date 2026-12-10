@@ -60,3 +60,12 @@ func TestSurvivorGateFailsWithoutSurvivorSamples(t *testing.T) {
 	failures:=EvaluateQualityGates(m,QualityGates{MinSurvivorSelectionAccuracy:ptr(.9)})
 	if len(failures)!=1 || failures[0].Metric!="survivor_selection_accuracy" { t.Fatalf("expected missing survivor sample gate failure, got %+v",failures) }
 }
+
+func TestCompareReportsOmitsSurvivorMetricWhenNotApplicable(t *testing.T) {
+	d:=Dataset{Version:"v1",Cases:[]Case{{ID:"n",Description:"noop",ExpectedAction:consolidation.ActionNoop}}}
+	p:=[]Prediction{{CaseID:"n",Action:consolidation.ActionNoop,Confidence:1}}
+	a,err:=BuildReport(d,p,Experiment{},10);if err!=nil{t.Fatal(err)}
+	b,err:=BuildReport(d,p,Experiment{},10);if err!=nil{t.Fatal(err)}
+	got,err:=CompareReports(a,b);if err!=nil{t.Fatal(err)}
+	if _,ok:=got.Metrics["survivor_selection_accuracy"];ok{t.Fatal("survivor comparison must be omitted without survivor samples")}
+}

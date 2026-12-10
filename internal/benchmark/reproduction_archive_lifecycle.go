@@ -199,7 +199,7 @@ func RestoreReproductionArchive(archiveDir, outputDir string, reproductionIDs []
 	}
 	manifestBytes, err := json.MarshalIndent(restoreManifest, "", "  ")
 	if err != nil { return ReproductionArchiveRestoreResult{}, err }
-	manifestBytes = append(manifestBytes, '\\n')
+	manifestBytes = append(manifestBytes, '\n')
 	if err := os.WriteFile(filepath.Join(stage, "restore-manifest.json"), manifestBytes, 0o600); err != nil {
 		return ReproductionArchiveRestoreResult{}, err
 	}

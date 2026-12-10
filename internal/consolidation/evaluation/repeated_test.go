@@ -32,3 +32,11 @@ func TestSummarizeRepeatedReportsRejectsDifferentDataset(t *testing.T) {
 	b,err:=BuildReport(d2,p,Experiment{},10);if err!=nil{t.Fatal(err)}
 	if _,err:=SummarizeRepeatedReports([]Report{a,b});err==nil{t.Fatal("expected dataset mismatch")}
 }
+
+func TestRepeatedSummaryOmitsSurvivorMetricWhenNotApplicable(t *testing.T) {
+	d:=Dataset{Version:"v1",Cases:[]Case{{ID:"n",Description:"noop",ExpectedAction:consolidation.ActionNoop}}}
+	p:=[]Prediction{{CaseID:"n",Action:consolidation.ActionNoop,Confidence:1}}
+	r,err:=BuildReport(d,p,Experiment{},10);if err!=nil{t.Fatal(err)}
+	got,err:=SummarizeRepeatedReports([]Report{r,r});if err!=nil{t.Fatal(err)}
+	if _,ok:=got.Metrics["survivor_selection_accuracy"];ok{t.Fatal("survivor metric must be omitted when no survivor samples exist")}
+}

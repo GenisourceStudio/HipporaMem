@@ -149,3 +149,19 @@ The Vector Index is not the canonical source of truth.
 ## 12. Stage 5.4.2 Implementation Record
 
 Core now defines its own Action, target snapshot, relation proposal, request, and result DTOs in `internal/core/domain/consolidation.go`. Request validation covers scope, revision snapshots, duplicate targets, Survivor selection, relation endpoints, and all six action shapes. `internal/core/ports/consolidation.go` defines the single execution boundary. This stage delivers contracts only; it does not claim that the atomic executor is implemented.
+
+
+## Stage 5.4.3 — Atomic Core Application
+
+The Core Application now implements `ConsolidationExecutor` through `ports.ConsolidationExecutor`. It re-reads and validates every pinned target inside one Unit of Work, then commits canonical Memory / Relation mutations and the operation ledger together.
+
+- CREATE creates a new Memory.
+- UPDATE replaces the single pinned target's proposed fields.
+- MERGE applies Proposed to the explicit Survivor and archives the other targets; historical relations are not rewritten.
+- RELATE creates a new Memory and relations from it to the pinned targets.
+- NOOP / CONFLICT do not mutate canonical Memory / Relation records.
+- Stale revisions, scope changes, and deleted / archived targets abort the whole transaction.
+- Vector indexing runs only after canonical commit; failures identify the derived index as needing repair.
+- FTS5 remains maintained by SQLite triggers inside the canonical transaction.
+
+Note: the current ledger schema requires a target_memory_id. A pure NOOP has no target, so it does not append a ledger row in this stage. Full idempotent replay / conflict handling is deferred to Stage 5.4.4.

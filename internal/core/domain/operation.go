@@ -14,6 +14,8 @@ const (
 	OperationMemoryCreated OperationType = "memory_created"
 	OperationMemoryUpdated OperationType = "memory_updated"
 	OperationMemoryDeleted OperationType = "memory_deleted"
+	OperationMemoryArchived OperationType = "memory_archived"
+	OperationMemoryRestored OperationType = "memory_restored"
 	OperationRelationCreated OperationType = "relation_created"
 )
 
@@ -28,6 +30,7 @@ type MemoryOperation struct {
 	Type OperationType
 	TargetMemoryID MemoryID
 	IdempotencyKey string
+	Fingerprint string
 	Status OperationStatus
 	Summary string
 	CreatedAt time.Time

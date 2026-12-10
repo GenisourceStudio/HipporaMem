@@ -2,6 +2,7 @@ package application_test
 
 import (
 	"context"
+	"errors"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -196,5 +197,119 @@ func TestRetrievalContextBundleWithoutBudgetIncludesAllItems(t *testing.T) {
 	if result.Context.Truncated { t.Fatal("unbounded context should not be marked truncated") }
 	if result.Context.EstimatedTokens <= 0 || result.Context.TokenBudget != 0 {
 		t.Fatalf("unexpected unbounded context accounting: %+v", result.Context)
+	}
+}
+
+type fixtureRetrievalRoute struct {
+	name string
+	memories []domain.Memory
+	err error
+	limitSeen int
+}
+
+func (r *fixtureRetrievalRoute) Name() string { return r.name }
+func (r *fixtureRetrievalRoute) Search(_ context.Context,request domain.MemorySearchRequest)([]domain.Memory,error) {
+	r.limitSeen=request.Limit
+	if r.err!=nil { return nil,r.err }
+	return append([]domain.Memory(nil),r.memories...),nil
+}
+
+func TestRetrievalFusesIndependentRoutesWithRRFAndReappliesScope(t *testing.T) {
+	store:=openRetrievalStore(t)
+	ctx:=context.Background()
+	visible:=domain.Scope{Type:domain.ScopeProject,ID:"project-rrf"}
+	hiddenScope:=domain.Scope{Type:domain.ScopeProject,ID:"project-secret"}
+
+	ftsFirst:=seedCoreMemory(t,store,"rrf-fts-first","rrfanchor first keyword memory",visible,domain.MemoryActive)
+	shared:=seedCoreMemory(t,store,"rrf-shared","rrfanchor shared keyword memory",visible,domain.MemoryActive)
+	semanticOnly:=seedCoreMemory(t,store,"rrf-semantic-only","semantic route only candidate",visible,domain.MemoryActive)
+	hidden:=seedCoreMemory(t,store,"rrf-hidden","secret cross project candidate",hiddenScope,domain.MemoryActive)
+	deleted:=seedCoreMemory(t,store,"rrf-deleted","deleted candidate",visible,domain.MemoryActive)
+	deleted.Status=domain.MemoryDeleted
+	deletedAt:=time.Now().UTC()
+	deleted.DeletedAt=&deletedAt
+	if err:=store.UpdateMemory(ctx,deleted);err!=nil { t.Fatal(err) }
+	archived:=seedCoreMemory(t,store,"rrf-archived","archived candidate",visible,domain.MemoryArchived)
+
+	semanticRoute:=&fixtureRetrievalRoute{
+		name:"semantic",
+		memories:[]domain.Memory{shared,shared,semanticOnly,hidden,deleted,archived},
+	}
+	service,err:=application.NewRetrievalServiceWithRoutes(store,[]application.MemorySearchRoute{semanticRoute})
+	if err!=nil { t.Fatalf("create multi-route retrieval service: %v",err) }
+	result,err:=service.Search(ctx,application.RetrievalInput{
+		Query:"rrfanchor",
+		VisibleScopes:[]domain.Scope{visible},
+		TopK:10,
+		CandidateLimit:37,
+		RRFConstant:60,
+		MaxGraphDepth:1,
+	})
+	if err!=nil { t.Fatalf("search with RRF: %v",err) }
+	if semanticRoute.limitSeen!=37 { t.Fatalf("route candidate limit = %d, want 37",semanticRoute.limitSeen) }
+	if len(result.Items)!=3 { t.Fatalf("fused results = %d, want 3: %+v",len(result.Items),result.Items) }
+
+	if result.Items[0].Memory.ID!=shared.ID {
+		t.Fatalf("shared result should rank first after two-route RRF, got %q",result.Items[0].Memory.ID)
+	}
+	if result.Items[1].Memory.ID!=ftsFirst.ID || result.Items[2].Memory.ID!=semanticOnly.ID {
+		t.Fatalf("unexpected RRF order: %v, %v, %v",result.Items[0].Memory.ID,result.Items[1].Memory.ID,result.Items[2].Memory.ID)
+	}
+	if len(result.Items[0].MatchedRoutes)!=2 || result.Items[0].MatchedRoutes[0]!="fts5" || result.Items[0].MatchedRoutes[1]!="semantic" {
+		t.Fatalf("shared result route provenance = %v",result.Items[0].MatchedRoutes)
+	}
+	if result.Items[0].Score<=result.Items[1].Score || result.Items[1].Score<=result.Items[2].Score {
+		t.Fatalf("RRF scores are not descending: %+v",result.Items)
+	}
+	for _,item:=range result.Items {
+		if item.Memory.ID==hidden.ID || item.Memory.ID==deleted.ID || item.Memory.ID==archived.ID {
+			t.Fatalf("non-visible memory leaked from optional route: %s",item.Memory.ID)
+		}
+	}
+}
+
+func TestRetrievalIncludesArchivedAcrossEveryRouteOnlyWhenRequested(t *testing.T) {
+	store:=openRetrievalStore(t)
+	ctx:=context.Background()
+	scope:=domain.Scope{Type:domain.ScopeProject,ID:"project-archived-route"}
+	active:=seedCoreMemory(t,store,"route-active","archivequery active memory",scope,domain.MemoryActive)
+	archived:=seedCoreMemory(t,store,"route-archived","archived vector candidate",scope,domain.MemoryArchived)
+
+	route:=&fixtureRetrievalRoute{name:"semantic",memories:[]domain.Memory{archived,active}}
+	service,err:=application.NewRetrievalServiceWithRoutes(store,[]application.MemorySearchRoute{route})
+	if err!=nil { t.Fatal(err) }
+
+	activeOnly,err:=service.Search(ctx,application.RetrievalInput{
+		Query:"archivequery",VisibleScopes:[]domain.Scope{scope},TopK:10,
+	})
+	if err!=nil { t.Fatal(err) }
+	if hasRetrieved(activeOnly.Items,string(archived.ID)) { t.Fatal("archived memory leaked when IncludeArchived=false") }
+
+	withArchived,err:=service.Search(ctx,application.RetrievalInput{
+		Query:"archivequery",VisibleScopes:[]domain.Scope{scope},TopK:10,IncludeArchived:true,
+	})
+	if err!=nil { t.Fatal(err) }
+	if !hasRetrieved(withArchived.Items,string(archived.ID)) { t.Fatal("archived memory was excluded when IncludeArchived=true") }
+}
+
+func TestRetrievalRouteFailureIsNotSilentlyIgnored(t *testing.T) {
+	store:=openRetrievalStore(t)
+	route:=&fixtureRetrievalRoute{name:"semantic",err:errors.New("embedding service unavailable")}
+	service,err:=application.NewRetrievalServiceWithRoutes(store,[]application.MemorySearchRoute{route})
+	if err!=nil { t.Fatal(err) }
+	_,err=service.Search(context.Background(),application.RetrievalInput{
+		Query:"query",VisibleScopes:[]domain.Scope{{Type:domain.ScopePersonal}},
+	})
+	if err==nil || !strings.Contains(err.Error(),"semantic") {
+		t.Fatalf("route failure should be surfaced, got %v",err)
+	}
+}
+
+func TestRetrievalRejectsDuplicateRouteNames(t *testing.T) {
+	store:=openRetrievalStore(t)
+	first:=&fixtureRetrievalRoute{name:"semantic"}
+	second:=&fixtureRetrievalRoute{name:"semantic"}
+	if _,err:=application.NewRetrievalServiceWithRoutes(store,[]application.MemorySearchRoute{first,second});err==nil {
+		t.Fatal("duplicate retrieval route names must be rejected")
 	}
 }

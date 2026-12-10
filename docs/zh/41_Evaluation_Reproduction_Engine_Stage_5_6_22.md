@@ -248,3 +248,16 @@ Restore Manifest 是可审计的完整性清单，不是数字签名。来源 Ar
 - 该检查与 Stage 5.6.32 的文件类型 / symlink 检查配合，避免仅凭合法命名就将未登记文件视为归档内容。
 
 新增测试覆盖“合法格式但未登记的报告文件”和“Manifest 报告文件缺失”。这仍是本地归档结构及完整性验证，不提供数字签名或来源真实性保证。
+
+
+## Stage 5.6.34 — Archive Snapshot Provenance Integrity
+
+归档快照验证现在对快照内容执行完整的来源字段一致性校验：
+
+- 快照目录至少包含一个快照；拒绝空快照目录。
+- 校验 Archive ID 为有效的 64 位十六进制值，并与文件名、Source Registry SHA-256 一致。
+- 校验 CreatedAt 非零、Source Registry Path 非空，以及快照记录列表非空且长度一致。
+- 每条快照记录必须与当前 Archive Manifest 中对应记录的全部字段一致，不再只比较报告文件名和 SHA-256。
+- 拒绝快照中重复的 Reproduction ID、未登记 ID，以及身份元数据被修改的记录。
+
+测试覆盖快照 Decision ID 被篡改和快照文件缺失。该校验确保快照与当前归档证据保持内部一致，但不提供签名、可信时间戳或来源主体认证。

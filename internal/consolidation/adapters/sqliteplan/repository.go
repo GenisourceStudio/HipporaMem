@@ -149,6 +149,8 @@ func (r *Repository) Transition(ctx context.Context, id string, expected, next c
 		record.AppliedAt = &applied
 	case consolidation.PlanRejected:
 		if strings.TrimSpace(reason) == "" { return consolidation.PlanRecord{}, errors.New("rejection reason is required") }
+		record.ApprovedAt = nil
+		record.ApprovedBy = ""
 		record.RejectionReason = strings.TrimSpace(reason)
 	case consolidation.PlanStale:
 		if strings.TrimSpace(reason) != "" { record.RejectionReason = strings.TrimSpace(reason) }

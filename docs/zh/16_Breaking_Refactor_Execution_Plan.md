@@ -9,7 +9,7 @@
 - **Agent Event Processor**：将 Unified Session Event 交给 Memory Extractor 和 Domain Policy；候选通过策略校验后调用 Core Memory Service。候选确定性规范化，幂等键由 Event 身份与规范化候选指纹生成，不依赖候选列表序号。
 - **Routed Processor**：同一个 Agent Runtime 可通过静态 Router 为不同 Session 选择不同 Domain Policy；支持 AgentID、SessionID、Workspace Path，采用最具体匹配，跨策略歧义和未匹配均 fail closed。
 - **Composition Root**：新增 `internal/bootstrap`，组装 Core SQLite、Agent Checkpoint Store、Pi Adapter、LLM Extractor、静态 Policy Router 和 Agent Runtime，提供本地 Orchestrator 的 Open / Sync / Search / Close。
-- **隐私边界**：workspace_path 只用于 Project Policy Scope 与路由匹配，不发送给 LLM、不写入 Memory Metadata；Provider 自由格式 Metadata 默认不持久化；Raw Session 文本不写入 Core。
+- **隐私边界**：workspace_path 只用于 Project Policy Scope 与路由匹配，不发送给 LLM、不写入 Memory Metadata；Pi SourceLocator 使用 agent://pi/session/... 不透明 URI，真实本机文件路径只用于 Adapter 只读读取，不写入 Memory SourceRef；Provider 自由格式 Metadata 默认不持久化；Raw Session 文本不写入 Core。
 - **合成 E2E**：Pi JSONL → Runtime → Policy → Extractor → Core Memory Service → SQLite → FTS Retrieval；验证 Project / Companion 两种策略、Scope、幂等重放和源文件只读。Composition Root 另有 HTTP Stub 端到端测试。
 
 边界说明：E2E 使用合成 Pi JSONL Fixture 和 Fake/Stub Extractor。尚未在用户本机真实 Session 文件上做只读联调；也尚未完成 HTTP/MCP Runtime Cutover，因此不能宣称已完成完整生产集成。

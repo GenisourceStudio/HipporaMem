@@ -14,7 +14,7 @@ import (
 
 func main() {
 	registry := flag.String("registry", "artifacts/memory-evaluation.jsonl", "shared benchmark registry JSONL")
-	command := flag.String("command", "list", "operation: list, inspect, verify, compare, summarize, promote-baseline, list-baselines, verify-baseline, release, release-history, inspect-release, or verify-release, reproduce-release, reproduction-history, inspect-reproduction, or verify-reproduction")
+	command := flag.String("command", "list", "operation: list, inspect, verify, compare, summarize, promote-baseline, list-baselines, verify-baseline, release, release-history, inspect-release, or verify-release, reproduce-release, reproduction-history, inspect-reproduction, verify-reproduction, or verify-reproduction-history")
 	domain := flag.String("domain", "", "optional evaluation domain filter")
 	kind := flag.String("dataset-kind", "", "optional dataset provenance filter")
 	version := flag.String("dataset-version", "", "optional dataset version filter")
@@ -100,6 +100,8 @@ func main() {
 		var record benchmark.ReproductionHistoryRecord
 		report, record, err = benchmark.VerifyReproductionHistory(*reproductionRegistry, *reproductionID)
 		if err == nil { value = map[string]any{"history_record":record,"report":report,"verified":true} }
+	case "verify-reproduction-history":
+		value, err = benchmark.VerifyReproductionHistoryRegistry(*reproductionRegistry)
 	case "reproduce-release":
 		if *decisionID=="" { fail("-decision-id is required for reproduce-release") }
 		var report benchmark.ReproductionReport
@@ -116,13 +118,14 @@ func main() {
 			}
 		}
 	default:
-		fail("unsupported command %q; expected list, inspect, verify, compare, summarize, promote-baseline, list-baselines, verify-baseline, release, release-history, inspect-release, verify-release, reproduce-release, reproduction-history, inspect-reproduction, or verify-reproduction", *command)
+		fail("unsupported command %q; expected list, inspect, verify, compare, summarize, promote-baseline, list-baselines, verify-baseline, release, release-history, inspect-release, verify-release, reproduce-release, reproduction-history, inspect-reproduction, verify-reproduction, or verify-reproduction-history", *command)
 	}
 	if err != nil { fail("%s: %v", *command, err) }
 	encoded, err := json.MarshalIndent(value, "", "  ")
 	if err != nil { fail("encode result: %v", err) }
 	fmt.Fprintln(os.Stdout, string(encoded))
 	if result,ok:=value.(comparisonOutput);ok && result.QualityGatePassed!=nil && !*result.QualityGatePassed { os.Exit(1) }
+	if result,ok:=value.(benchmark.ReproductionHistoryVerification);ok && result.Failed > 0 { os.Exit(1) }
 	if result,ok:=value.(repeatedOutput);ok && result.QualityGatePassed!=nil && !*result.QualityGatePassed { os.Exit(1) }
 	if result,ok:=value.(benchmark.ReleaseDecision);ok && result.Status!=benchmark.ReleaseApproved { os.Exit(1) }
 	if !releaseApproved { os.Exit(1) }

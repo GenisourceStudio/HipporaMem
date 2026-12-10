@@ -12,7 +12,6 @@ import (
 	"hippora/internal/agent/contract"
 	coreapp "hippora/internal/core/application"
 	"hippora/internal/core/domain"
-	"hippora/internal/core/ports"
 	"hippora/internal/domainpolicy/builtin/companion"
 	"hippora/internal/domainpolicy/builtin/project"
 )

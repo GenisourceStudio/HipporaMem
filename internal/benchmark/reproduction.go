@@ -24,11 +24,14 @@ const (
 	ReproductionReasonDifferent = "REPLAY_EVIDENCE_DIFFERS"
 	ReproductionReasonArtifactNotFound = "DECISION_NOT_FOUND"
 	ReproductionReasonArtifactHashMismatch = "ARTIFACT_HASH_MISMATCH"
+	ReproductionReasonArtifactUnavailable = "ARTIFACT_UNAVAILABLE"
+	ReproductionReasonArtifactInvalid = "ARTIFACT_INVALID"
 	ReproductionReasonArtifactSchemaUnsupported = "ARTIFACT_SCHEMA_UNSUPPORTED"
 	ReproductionReasonBaselineUnavailable = "BASELINE_EVIDENCE_UNAVAILABLE"
 	ReproductionReasonBaselineHashMismatch = "BASELINE_HASH_MISMATCH"
 	ReproductionReasonProfileUnavailable = "PROFILE_EVIDENCE_UNAVAILABLE"
 	ReproductionReasonProfileHashMismatch = "PROFILE_HASH_MISMATCH"
+	ReproductionReasonProfileSchemaUnsupported = "PROFILE_SCHEMA_UNSUPPORTED"
 	ReproductionReasonRunUnavailable = "RUN_EVIDENCE_UNAVAILABLE"
 	ReproductionReasonRunHashMismatch = "RUN_HASH_MISMATCH"
 	ReproductionReasonRegistryUnavailable = "REGISTRY_EVIDENCE_UNAVAILABLE"
@@ -95,10 +98,18 @@ func ClassifyReproductionError(err error) string {
 	if err == nil { return ReproductionReasonReplayFailed }
 	message := strings.ToLower(err.Error())
 	switch {
-	case strings.Contains(message, "not found"):
+	case strings.Contains(message, "release decision") && strings.Contains(message, "not found"):
 		return ReproductionReasonArtifactNotFound
+	case strings.Contains(message, "baseline") && strings.Contains(message, "not found"):
+		return ReproductionReasonRegistryUnavailable
+	case strings.Contains(message, "run ") && strings.Contains(message, "not found"):
+		return ReproductionReasonRegistryUnavailable
 	case strings.Contains(message, "release artifact sha-256 mismatch"):
 		return ReproductionReasonArtifactHashMismatch
+	case strings.Contains(message, "read release artifact"):
+		return ReproductionReasonArtifactUnavailable
+	case strings.Contains(message, "decode release artifact"):
+		return ReproductionReasonArtifactInvalid
 	case strings.Contains(message, "unsupported release artifact schema"):
 		return ReproductionReasonArtifactSchemaUnsupported
 	case strings.Contains(message, "baseline report sha-256 mismatch"):
@@ -107,6 +118,8 @@ func ClassifyReproductionError(err error) string {
 		return ReproductionReasonBaselineUnavailable
 	case strings.Contains(message, "release profile sha-256 mismatch"):
 		return ReproductionReasonProfileHashMismatch
+	case strings.Contains(message, "unsupported evaluation profile schema"):
+		return ReproductionReasonProfileSchemaUnsupported
 	case strings.Contains(message, "read release profile"):
 		return ReproductionReasonProfileUnavailable
 	case strings.Contains(message, "run ") && strings.Contains(message, "report sha-256 mismatch"):

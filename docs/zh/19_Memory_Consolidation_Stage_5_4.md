@@ -264,3 +264,18 @@ Candidate + Scope + Idempotency Key
 
 - Core 在执行时发现目标 revision 已变化、Scope 不匹配或目标已归档/删除，会通过 Core Port 暴露稳定错误；Application 自动将对应 Prepared Plan 标记为 Stale，阻止后续重放覆盖新状态。
 - RequireHumanApproval 对 Prepared Plan 强制审批；已经 Applied 的 Plan 允许幂等重放，以便修复 post-commit Vector Index，不会重复 canonical mutation。
+
+
+### Stage 5.5.3 — Recovery Discovery & Observability
+
+补齐 Plan 的运维查询、显式恢复与审计能力：
+
+- SQLite 新增 append-only 表 consolidation_plan_events。Prepared 创建、人工审批、Applied / Rejected / Stale 状态迁移都会在同一 SQLite 事务中写入审计事件。
+- 记录执行失败与恢复尝试事件；事件只保存 Plan ID、事件类型、Actor、Reason、时间戳，不复制 Candidate 或 Memory 内容。
+- PlanRepository 新增按状态过滤的 List、Events、AppendEvent；PlanRecovery Port 单独提供 Prepared / Applied 待恢复任务发现。
+- Bootstrap 新增 ListConsolidationPlans、ListRecoverableConsolidationPlans、GetConsolidationPlanEvents 和 ExecutePersistedConsolidationPlan。
+- 增加 ExecutePersistedPlan(planID)：进程重启后不再需要原始调用方 Idempotency Key。Core Ledger 的幂等键统一使用不可变 Plan ID；外部 Idempotency Key 只用于确定 Plan ID，不需要以明文持久化。
+- 恢复操作必须显式调用，不会在启动时自动执行。Prepared Plan 可按 ExecutionPolicy 决定是否执行；Applied Plan 可安全重放以修复 post-commit 派生索引。
+- 新增测试覆盖按状态查询、recoverable 发现、Prepared / Approved / Applied / Rejected 审计顺序，以及不依赖原始调用方 Key 的持久化恢复。
+
+**运维边界：** 当前提供的是恢复发现与显式恢复 API，不是后台 Worker、定时调度器或自动重试队列。审计事件是 append-only；执行失败事件记录尽力写入，不能替代外部日志/指标系统。

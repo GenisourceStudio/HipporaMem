@@ -26,7 +26,7 @@ func TestCompareRegisteredRunsAndArtifactVerification(t *testing.T) {
 	got,err:=compareRegisteredRuns(registry,"base","candidate","","")
 	if err!=nil{t.Fatal(err)}
 	if !got.Comparison.Metrics["action_accuracy"].Regression{t.Fatalf("expected regression: %+v",got)}
-	if _,err:=compareRegisteredRuns(registry,"base","candidate",filepath.Join(dir,"missing.json"));err==nil{t.Fatal("expected missing gates file error")}
+	if _,err:=compareRegisteredRuns(registry,"base","candidate",filepath.Join(dir,"missing.json"),"");err==nil{t.Fatal("expected missing gates file error")}
 }
 
 func TestCompareRegisteredRunsWithEvaluationProfile(t *testing.T) {

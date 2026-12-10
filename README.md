@@ -198,6 +198,17 @@ go vet ./...
 
 ## 文档
 
+## 重构架构（Breaking Refactor）
+
+本仓库正在进行 Breaking Refactor。新的目标架构和执行计划以以下文档为准：
+
+- [重构总体架构（中文）](docs/zh/15_Breaking_Refactor_Architecture.md)
+- [重构执行计划（中文）](docs/zh/16_Breaking_Refactor_Execution_Plan.md)
+- [Refactor Architecture (English)](docs/en/15_Breaking_Refactor_Architecture.md)
+- [Refactor Execution Plan (English)](docs/en/16_Breaking_Refactor_Execution_Plan.md)
+
+当前提交建立架构与执行基线，不代表生产代码重构已完成。
+
 - [产品基线（中文）](docs/zh/00_Product_Baseline.md)
 - [产品基线（English）](docs/en/00_Product_Baseline.md)
 - [PRD（中文）](docs/zh/02_PRD.md)

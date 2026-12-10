@@ -29,6 +29,7 @@ import (
 	"hippora/internal/consolidation/adapters/coreretrieval"
 	"hippora/internal/consolidation/adapters/llmadjudicator"
 	consolidationapp "hippora/internal/consolidation/application"
+	consolidationdomain "hippora/internal/consolidation/domain"
 	policycontract "hippora/internal/domainpolicy/contract"
 	policyregistry "hippora/internal/domainpolicy/registry"
 )
@@ -250,9 +251,30 @@ func (o *Orchestrator) RebuildVectorIndex(ctx context.Context,batchSize int)(vec
 	return o.vectorAdapter.Rebuild(ctx,batchSize)
 }
 
-// Consolidate explicitly runs matching, adjudication, and the atomic Core
-// executor for one extracted candidate. It is intentionally not auto-triggered
-// by Agent session ingestion.
+// PrepareConsolidation explicitly runs matching and adjudication. Persist the
+// returned immutable Plan if execution may need to be retried after a restart.
+func (o *Orchestrator) PrepareConsolidation(ctx context.Context,scope domain.Scope,candidate domain.MemoryCandidate,idempotencyKey string)(consolidationdomain.Plan,error) {
+	if o==nil { return consolidationdomain.Plan{},errors.New("Agent Orchestrator is nil") }
+	o.mu.RLock()
+	defer o.mu.RUnlock()
+	if o.closed { return consolidationdomain.Plan{},errors.New("Agent Orchestrator is closed") }
+	if o.consolidation==nil { return consolidationdomain.Plan{},errors.New("Consolidation Application is not configured") }
+	return o.consolidation.Prepare(ctx,scope,candidate,idempotencyKey)
+}
+
+// ExecuteConsolidationPlan applies a prepared immutable Plan. Reuse the exact
+// same Plan and idempotency key for safe replay / post-commit vector repair.
+func (o *Orchestrator) ExecuteConsolidationPlan(ctx context.Context,plan consolidationdomain.Plan,idempotencyKey string)(consolidationapp.Result,error) {
+	if o==nil { return consolidationapp.Result{},errors.New("Agent Orchestrator is nil") }
+	o.mu.RLock()
+	defer o.mu.RUnlock()
+	if o.closed { return consolidationapp.Result{},errors.New("Agent Orchestrator is closed") }
+	if o.consolidation==nil { return consolidationapp.Result{},errors.New("Consolidation Application is not configured") }
+	return o.consolidation.ExecutePlan(ctx,plan,idempotencyKey)
+}
+
+// Consolidate is the one-shot convenience API. For reliable retries, persist
+// its returned Plan and call ExecuteConsolidationPlan with that same Plan.
 func (o *Orchestrator) Consolidate(ctx context.Context,scope domain.Scope,candidate domain.MemoryCandidate,idempotencyKey string)(consolidationapp.Result,error) {
 	if o==nil { return consolidationapp.Result{},errors.New("Agent Orchestrator is nil") }
 	o.mu.RLock()

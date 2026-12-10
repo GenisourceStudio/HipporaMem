@@ -1,9 +1,7 @@
 package evaluation
 
 import (
-	"fmt"
 	"math"
-	"sort"
 )
 
 type AnnotationReliability struct {
@@ -87,5 +85,3 @@ func stringSetJaccard(a,b []string) float64 {
 	return float64(intersection)/float64(union)
 }
 
-var _ = fmt.Sprintf
-var _ = sort.Strings

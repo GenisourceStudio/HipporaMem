@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"math"
 	"os"
+	"strings"
 
 	"hippora/internal/consolidation/evaluation"
 )
@@ -16,6 +17,7 @@ func main() {
 	manifestPath := flag.String("manifest", "", "benchmark manifest JSON; runs experiments and exits")
 	outDir := flag.String("out-dir", "artifacts/consolidation-benchmark", "benchmark report output directory")
 	registryPath := flag.String("registry", "artifacts/consolidation-experiments.jsonl", "append-only experiment registry JSONL")
+	compareRuns := flag.String("compare-runs", "", "compare two registered run IDs: baseline,candidate")
 	datasetPath := flag.String("dataset", "", "JSONL dataset path (default: embedded v1 fixture)")
 	predictionsPath := flag.String("predictions", "", "JSONL predictions file (required)")
 	jsonPath := flag.String("json", "", "write machine-readable report to this path")
@@ -43,6 +45,18 @@ func main() {
 		entries, err := evaluation.RunBenchmarkManifest(*manifestPath, *outDir, *registryPath)
 		if err != nil { fail("run benchmark manifest: %v", err) }
 		fmt.Printf("completed %d benchmark runs; registry: %s\\n", len(entries), *registryPath)
+		return
+	}
+	if *compareRuns != "" {
+		ids := strings.Split(*compareRuns, ",")
+		if len(ids) != 2 || strings.TrimSpace(ids[0]) == "" || strings.TrimSpace(ids[1]) == "" { fail("-compare-runs requires exactly baseline,candidate run IDs") }
+		comparison, err := evaluation.CompareRegisteredRuns(*registryPath, strings.TrimSpace(ids[0]), strings.TrimSpace(ids[1]))
+		if err != nil { fail("compare registered runs: %v", err) }
+		encoded, err := json.MarshalIndent(comparison, "", "  ")
+		if err != nil { fail("encode registered comparison: %v", err) }
+		if *comparisonPath != "" {
+			if err := os.WriteFile(*comparisonPath, encoded, 0o644); err != nil { fail("write registered comparison: %v", err) }
+		} else { fmt.Fprintln(os.Stdout, string(encoded)) }
 		return
 	}
 	if *predictionsPath == "" { fail("-predictions is required") }

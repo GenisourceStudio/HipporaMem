@@ -21,6 +21,7 @@ func LoadExperimentRegistry(path string) ([]RegistryEntry, error) {
 		var entry RegistryEntry
 		if err:=json.Unmarshal([]byte(raw),&entry);err!=nil{return nil,fmt.Errorf("decode registry line %d: %w",line,err)}
 		if entry.RunID=="" || entry.ReportPath=="" || entry.ReportSHA256==""{return nil,fmt.Errorf("registry line %d is missing run ID or report integrity metadata",line)}
+		if err:=validateDatasetKind(entry.DatasetKind);err!=nil{return nil,fmt.Errorf("registry line %d: %w",line,err)}
 		entries=append(entries,entry)
 	}
 	if err:=scanner.Err();err!=nil{return nil,err}
@@ -59,7 +60,7 @@ func loadVerifiedRegistryReport(entry RegistryEntry) (Report,error) {
 	if hashBytes(data)!=entry.ReportSHA256{return Report{},fmt.Errorf("report SHA-256 mismatch for run %q",entry.RunID)}
 	var report Report
 	if err:=json.Unmarshal(data,&report);err!=nil{return Report{},err}
-	if report.DatasetFingerprint!=entry.DatasetFingerprint || report.Experiment.DatasetVersion!=entry.DatasetVersion {
+	if report.DatasetKind!=entry.DatasetKind || report.DatasetFingerprint!=entry.DatasetFingerprint || report.Experiment.DatasetVersion!=entry.DatasetVersion {
 		return Report{},fmt.Errorf("report dataset metadata does not match registry entry for run %q",entry.RunID)
 	}
 	return report,nil

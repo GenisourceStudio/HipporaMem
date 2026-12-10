@@ -147,6 +147,9 @@ func (s *Store) UpdateMemory(ctx context.Context, m domain.Memory) error {
 func (s *Store) CreateRelation(ctx context.Context, r domain.MemoryRelation) error {
 	return s.WithinTransaction(ctx, func(tx ports.Transaction) error { return tx.Relations().CreateRelation(ctx, r) })
 }
+func (s *Store) GetRelation(ctx context.Context, id domain.RelationID) (domain.MemoryRelation, error) {
+	return s.Relations().GetRelation(ctx, id)
+}
 func (s *Store) ListRelationsFrom(ctx context.Context, id domain.MemoryID, limit int) ([]domain.MemoryRelation, error) {
 	return s.Relations().ListRelationsFrom(ctx, id, limit)
 }

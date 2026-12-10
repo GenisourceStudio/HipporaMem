@@ -275,3 +275,15 @@ Archive verification now recomputes each Reproduction ID from the Manifest repor
 - A regression test tampers with RecordedAt in both the Manifest and Snapshot, keeping those fields mutually consistent but leaving the derived Reproduction ID unchanged; verification must reject the archive.
 
 This closes the archive-level identity derivation gap and aligns it with restore verification. It remains an internal consistency check and does not provide digital signatures, trusted timestamps, or source-actor authentication.
+
+
+## Stage 5.6.36 — Restore Root and Manifest Structural Integrity
+
+Restore verification now validates the output root before reading the manifest and enforces stronger manifest structure:
+
+- The output path must be non-empty and refer to a real directory; symlink roots are rejected.
+- The restore manifest must have a non-zero CreatedAt value.
+- The restore manifest must contain at least one record; empty record sets are rejected.
+- Regression tests cover an empty path, symlinked root, empty Records, and zero CreatedAt.
+
+These checks prevent directory aliases or structurally empty manifests from being treated as valid restores. They remain structural and consistency checks, not digital signatures or proof of authenticity.

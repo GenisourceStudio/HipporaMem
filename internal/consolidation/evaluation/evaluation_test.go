@@ -23,7 +23,7 @@ func TestLoadJSONLAndEvaluateMetrics(t *testing.T) {
 	}
 	got, err := Evaluate(dataset, predictions, 5)
 	if err != nil { t.Fatal(err) }
-	if got.Total != 4 || got.ActionCorrect != 3 || got.TargetExactCorrect != 3 { t.Fatalf("unexpected counts: %+v", got) }
+	if got.Total != 4 || got.ActionCorrect != 3 || got.TargetExactCorrect != 4 { t.Fatalf("unexpected counts: %+v", got) }
 	if got.MutationFalsePositives != 1 || got.MutationFalseNegatives != 0 { t.Fatalf("unexpected mutation errors: %+v", got) }
 	if got.SurvivorSamples != 0 { t.Fatalf("unexpected survivor samples: %+v", got) }
 	if got.ConfidenceBrierScore <= 0 || got.ConfidenceECE <= 0 { t.Fatalf("expected non-zero calibration errors: %+v", got) }

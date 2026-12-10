@@ -61,13 +61,18 @@ func DecideRelease(comparisons []Comparison, repeated RepeatedSummary, compariso
 	if len(comparisons)==0 { return ReleaseDecision{},fmt.Errorf("at least one baseline comparison is required") }
 	if repeated.Domain=="" || len(repeated.RunIDs)==0 { return ReleaseDecision{},fmt.Errorf("repeated evaluation evidence is required") }
 	if len(repeated.RunIDs)<policy.MinRepeatedRuns { inconclusive(fmt.Sprintf("requires at least %d repeated runs; got %d",policy.MinRepeatedRuns,len(repeated.RunIDs))) }
+	if len(comparisons)!=len(repeated.RunIDs) { return ReleaseDecision{},fmt.Errorf("comparison count %d does not match repeated run count %d",len(comparisons),len(repeated.RunIDs)) }
 	repeatedIDs:=make(map[string]bool,len(repeated.RunIDs))
 	for _,id:=range repeated.RunIDs { repeatedIDs[id]=true }
+	comparedIDs:=make(map[string]bool,len(comparisons))
+	baselineRunID:=""
 	for _,comparison:=range comparisons {
 		if comparison.Domain!=repeated.Domain || comparison.DatasetKind!=repeated.DatasetKind || comparison.DatasetVersion!=repeated.DatasetVersion || comparison.DatasetFingerprint!=repeated.DatasetFingerprint {
 			return ReleaseDecision{},fmt.Errorf("comparison evidence does not match repeated evaluation provenance")
 		}
-		if !repeatedIDs[comparison.CandidateRunID] { return ReleaseDecision{},fmt.Errorf("comparison candidate %q is absent from repeated evaluation",comparison.CandidateRunID) }
+		if !repeatedIDs[comparison.CandidateRunID] || comparedIDs[comparison.CandidateRunID] { return ReleaseDecision{},fmt.Errorf("comparison candidate %q is absent or duplicated in repeated evaluation",comparison.CandidateRunID) }
+		comparedIDs[comparison.CandidateRunID]=true
+		if baselineRunID=="" { baselineRunID=comparison.BaselineRunID } else if comparison.BaselineRunID!=baselineRunID { return ReleaseDecision{},fmt.Errorf("release comparisons must share one baseline run") }
 	}
 	for name,metric:=range repeated.Metrics {
 		if metric.SamplesPerRun<policy.MinSamplesPerRun {
@@ -88,6 +93,7 @@ func DecideRelease(comparisons []Comparison, repeated RepeatedSummary, compariso
 		if !ok { inconclusive(fmt.Sprintf("confidence gate metric %q is missing",name));continue }
 		if metric.SamplesPerRun<policy.MinSamplesPerRun { inconclusive(fmt.Sprintf("metric %q has %d samples per run; requires %d",name,metric.SamplesPerRun,policy.MinSamplesPerRun));continue }
 		gate:=policy.ConfidenceGates[name]
+		if !finite(metric.CI95Lower) || !finite(metric.CI95Upper) || metric.CI95Lower>metric.CI95Upper { return ReleaseDecision{},fmt.Errorf("metric %q has an invalid confidence interval",name) }
 		assessment:=ConfidenceAssessment{Metric:name,Direction:metric.Direction,Lower:metric.CI95Lower,Upper:metric.CI95Upper}
 		switch metric.Direction {
 		case MetricHigherIsBetter:

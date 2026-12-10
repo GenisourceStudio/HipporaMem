@@ -29,6 +29,7 @@ type MemoryOperation struct {
 	ID OperationID
 	Type OperationType
 	TargetMemoryID MemoryID
+	ResultObjectID string
 	IdempotencyKey string
 	Fingerprint string
 	Status OperationStatus

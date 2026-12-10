@@ -165,3 +165,17 @@ The Core Application now implements `ConsolidationExecutor` through `ports.Conso
 - FTS5 remains maintained by SQLite triggers inside the canonical transaction.
 
 Note: the current ledger schema requires a target_memory_id. A pure NOOP has no target, so it does not append a ledger row in this stage. Full idempotent replay / conflict handling is deferred to Stage 5.4.4.
+
+
+## Stage 5.4.4 — Idempotency & Replay
+
+Consolidation idempotency and result replay are implemented:
+
+- The executor checks the ledger by Idempotency Key at the beginning of the Core Unit of Work, before validating target snapshots. A replay therefore does not become stale merely because the first execution changed target revisions.
+- Same key + same Plan ID + same Fingerprint returns the original Plan ID, result status, Result Memory ID, and commit timestamp from the ledger without repeating Memory / Relation writes.
+- Reusing a key with a different Operation Type, Plan ID, or Fingerprint returns ports.ErrIdempotencyConflict without canonical mutations.
+- NOOP / CONFLICT also append ledger records. Their target_memory_id is empty and result_object_id uses the consolidation:none sentinel; result status is stored separately, without inventing a Memory target.
+- SQLite schema version is now v3, adding plan_id and result_status while preserving the existing v1/v2 schema evolution path.
+- Replaying an applied request reloads every Memory touched by that request and retries post-commit Vector Index synchronization. Archived Memories are removed from the vector index. This allows a caller to safely retry the original request after a vector synchronization failure.
+
+Boundary: this stage provides synchronous replay-based repair. It does not introduce a background queue, persistent retry scheduler, or cross-process worker. Vector Index eventual consistency remains the responsibility of replaying the original request or a later repair workflow.

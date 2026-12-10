@@ -69,3 +69,22 @@ func TestCompareReportsOmitsSurvivorMetricWhenNotApplicable(t *testing.T) {
 	got,err:=CompareReports(a,b);if err!=nil{t.Fatal(err)}
 	if _,ok:=got.Metrics["survivor_selection_accuracy"];ok{t.Fatal("survivor comparison must be omitted without survivor samples")}
 }
+
+func TestCompareReportsRejectsDifferentDatasetKinds(t *testing.T) {
+	d := Dataset{Version:"v1",Cases:[]Case{{ID:"a",Description:"noop",ExpectedAction:consolidation.ActionNoop}}}
+	predictions := []Prediction{{CaseID:"a",Action:consolidation.ActionNoop,Confidence:.9}}
+	synthetic,err:=BuildReport(d,predictions,Experiment{},10)
+	if err!=nil { t.Fatal(err) }
+	curated:=synthetic
+	curated.DatasetKind=DatasetKindHumanCurated
+	if _,err:=CompareReports(synthetic,curated);err==nil { t.Fatal("expected cross-kind comparison to be rejected") }
+}
+
+func TestCompareReportsRejectsMissingDatasetKind(t *testing.T) {
+	d := Dataset{Version:"v1",Cases:[]Case{{ID:"a",Description:"noop",ExpectedAction:consolidation.ActionNoop}}}
+	predictions := []Prediction{{CaseID:"a",Action:consolidation.ActionNoop,Confidence:.9}}
+	report,err:=BuildReport(d,predictions,Experiment{},10)
+	if err!=nil { t.Fatal(err) }
+	report.DatasetKind=""
+	if _,err:=CompareReports(report,report);err==nil { t.Fatal("expected missing dataset kind to be rejected") }
+}

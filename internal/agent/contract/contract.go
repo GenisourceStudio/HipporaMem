@@ -19,6 +19,7 @@ type SessionRef struct {
 	AgentID string
 	SessionID string
 	SourceID string
+	Metadata map[string]string
 }
 
 type SourceLocator struct {

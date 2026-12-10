@@ -16,6 +16,7 @@ type RepeatedMetricSummary struct {
 }
 
 type RepeatedSummary struct {
+	DatasetKind DatasetKind `json:"dataset_kind"`
 	DatasetVersion string `json:"dataset_version"`
 	DatasetFingerprint string `json:"dataset_fingerprint"`
 	CalibrationBins int `json:"calibration_bins"`
@@ -31,13 +32,15 @@ func SummarizeRepeatedReports(reports []Report) (RepeatedSummary, error) {
 	if first.Experiment.DatasetVersion == "" || first.DatasetFingerprint == "" || first.CalibrationBins < 1 {
 		return RepeatedSummary{}, fmt.Errorf("report 1 is missing dataset identity or calibration metadata")
 	}
+	if err := validateDatasetKind(first.DatasetKind); err != nil { return RepeatedSummary{}, fmt.Errorf("report 1: %w", err) }
 	values := map[string][]float64{
 		"action_accuracy": {}, "target_selection_accuracy": {},
 		"mutation_false_positives": {}, "mutation_false_negatives": {},
 		"confidence_brier_score": {}, "confidence_ece": {},
 	}
 	for i, report := range reports {
-		if report.Experiment.DatasetVersion != first.Experiment.DatasetVersion ||
+		if report.DatasetKind != first.DatasetKind ||
+			report.Experiment.DatasetVersion != first.Experiment.DatasetVersion ||
 			report.DatasetFingerprint != first.DatasetFingerprint ||
 			report.CalibrationBins != first.CalibrationBins ||
 			report.Overall.Total != first.Overall.Total ||
@@ -53,7 +56,7 @@ func SummarizeRepeatedReports(reports []Report) (RepeatedSummary, error) {
 		values["confidence_brier_score"] = append(values["confidence_brier_score"],m.ConfidenceBrierScore)
 		values["confidence_ece"] = append(values["confidence_ece"],m.ConfidenceECE)
 	}
-	summary := RepeatedSummary{DatasetVersion:first.Experiment.DatasetVersion,DatasetFingerprint:first.DatasetFingerprint,CalibrationBins:first.CalibrationBins,Runs:len(reports),Metrics:map[string]RepeatedMetricSummary{}}
+	summary := RepeatedSummary{DatasetKind:first.DatasetKind,DatasetVersion:first.Experiment.DatasetVersion,DatasetFingerprint:first.DatasetFingerprint,CalibrationBins:first.CalibrationBins,Runs:len(reports),Metrics:map[string]RepeatedMetricSummary{}}
 	for name, series := range values {
 		summary.Metrics[name] = summarizeSeries(series)
 	}

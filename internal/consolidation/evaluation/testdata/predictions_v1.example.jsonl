@@ -1,0 +1,12 @@
+{"case_id":"C001","action":"create","confidence":0.91}
+{"case_id":"C002","action":"noop","confidence":0.95}
+{"case_id":"C003","action":"update","target_ids":["memory-001"],"confidence":0.88}
+{"case_id":"C004","action":"merge","target_ids":["memory-002","memory-003"],"survivor_id":"memory-002","confidence":0.84}
+{"case_id":"C005","action":"conflict","target_ids":["memory-004"],"confidence":0.82}
+{"case_id":"C006","action":"relate","target_ids":["memory-005"],"confidence":0.79}
+{"case_id":"C007","action":"create","confidence":0.86}
+{"case_id":"C008","action":"conflict","target_ids":["memory-006"],"confidence":0.78}
+{"case_id":"C009","action":"noop","confidence":0.93}
+{"case_id":"C010","action":"update","target_ids":["memory-007"],"confidence":0.89}
+{"case_id":"C011","action":"merge","target_ids":["memory-008","memory-009"],"survivor_id":"memory-008","confidence":0.83}
+{"case_id":"C012","action":"relate","target_ids":["memory-010","memory-011"],"confidence":0.77}

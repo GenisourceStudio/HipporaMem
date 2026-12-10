@@ -79,7 +79,7 @@ func CompareReports(baseline, candidate Report) (Comparison, error) {
 	b,c:=baseline.Overall,candidate.Overall
 	add("action_accuracy",b.ActionAccuracy,c.ActionAccuracy,true)
 	add("target_selection_accuracy",b.TargetSelectionAccuracy,c.TargetSelectionAccuracy,true)
-	add("survivor_selection_accuracy",b.SurvivorSelectionAccuracy,c.SurvivorSelectionAccuracy,true)
+	if b.SurvivorSamples > 0 { add("survivor_selection_accuracy",b.SurvivorSelectionAccuracy,c.SurvivorSelectionAccuracy,true) }
 	add("mutation_false_positives",float64(b.MutationFalsePositives),float64(c.MutationFalsePositives),false)
 	add("mutation_false_negatives",float64(b.MutationFalseNegatives),float64(c.MutationFalseNegatives),false)
 	add("confidence_brier_score",b.ConfidenceBrierScore,c.ConfidenceBrierScore,false)

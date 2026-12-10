@@ -34,6 +34,7 @@ func main() {
 
 	var value any
 	var err error
+	releaseApproved:=true
 	switch *command {
 	case "list":
 		value, err = benchmark.QueryRegistry(*registry, benchmark.RunFilter{Domain:*domain,DatasetKind:benchmark.DatasetKind(*kind),DatasetVersion:*version,RunnerVersion:*runner})
@@ -70,7 +71,7 @@ func main() {
 			if artifactPath=="" { artifactPath=filepath.Join("artifacts","releases",artifact.DecisionID+".json") }
 			var record benchmark.ReleaseLedgerRecord
 			record,err=benchmark.PublishReleaseArtifact(*releaseLedger,artifactPath,artifact)
-			if err==nil { value=map[string]any{"ledger_record":record,"artifact":artifact} }
+			if err==nil { value=map[string]any{"ledger_record":record,"artifact":artifact};releaseApproved=artifact.Decision.Status==benchmark.ReleaseApproved }
 		}
 	case "release-history":
 		value,err=benchmark.LoadReleaseLedger(*releaseLedger)
@@ -90,6 +91,7 @@ func main() {
 	if result,ok:=value.(comparisonOutput);ok && result.QualityGatePassed!=nil && !*result.QualityGatePassed { os.Exit(1) }
 	if result,ok:=value.(repeatedOutput);ok && result.QualityGatePassed!=nil && !*result.QualityGatePassed { os.Exit(1) }
 	if result,ok:=value.(benchmark.ReleaseDecision);ok && result.Status!=benchmark.ReleaseApproved { os.Exit(1) }
+	if !releaseApproved { os.Exit(1) }
 }
 
 func fail(format string, args ...any) {

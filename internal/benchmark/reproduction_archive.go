@@ -211,7 +211,7 @@ func VerifyReproductionArchive(archiveDir string)(ReproductionArchiveVerificatio
 			if err != nil {
 				verifyErr = fmt.Errorf("invalid archive recorded_at: %w", err)
 			} else {
-				expectedID := SHA256([]byte(r.ReportSHA256 + "\\n" + recordedAt.UTC().Format(time.RFC3339Nano)))
+				expectedID := SHA256([]byte(r.ReportSHA256 + "\n" + recordedAt.UTC().Format(time.RFC3339Nano)))
 				if expectedID != r.ReproductionID {
 					verifyErr = fmt.Errorf("archive reproduction ID does not match report digest and recorded_at")
 				}

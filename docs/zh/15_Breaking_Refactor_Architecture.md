@@ -219,10 +219,10 @@ Extension 是可选能力包，不属于 Core 必需路径。
 - relation_type、weight、metadata_json、created_at
 
 建议 memory_operations 字段：
-- id、operation_type、target_memory_id
-- idempotency_key、status、payload_json、created_at
+- id、operation_type、target_memory_id、result_object_id
+- idempotency_key、fingerprint、status、summary、created_at
 
-Operation payload 只保存完成操作所需的摘要/参数，避免写入完整原始对话。
+fingerprint 是规范化操作请求的哈希，用于检测同一个幂等键是否被不同请求复用。Operation 只保存结果对象引用与简短摘要，不保存完整原始对话或原始请求正文。
 
 ### 5.2 Agent Integration-owned 数据
 

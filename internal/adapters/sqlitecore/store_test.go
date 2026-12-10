@@ -5,6 +5,8 @@ import (
 	"database/sql"
 	"errors"
 	"path/filepath"
+	"os"
+	"runtime"
 	"testing"
 
 	"hippora/internal/core/domain"
@@ -38,6 +40,20 @@ func TestOpenCreatesCoreSchemaAndMigrationsAreIdempotent(t *testing.T) {
 	var mode string
 	if err := store.db.QueryRow("PRAGMA journal_mode").Scan(&mode); err != nil { t.Fatalf("read journal mode: %v", err) }
 	if mode != "wal" { t.Fatalf("journal mode = %q, want wal", mode) }
+}
+
+
+func TestDatabaseFilePermissionsArePrivate(t *testing.T) {
+	if runtime.GOOS == "windows" { t.Skip("POSIX file permissions are not supported on Windows") }
+	path := filepath.Join(t.TempDir(), "private.db")
+	store, err := Open(context.Background(), path)
+	if err != nil { t.Fatalf("open Core SQLite: %v", err) }
+	defer store.Close()
+	info, err := os.Stat(path)
+	if err != nil { t.Fatal(err) }
+	if got := info.Mode().Perm(); got != 0o600 {
+		t.Fatalf("database file permissions = %04o, want 0600", got)
+	}
 }
 
 func TestOpenRejectsPrototypeDatabase(t *testing.T) {

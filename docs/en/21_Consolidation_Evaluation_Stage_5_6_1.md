@@ -20,7 +20,7 @@ All currently supported domain actions are covered:
 - `noop`: perform no write.
 - `conflict`: defer mutation because the evidence conflicts.
 
-Cases may include expected target IDs, expected survivor ID, and labels for slice-based analysis. Target IDs are order-insensitive, but the sets must match exactly.
+Cases may include expected target IDs, expected survivor ID, and labels for slice-based analysis. Target IDs are order-insensitive, but the sets must match exactly. Merge survivor selection is scored separately.
 
 ## 3. Dataset Format
 
@@ -38,7 +38,7 @@ The initial fixture is at `internal/consolidation/evaluation/testdata/consolidat
 | Metric | Definition |
 |---|---|
 | Action Accuracy | Exact match between predicted and annotated action |
-| Target Selection Accuracy | Exact set match of predicted and annotated target IDs |
+| Target Selection Accuracy | Exact set match of predicted and annotated target IDs |\n| Survivor Selection Accuracy | Exact survivor match for merge cases with a survivor annotation |
 | Mutation False Positive | Expected Noop/Conflict but predicted Create/Update/Merge/Relate |
 | Mutation False Negative | Expected mutation/relation but predicted Noop/Conflict |
 | Brier Score | Mean squared confidence error for the binary outcome “action is correct” |
@@ -65,7 +65,7 @@ Fake-adjudicator tests validate interfaces and evaluator behavior only. They mus
 ## 6. Implementation
 
 - `evaluation.LoadJSONL`: loads and validates the JSONL dataset.
-- `evaluation.Evaluate`: validates prediction completeness and computes offline metrics.
+- `evaluation.Evaluate`: validates prediction completeness and computes offline metrics.\n- `evaluation.LoadBuiltinDataset`: loads the embedded, versioned synthetic fixture.
 - Unit tests cover malformed data, duplicate IDs, missing predictions, out-of-range confidence, and metric calculations.
 - The fixture contains 12 synthetic cases covering all six actions, duplication, updates, conflicts, scope boundaries, and multi-target relations.
 

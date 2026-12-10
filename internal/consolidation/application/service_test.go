@@ -82,6 +82,9 @@ func TestConsolidateRejectsCrossScopeMatcherResult(t *testing.T) {
 func TestConsolidateUsesStablePlanIDForIdempotentRetry(t *testing.T) {
 	scope,candidate,_,decision:=fixture()
 	service,_,_,executor:=newFixtureService(t,decision)
+	retryPlan:=consolidation.Plan{ID:stablePlanID("same-key"),Scope:scope,Candidate:candidate,Decision:decision,CreatedAt:time.Date(2026,12,10,11,0,0,0,time.UTC)}
+	fingerprint,err:=retryPlan.Fingerprint(); if err!=nil { t.Fatal(err) }
+	executor.result=core.ConsolidationResult{PlanID:retryPlan.ID,Fingerprint:fingerprint,Status:core.ConsolidationApplied,ResultMemoryID:"mem-1",AppliedAt:time.Date(2026,12,10,11,0,0,0,time.UTC)}
 	first,err:=service.Consolidate(context.Background(),scope,candidate,"same-key"); if err!=nil { t.Fatal(err) }
 	// Simulate a fresh application invocation with a new service instance and
 	// clock. The same idempotency key and decision semantics must retain the

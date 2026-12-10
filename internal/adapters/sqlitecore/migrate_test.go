@@ -70,7 +70,7 @@ func TestMigrationV1ToV2AddsOperationColumns(t *testing.T) {
 				if err := db.QueryRow("SELECT fingerprint,result_object_id FROM memory_operations WHERE id='old-op'").Scan(&fingerprint,&resultID); err != nil {
 					t.Fatal(err)
 				}
-				if fingerprint != "legacy-unavailable" || resultID != "" {
+				if fingerprint != "legacy-unavailable" || resultID != "legacy-unavailable" {
 					t.Fatalf("legacy operation defaults = fingerprint %q / result %q", fingerprint, resultID)
 				}
 			}

@@ -45,20 +45,63 @@ func (a *Adapter) Name()string { return "vector" }
 // canonical Memory. The SQLite Vector Index verifies UpdatedAt again at write
 // time so an older concurrent embedding cannot overwrite a newer revision.
 func (a *Adapter) IndexMemory(ctx context.Context,memory domain.Memory)error {
-	if a==nil || a.embedder==nil || a.index==nil { return errors.New("Vector adapter is not configured") }
-	if memory.Status==domain.MemoryDeleted { return a.DeleteMemory(ctx,memory.ID) }
-	if memory.Status!=domain.MemoryActive && memory.Status!=domain.MemoryArchived { return nil }
-	if strings.TrimSpace(memory.Content)=="" { return errors.New("cannot embed an empty Memory") }
+	_,err:=a.indexMemory(ctx,memory)
+	return err
+}
+
+func (a *Adapter) indexMemory(ctx context.Context,memory domain.Memory)(bool,error) {
+	if a==nil || a.embedder==nil || a.index==nil { return false,errors.New("Vector adapter is not configured") }
+	if memory.Status==domain.MemoryDeleted { return false,a.DeleteMemory(ctx,memory.ID) }
+	if memory.Status!=domain.MemoryActive && memory.Status!=domain.MemoryArchived { return false,nil }
+	if strings.TrimSpace(memory.Content)=="" { return false,errors.New("cannot embed an empty Memory") }
+
+	current,err:=a.index.HasCurrent(ctx,memory.ID,a.embedder.ID(),memory.UpdatedAt)
+	if err!=nil { return false,fmt.Errorf("check existing vector for Memory %s: %w",memory.ID,err) }
+	if current { return false,nil }
 
 	vector,err:=a.embedder.Embed(ctx,memory.Content)
-	if err!=nil { return fmt.Errorf("embed Memory %s: %w",memory.ID,err) }
-	if vector==nil { return fmt.Errorf("Embedder returned a nil vector for Memory %s",memory.ID) }
+	if err!=nil { return false,fmt.Errorf("embed Memory %s: %w",memory.ID,err) }
+	if vector==nil { return false,fmt.Errorf("Embedder returned a nil vector for Memory %s",memory.ID) }
 	payload,err:=a.embedder.MarshalVector(vector)
-	if err!=nil { return fmt.Errorf("serialize vector for Memory %s: %w",memory.ID,err) }
-	if len(payload)==0 { return fmt.Errorf("Embedder returned an empty vector payload for Memory %s",memory.ID) }
-	_,err=a.index.PutIfCurrent(ctx,memory,a.embedder.ID(),payload)
-	if err!=nil { return fmt.Errorf("persist vector for Memory %s: %w",memory.ID,err) }
-	return nil
+	if err!=nil { return false,fmt.Errorf("serialize vector for Memory %s: %w",memory.ID,err) }
+	if len(payload)==0 { return false,fmt.Errorf("Embedder returned an empty vector payload for Memory %s",memory.ID) }
+	indexed,err:=a.index.PutIfCurrent(ctx,memory,a.embedder.ID(),payload)
+	if err!=nil { return false,fmt.Errorf("persist vector for Memory %s: %w",memory.ID,err) }
+	return indexed,nil
+}
+
+type RebuildResult struct {
+	Scanned int
+	Indexed int
+	SkippedCurrentOrStale int
+}
+
+// Rebuild backfills missing or stale vectors from canonical Core Memory rows.
+// It uses stable ID pagination and conditional upserts, so it can run while
+// normal Memory writes continue. Re-running it is safe and skips current
+// vectors without re-embedding them.
+func (a *Adapter) Rebuild(ctx context.Context,batchSize int)(RebuildResult,error) {
+	result:=RebuildResult{}
+	if a==nil || a.memories==nil || a.index==nil || a.embedder==nil {
+		return result,errors.New("Vector adapter is not configured")
+	}
+	if batchSize<=0 { batchSize=100 }
+	if batchSize>1000 { batchSize=1000 }
+	var afterID domain.MemoryID
+	for {
+		if err:=ctx.Err();err!=nil { return result,err }
+		batch,err:=a.memories.ListMemoriesForVectorIndex(ctx,afterID,batchSize)
+		if err!=nil { return result,fmt.Errorf("page Core Memories for vector rebuild: %w",err) }
+		if len(batch)==0 { return result,nil }
+		for _,memory:=range batch {
+			result.Scanned++
+			indexed,err:=a.indexMemory(ctx,memory)
+			if err!=nil { return result,fmt.Errorf("rebuild vector for Memory %s: %w",memory.ID,err) }
+			if indexed { result.Indexed++ } else { result.SkippedCurrentOrStale++ }
+		}
+		afterID=batch[len(batch)-1].ID
+		if len(batch)<batchSize { return result,nil }
+	}
 }
 
 func (a *Adapter) DeleteMemory(ctx context.Context,id domain.MemoryID)error {

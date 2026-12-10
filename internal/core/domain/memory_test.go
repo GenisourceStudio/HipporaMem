@@ -13,3 +13,10 @@ func TestMemoryValidation(t *testing.T) {
 	m.Importance = 1.1
 	if err := m.Validate(); err == nil { t.Fatal("importance above 1 should fail") }
 }
+
+func TestMemoryStatusTransitions(t *testing.T) {
+	if !MemoryActive.CanTransitionTo(MemoryArchived) { t.Fatal("active memory should be archivable") }
+	if !MemoryArchived.CanTransitionTo(MemoryActive) { t.Fatal("archived memory should be restorable") }
+	if !MemoryArchived.CanTransitionTo(MemoryDeleted) { t.Fatal("archived memory should be deletable") }
+	if MemoryDeleted.CanTransitionTo(MemoryActive) { t.Fatal("deleted memory must be terminal") }
+}

@@ -273,6 +273,8 @@ jobs:
             -reproduction-registry /tmp/reproduction-history.jsonl \
             -reproduction-archive /tmp/reproduction-archive > /tmp/reproduction-archive-result.json
           jq -e '.total == 1 and .archived == 1' /tmp/reproduction-archive-result.json
+          ARCHIVE_SNAPSHOT_ID=$(jq -r '.snapshot_id' /tmp/reproduction-archive-result.json)
+          test -s "/tmp/reproduction-archive/snapshots/$ARCHIVE_SNAPSHOT_ID.json"
           go run ./cmd/eval-registry \
             -command verify-reproduction-archive \
             -reproduction-archive /tmp/reproduction-archive > /tmp/reproduction-archive-verification.json

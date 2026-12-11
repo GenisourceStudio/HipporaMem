@@ -338,3 +338,17 @@ Archive Manifest and Registry Snapshot files now use strict JSON parsing:
 - Regression tests cover duplicate keys and unknown fields in both Manifest and Snapshot inputs, as well as trailing JSON values.
 
 This tightens archive input parsing without changing the Archive schema version or lifecycle. These parsing and consistency checks do not provide digital signatures, source-actor authentication, or protection against a malicious administrator.
+
+
+## Stage 5.6.41 — Archive Reproduction Report Strict Parsing
+
+Archive verification now parses each archived Reproduction Report using the same strict JSON rules as its Manifest and Registry Snapshots:
+
+- Duplicate object keys are rejected.
+- Unknown fields are rejected.
+- Additional JSON values after the report document are rejected.
+- Report schema and identity consistency checks continue after strict decoding.
+
+Regression tests cover duplicate keys, unknown fields, and trailing JSON values in Reproduction Report payloads. This prevents ambiguous report interpretation during archive verification without changing the report or archive schema versions.
+
+These checks provide parsing and internal-consistency guarantees only; they do not provide digital signatures, source-actor authentication, or protection against a malicious administrator.

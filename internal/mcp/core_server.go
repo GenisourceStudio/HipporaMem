@@ -99,6 +99,18 @@ func (s *CoreServer) tools() []tool {
 			"idempotency_key":map[string]any{"type":"string"},
 		},"type","content","scope","idempotency_key")},
 		{Name:"hippora_core_get_memory",Description:"Get a memory only when its scope is granted to this Agent credential.",InputSchema:objectInputSchema(map[string]any{"memory_id":map[string]any{"type":"string"}},"memory_id")},
+		{Name:"hippora_core_update_memory",Description:"Update fields of a memory only when its scope is writable by this Agent credential.",InputSchema:objectInputSchema(map[string]any{
+			"memory_id":map[string]any{"type":"string"},
+			"content":map[string]any{"type":"string"},"type":map[string]any{"type":"string"},
+			"importance":map[string]any{"type":"number","minimum":0,"maximum":1},
+			"confidence":map[string]any{"type":"number","minimum":0,"maximum":1},
+			"tags":map[string]any{"type":"array","items":map[string]any{"type":"string"}},
+			"entities":map[string]any{"type":"array","items":map[string]any{"type":"string"}},
+			"metadata":map[string]any{"type":"object","additionalProperties":map[string]any{"type":"string"}},
+			"source_ref":map[string]any{"type":"string"},"idempotency_key":map[string]any{"type":"string"},
+		},"memory_id","idempotency_key")},
+		{Name:"hippora_core_archive_memory",Description:"Archive a memory only when its scope is writable by this Agent credential.",InputSchema:objectInputSchema(map[string]any{"memory_id":map[string]any{"type":"string"},"idempotency_key":map[string]any{"type":"string"}},"memory_id","idempotency_key")},
+		{Name:"hippora_core_restore_memory",Description:"Restore an archived memory only when its scope is writable by this Agent credential.",InputSchema:objectInputSchema(map[string]any{"memory_id":map[string]any{"type":"string"},"idempotency_key":map[string]any{"type":"string"}},"memory_id","idempotency_key")},
 		{Name:"hippora_core_delete_memory",Description:"Logically delete a memory only when its scope is writable by this Agent credential.",InputSchema:objectInputSchema(map[string]any{"memory_id":map[string]any{"type":"string"},"idempotency_key":map[string]any{"type":"string"}},"memory_id","idempotency_key")},
 	}
 }
@@ -179,6 +191,38 @@ func (s *CoreServer) dispatch(ctx context.Context,p httpapi.Principal,name strin
 		memory,err:=s.api.GetMemory(ctx,domain.MemoryID(input.MemoryID));if err!=nil{return nil,err}
 		if !p.CanRead(memory.Scope) {return nil,errors.New("memory not found")}
 		return memory,nil
+	case "hippora_core_update_memory":
+		var input struct {
+			MemoryID string `json:"memory_id"`
+			Content *string `json:"content"`
+			Type *string `json:"type"`
+			Importance *float64 `json:"importance"`
+			Confidence *float64 `json:"confidence"`
+			Tags *[]string `json:"tags"`
+			Entities *[]string `json:"entities"`
+			Metadata *map[string]string `json:"metadata"`
+			SourceRef *string `json:"source_ref"`
+			IdempotencyKey string `json:"idempotency_key"`
+		}
+		if err:=decodeStrict(args,&input);err!=nil{return nil,err}
+		if strings.TrimSpace(input.MemoryID)=="" || strings.TrimSpace(input.IdempotencyKey)=="" {return nil,errors.New("memory_id and idempotency_key are required")}
+		memory,err:=s.api.GetMemory(ctx,domain.MemoryID(input.MemoryID));if err!=nil{return nil,err}
+		if !p.CanRead(memory.Scope) || !p.CanWrite(memory.Scope) {return nil,errors.New("memory not found")}
+		return s.api.UpdateMemory(ctx,domain.MemoryID(input.MemoryID),coreapp.UpdateMemoryInput{
+			Content:input.Content,Type:input.Type,Importance:input.Importance,Confidence:input.Confidence,
+			Tags:input.Tags,Entities:input.Entities,Metadata:input.Metadata,SourceRef:input.SourceRef,
+			IdempotencyKey:input.IdempotencyKey,
+		})
+	case "hippora_core_archive_memory", "hippora_core_restore_memory":
+		var input struct{ MemoryID string `json:"memory_id"`; IdempotencyKey string `json:"idempotency_key"` }
+		if err:=decodeStrict(args,&input);err!=nil{return nil,err}
+		if strings.TrimSpace(input.MemoryID)=="" || strings.TrimSpace(input.IdempotencyKey)=="" {return nil,errors.New("memory_id and idempotency_key are required")}
+		memory,err:=s.api.GetMemory(ctx,domain.MemoryID(input.MemoryID));if err!=nil{return nil,err}
+		if !p.CanRead(memory.Scope) || !p.CanWrite(memory.Scope) {return nil,errors.New("memory not found")}
+		if name=="hippora_core_archive_memory" {
+			return s.api.ArchiveMemory(ctx,domain.MemoryID(input.MemoryID),input.IdempotencyKey)
+		}
+		return s.api.RestoreMemory(ctx,domain.MemoryID(input.MemoryID),input.IdempotencyKey)
 	case "hippora_core_delete_memory":
 		var input struct{ MemoryID string `json:"memory_id"`; IdempotencyKey string `json:"idempotency_key"` }
 		if err:=decodeStrict(args,&input);err!=nil{return nil,err}

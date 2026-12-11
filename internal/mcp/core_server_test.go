@@ -677,3 +677,66 @@ func TestCoreMCPValidatesJSONRPCRequestIDTypes(t *testing.T) {
 		})
 	}
 }
+
+
+func TestCoreMCPDeleteRequiresWritableGrantedScope(t *testing.T) {
+	personal := domain.Scope{Type: domain.ScopePersonal}
+	project := domain.Scope{Type: domain.ScopeProject, ID: "project-a"}
+	api := &coreAPIFake{memory: domain.Memory{
+		ID: "memory-delete", Type: "fact", Content: "private",
+		Scope: personal, Status: domain.MemoryActive,
+	}}
+	server := NewCore(api, nil, "", nil, nil)
+	args := json.RawMessage(`{"memory_id":"memory-delete","idempotency_key":"delete-1"}`)
+
+	readOnly := httpapi.Principal{ReadableScopes: []domain.Scope{personal}}
+	if _, err := server.dispatch(context.Background(), readOnly, "hippora_core_delete_memory", args); err == nil {
+		t.Fatal("read-only principal unexpectedly deleted memory")
+	}
+	if api.deleted {
+		t.Fatal("unauthorized delete reached Core API")
+	}
+
+	outOfScopeWriter := httpapi.Principal{
+		ReadableScopes: []domain.Scope{project},
+		WritableScopes: []domain.Scope{project},
+	}
+	if _, err := server.dispatch(context.Background(), outOfScopeWriter, "hippora_core_delete_memory", args); err == nil {
+		t.Fatal("writer for another scope unexpectedly deleted memory")
+	}
+	if api.deleted {
+		t.Fatal("out-of-scope delete reached Core API")
+	}
+
+	writer := httpapi.Principal{
+		ReadableScopes: []domain.Scope{personal},
+		WritableScopes: []domain.Scope{personal},
+	}
+	if _, err := server.dispatch(context.Background(), writer, "hippora_core_delete_memory", args); err != nil {
+		t.Fatalf("authorized delete: %v", err)
+	}
+	if !api.deleted {
+		t.Fatal("authorized delete did not reach Core API")
+	}
+}
+
+func TestCoreMCPDeleteRequiresIdempotencyKey(t *testing.T) {
+	personal := domain.Scope{Type: domain.ScopePersonal}
+	api := &coreAPIFake{memory: domain.Memory{
+		ID: "memory-delete", Type: "fact", Content: "private",
+		Scope: personal, Status: domain.MemoryActive,
+	}}
+	server := NewCore(api, nil, "", nil, nil)
+	writer := httpapi.Principal{
+		ReadableScopes: []domain.Scope{personal},
+		WritableScopes: []domain.Scope{personal},
+	}
+	_, err := server.dispatch(context.Background(), writer, "hippora_core_delete_memory",
+		json.RawMessage(`{"memory_id":"memory-delete"}`))
+	if err == nil || !strings.Contains(err.Error(), "idempotency_key") {
+		t.Fatalf("delete error=%v, want required idempotency key", err)
+	}
+	if api.deleted {
+		t.Fatal("delete without idempotency key reached Core API")
+	}
+}

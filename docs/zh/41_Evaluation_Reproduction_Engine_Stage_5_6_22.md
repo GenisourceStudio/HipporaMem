@@ -314,3 +314,14 @@ Restore 验证现在在读取 Manifest 前校验输出根路径，并加强 Mani
 新增回归测试：构建包含两条 Reproduction 记录的归档，篡改 Snapshot，同时删除其中一条记录及其 ID，验证归档检查能够发现覆盖缺口。
 
 该校验保证 Archive Manifest 与 Snapshot 集合之间具有完整的引用覆盖关系；不代表对原始 Registry 文件内容进行密码学真实性认证。
+
+
+## Stage 5.6.39 — Archive Manifest Reason Code Integrity
+
+Archive Manifest records now require a non-empty `reason_code` in addition to the existing schema, identity, digest, status, and timestamp checks.
+
+- Whitespace-only reason codes are rejected while loading the manifest, before report verification or snapshot alignment.
+- A regression case mutates a valid record's reason code to whitespace and confirms archive verification rejects the malformed manifest.
+- The rule preserves the report-to-manifest identity check: a valid reason code must still match the archived Reproduction Report.
+
+This is schema and internal-consistency validation. It does not authenticate who created or modified the archive.

@@ -1,0 +1,35 @@
+name: Core MCP Interoperability
+
+on:
+  push:
+    branches: ["refactor/breaking-cognitive-core"]
+  pull_request:
+    branches: [master]
+
+permissions:
+  contents: read
+
+jobs:
+  inspector:
+    name: MCP Inspector end-to-end
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24.22.1
+
+      - name: Download Go dependencies
+        run: go mod download
+
+      - name: Run real MCP client interoperability test
+        run: bash scripts/test-core-mcp-inspector.sh

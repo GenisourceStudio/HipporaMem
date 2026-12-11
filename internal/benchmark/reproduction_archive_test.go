@@ -678,3 +678,74 @@ func TestDecodeStrictArchiveJSONRejectsAmbiguousReproductionReports(t *testing.T
 		})
 	}
 }
+
+
+func TestVerifyReproductionRestoreRejectsAmbiguousJSON(t *testing.T) {
+	newRestore := func(t *testing.T) (string, ReproductionHistoryRecord) {
+		t.Helper()
+		dir := t.TempDir()
+		reportPath := filepath.Join(dir, "source-report.json")
+		historyPath := filepath.Join(dir, "history.jsonl")
+		report := NewReproductionReport("decision-restore-strict-json", nil, nil, os.ErrNotExist)
+		if err := WriteReproductionReport(reportPath, report); err != nil { t.Fatal(err) }
+		record, err := NewReproductionHistoryRecord(reportPath, report, time.Date(2026, 12, 11, 1, 2, 3, 0, time.UTC))
+		if err != nil { t.Fatal(err) }
+		if err := AppendReproductionHistory(historyPath, record); err != nil { t.Fatal(err) }
+		archiveDir := filepath.Join(dir, "archive")
+		if _, err := ArchiveReproductionHistory(historyPath, archiveDir); err != nil { t.Fatal(err) }
+		restoreDir := filepath.Join(dir, "restored")
+		if _, err := RestoreReproductionArchive(archiveDir, restoreDir, nil); err != nil { t.Fatal(err) }
+		return restoreDir, record
+	}
+
+	for _, tc := range []struct {
+		name string
+		mutate func([]byte) []byte
+	}{
+		{name: "manifest duplicate key", mutate: func(data []byte) []byte {
+			return append([]byte(strings.TrimSpace(string(data))[:len(strings.TrimSpace(string(data)))-1]), []byte(`,\"schema_version\":\"duplicate\"}`)...)
+		}},
+		{name: "manifest unknown field", mutate: func(data []byte) []byte {
+			return append([]byte(strings.TrimSpace(string(data))[:len(strings.TrimSpace(string(data)))-1]), []byte(`,\"unexpected_field\":true}`)...)
+		}},
+		{name: "manifest trailing value", mutate: func(data []byte) []byte {
+			return append(data, []byte(` {}`)...)
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			restoreDir, _ := newRestore(t)
+			path := filepath.Join(restoreDir, "restore-manifest.json")
+			data, err := os.ReadFile(path)
+			if err != nil { t.Fatal(err) }
+			if err := os.WriteFile(path, tc.mutate(data), 0o600); err != nil { t.Fatal(err) }
+			if _, err := VerifyReproductionRestore(restoreDir); err == nil {
+				t.Fatal("expected strict restore manifest parsing to reject ambiguous JSON")
+			}
+		})
+	}
+
+	t.Run("restored report duplicate key", func(t *testing.T) {
+		restoreDir, record := newRestore(t)
+		reportPath := filepath.Join(restoreDir, record.ReproductionID+".json")
+		reportData, err := os.ReadFile(reportPath)
+		if err != nil { t.Fatal(err) }
+		ambiguous := append([]byte(strings.TrimSpace(string(reportData))[:len(strings.TrimSpace(string(reportData)))-1]), []byte(`,\"reason_code\":\"OVERRIDE\"}`)...)
+		if err := os.WriteFile(reportPath, ambiguous, 0o600); err != nil { t.Fatal(err) }
+
+		manifestPath := filepath.Join(restoreDir, "restore-manifest.json")
+		manifestData, err := os.ReadFile(manifestPath)
+		if err != nil { t.Fatal(err) }
+		var manifest ReproductionRestoreManifest
+		if err := json.Unmarshal(manifestData, &manifest); err != nil { t.Fatal(err) }
+		manifest.Records[0].SHA256 = SHA256(ambiguous)
+		updated, err := json.MarshalIndent(manifest, "", "  ")
+		if err != nil { t.Fatal(err) }
+		if err := os.WriteFile(manifestPath, updated, 0o600); err != nil { t.Fatal(err) }
+
+		result, err := VerifyReproductionRestore(restoreDir)
+		if err != nil { t.Fatal(err) }
+		if result.Failed != 1 || result.Verified != 0 {
+			t.Fatalf("expected ambiguous restored report to fail strict parsing: %+v", result)
+		}
+	})
+}

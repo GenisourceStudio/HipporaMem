@@ -179,3 +179,55 @@ func TestCoreMCPSubprocessExitsNonZeroWhenTokenMissing(t *testing.T) {
 		t.Fatalf("startup failure must not write protocol output to stdout: %q", stdout)
 	}
 }
+
+
+func TestCoreMCPSubprocessDoesNotExposeAgentTokenOnAuthenticationFailure(t *testing.T) {
+	configPath, _ := coreMCPProcessFixture(t)
+	secret := "hippora-ci-secret-token-must-never-appear"
+	input := strings.Join([]string{
+		`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"credential-redaction-test","version":"1"}}}`,
+		`{"jsonrpc":"2.0","method":"notifications/initialized"}`,
+		`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"hippora_core_recall","arguments":{"query":"private"}}}`,
+		"",
+	}, "\n")
+
+	stdout, stderr, err := runCoreMCPChild(t, configPath, secret, input)
+	if err != nil {
+		t.Fatalf("child process should handle authentication failure as an MCP tool error: %v; stderr=%s", err, stderr)
+	}
+	for stream, output := range map[string][]byte{"stdout": stdout, "stderr": stderr} {
+		if strings.Contains(string(output), secret) {
+			t.Fatalf("Agent token leaked to %s: %q", stream, output)
+		}
+	}
+	if !strings.Contains(string(stdout), "authentication failed") {
+		t.Fatalf("expected sanitized authentication failure in protocol response, got %q", stdout)
+	}
+	if !strings.Contains(string(stderr), "Core MCP ready on stdio") {
+		t.Fatalf("startup log missing from stderr: %q", stderr)
+	}
+}
+
+func TestRunCoreMCPRejectsUnreadableCredentialRegistryBeforeOpeningRuntime(t *testing.T) {
+	configPath, token := coreMCPProcessFixture(t)
+	t.Setenv("HIPPORA_AGENT_TOKEN", token)
+	config := "core_server:\n  enabled: true\n  addr: \"127.0.0.1:8788\"\n  db_path: \"./core.db\"\n  credential_registry: \"./private/missing-agents.json\"\n"
+	if err := os.WriteFile(configPath, []byte(config), 0600); err != nil {
+		t.Fatal(err)
+	}
+	var stdout, stderr bytes.Buffer
+
+	err := run([]string{"--config", configPath}, strings.NewReader(""), &stdout, &stderr)
+	if err == nil || !strings.Contains(err.Error(), "credential registry") {
+		t.Fatalf("run error=%v, want credential registry startup error", err)
+	}
+	if stdout.Len() != 0 {
+		t.Fatalf("startup failure must not write to protocol stdout: %q", stdout.String())
+	}
+	if strings.Contains(stderr.String(), token) {
+		t.Fatalf("startup diagnostics leaked Agent token: %q", stderr.String())
+	}
+	if _, statErr := os.Stat(filepath.Join(filepath.Dir(configPath), "core.db")); !os.IsNotExist(statErr) {
+		t.Fatalf("Core runtime must not open before credential registry validation, stat error=%v", statErr)
+	}
+}

@@ -231,3 +231,64 @@ func TestRunCoreMCPRejectsUnreadableCredentialRegistryBeforeOpeningRuntime(t *te
 		t.Fatalf("Core runtime must not open before credential registry validation, stat error=%v", statErr)
 	}
 }
+
+func TestCoreMCPSubprocessLoadsRotatedAndRevokedCredentialsOnRestart(t *testing.T) {
+	configPath, originalToken := coreMCPProcessFixture(t)
+	registryPath := filepath.Join(filepath.Dir(configPath), "private", "agents.json")
+	input := strings.Join([]string{
+		`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"credential-lifecycle-test","version":"1"}}}`,
+		`{"jsonrpc":"2.0","method":"notifications/initialized"}`,
+		`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"hippora_core_recall","arguments":{"query":"credential lifecycle"}}}`,
+		"",
+	}, "\n")
+
+	assertRecall := func(label, token string, wantError bool) {
+		t.Helper()
+		stdout, stderr, err := runCoreMCPChild(t, configPath, token, input)
+		if err != nil {
+			t.Fatalf("%s child process failed: %v; stderr=%s", label, err, stderr)
+		}
+		if strings.Contains(string(stdout), token) || strings.Contains(string(stderr), token) {
+			t.Fatalf("%s token leaked to process output", label)
+		}
+		lines := strings.Split(strings.TrimSpace(string(stdout)), "\n")
+		if len(lines) != 2 {
+			t.Fatalf("%s responses=%d, want initialize + tool call; stdout=%s", label, len(lines), stdout)
+		}
+		var response struct {
+			Result struct {
+				IsError bool `json:"isError"`
+			} `json:"result"`
+		}
+		if err := json.Unmarshal([]byte(lines[1]), &response); err != nil {
+			t.Fatalf("%s decode tool response: %v; response=%s", label, err, lines[1])
+		}
+		if response.Result.IsError != wantError {
+			t.Fatalf("%s isError=%v, want %v; response=%s", label, response.Result.IsError, wantError, lines[1])
+		}
+		if wantError && !strings.Contains(lines[1], "authentication failed") {
+			t.Fatalf("%s did not return sanitized authentication failure: %s", label, lines[1])
+		}
+	}
+
+	assertRecall("original credential", originalToken, false)
+
+	personal := domain.Scope{Type: domain.ScopePersonal}
+	keepAliveToken, err := httpapi.ProvisionCredential(registryPath, "keep-alive-agent", []domain.Scope{personal}, nil)
+	if err != nil {
+		t.Fatalf("provision keep-alive credential: %v", err)
+	}
+
+	rotatedToken, err := httpapi.RotateCredential(registryPath, "process-lifecycle-agent")
+	if err != nil {
+		t.Fatalf("rotate Agent credential: %v", err)
+	}
+	assertRecall("rotated-away credential", originalToken, true)
+	assertRecall("rotated credential", rotatedToken, false)
+
+	if err := httpapi.RevokeCredential(registryPath, "process-lifecycle-agent"); err != nil {
+		t.Fatalf("revoke Agent credential: %v", err)
+	}
+	assertRecall("revoked credential", rotatedToken, true)
+	assertRecall("unrevoked credential", keepAliveToken, false)
+}

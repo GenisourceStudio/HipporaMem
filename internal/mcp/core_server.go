@@ -42,8 +42,15 @@ func (s *CoreServer) Serve(ctx context.Context) error {
 			return err
 		}
 		var req rpcRequest
-		if err:=json.Unmarshal(line,&req);err!=nil { continue }
+		if err:=json.Unmarshal(line,&req);err!=nil {
+			s.write(rpcResponse{JSONRPC:"2.0",ID:json.RawMessage("null"),Error:&rpcError{Code:-32700,Message:"parse error"}})
+			continue
+		}
 		if len(req.ID)==0 { continue }
+		if req.JSONRPC!="2.0" || strings.TrimSpace(req.Method)=="" {
+			s.write(rpcResponse{JSONRPC:"2.0",ID:req.ID,Error:&rpcError{Code:-32600,Message:"invalid request"}})
+			continue
+		}
 		s.handle(ctx,req)
 	}
 }

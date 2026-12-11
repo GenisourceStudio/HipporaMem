@@ -1,0 +1,171 @@
+package mcp
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"strings"
+
+	"hippora/internal/application"
+	coreapp "hippora/internal/core/application"
+	"hippora/internal/core/domain"
+	"hippora/internal/httpapi"
+)
+
+// CoreServer exposes the canonical Core API over MCP stdio. Identity and
+// grants are resolved from the same protected credential registry as HTTP;
+// tool arguments can select a scope only when the principal has that grant.
+type CoreServer struct {
+	api application.API
+	authorizer httpapi.Authorizer
+	token string
+	in *bufio.Reader
+	out io.Writer
+}
+
+func NewCore(api application.API, authorizer httpapi.Authorizer, token string, in io.Reader, out io.Writer) *CoreServer {
+	return &CoreServer{api:api,authorizer:authorizer,token:token,in:bufio.NewReader(in),out:out}
+}
+
+func (s *CoreServer) Serve(ctx context.Context) error {
+	if s==nil || s.api==nil || s.authorizer==nil || strings.TrimSpace(s.token)=="" {
+		return errors.New("Core MCP requires an API, authorizer, and Agent token")
+	}
+	for {
+		line,err:=s.in.ReadBytes('\n')
+		if err!=nil {
+			if errors.Is(err,io.EOF) { return nil }
+			return err
+		}
+		var req rpcRequest
+		if err:=json.Unmarshal(line,&req);err!=nil { continue }
+		if len(req.ID)==0 { continue }
+		s.handle(ctx,req)
+	}
+}
+
+func (s *CoreServer) principal(ctx context.Context)(httpapi.Principal,error) {
+	req,_:=http.NewRequestWithContext(ctx,http.MethodPost,"http://localhost/mcp",nil)
+	req.Header.Set("Authorization","Bearer "+s.token)
+	return httpapi.ResolvePrincipal(ctx,req,s.authorizer)
+}
+
+func (s *CoreServer) handle(ctx context.Context,req rpcRequest) {
+	switch req.Method {
+	case "initialize":
+		s.write(rpcResponse{JSONRPC:"2.0",ID:req.ID,Result:map[string]any{
+			"protocolVersion":"2024-11-05",
+			"capabilities":map[string]any{"tools":map[string]any{}},
+			"serverInfo":map[string]any{"name":"hippora-core","version":"0.2.0"},
+		}})
+	case "notifications/initialized":
+		return
+	case "ping":
+		s.write(rpcResponse{JSONRPC:"2.0",ID:req.ID,Result:map[string]any{}})
+	case "tools/list":
+		s.write(rpcResponse{JSONRPC:"2.0",ID:req.ID,Result:map[string]any{"tools":s.tools()}})
+	case "tools/call":
+		s.call(ctx,req)
+	default:
+		s.write(rpcResponse{JSONRPC:"2.0",ID:req.ID,Error:&rpcError{Code:-32601,Message:"method not found"}})
+	}
+}
+
+func (s *CoreServer) write(resp rpcResponse) {
+	data,err:=json.Marshal(resp)
+	if err!=nil { return }
+	_,_=s.out.Write(append(data,'\n'))
+}
+
+func (s *CoreServer) tools() []tool {
+	return []tool{
+		{Name:"hippora_core_recall",Description:"Recall memories from scopes granted to this Agent credential.",InputSchema:objectInputSchema(map[string]any{
+			"query":map[string]any{"type":"string"},
+			"top_k":map[string]any{"type":"integer","minimum":1,"maximum":100},
+		},"query")},
+		{Name:"hippora_core_create_memory",Description:"Create a memory in an explicitly granted scope.",InputSchema:objectInputSchema(map[string]any{
+			"type":map[string]any{"type":"string"},
+			"content":map[string]any{"type":"string"},
+			"scope":objectInputSchema(map[string]any{
+				"type":map[string]any{"type":"string","enum":[]string{"personal","project","agent_private"}},
+				"id":map[string]any{"type":"string"},
+			},"type"),
+			"importance":map[string]any{"type":"number","minimum":0,"maximum":1},
+			"confidence":map[string]any{"type":"number","minimum":0,"maximum":1},
+			"idempotency_key":map[string]any{"type":"string"},
+		},"type","content","scope","idempotency_key")},
+		{Name:"hippora_core_get_memory",Description:"Get a memory only when its scope is granted to this Agent credential.",InputSchema:objectInputSchema(map[string]any{"memory_id":map[string]any{"type":"string"}},"memory_id")},
+		{Name:"hippora_core_delete_memory",Description:"Logically delete a memory only when its scope is writable by this Agent credential.",InputSchema:objectInputSchema(map[string]any{"memory_id":map[string]any{"type":"string"},"idempotency_key":map[string]any{"type":"string"}},"memory_id","idempotency_key")},
+	}
+}
+
+func (s *CoreServer) call(ctx context.Context,req rpcRequest) {
+	var params toolCallParams
+	if err:=json.Unmarshal(req.Params,&params);err!=nil {
+		s.write(rpcResponse{JSONRPC:"2.0",ID:req.ID,Error:&rpcError{Code:-32602,Message:"invalid params"}});return
+	}
+	principal,err:=s.principal(ctx)
+	if err!=nil {
+		s.write(rpcResponse{JSONRPC:"2.0",ID:req.ID,Error:&rpcError{Code:-32001,Message:"authentication failed"}});return
+	}
+	result,err:=s.dispatch(ctx,principal,params.Name,params.Arguments)
+	if err!=nil {
+		s.write(rpcResponse{JSONRPC:"2.0",ID:req.ID,Error:&rpcError{Code:-32000,Message:err.Error()}});return
+	}
+	payload,_:=json.Marshal(result)
+	s.write(rpcResponse{JSONRPC:"2.0",ID:req.ID,Result:map[string]any{"content":[]map[string]any{{"type":"text","text":string(payload)}}}})
+}
+
+func (s *CoreServer) dispatch(ctx context.Context,p httpapi.Principal,name string,args json.RawMessage)(any,error) {
+	switch name {
+	case "hippora_core_recall":
+		var input struct{ Query string `json:"query"`; TopK int `json:"top_k"` }
+		if err:=decodeStrict(args,&input);err!=nil{return nil,err}
+		if strings.TrimSpace(input.Query)=="" {return nil,errors.New("query is required")}
+		result,err:=s.api.Recall(ctx,coreapp.RetrievalInput{Query:input.Query,TopK:input.TopK,VisibleScopes:append([]domain.Scope(nil),p.ReadableScopes...)})
+		return result,err
+	case "hippora_core_create_memory":
+		var input struct{
+			Type string `json:"type"`; Content string `json:"content"`
+			Scope domain.Scope `json:"scope"`; Importance float64 `json:"importance"`
+			Confidence float64 `json:"confidence"`; IdempotencyKey string `json:"idempotency_key"`
+		}
+		if err:=decodeStrict(args,&input);err!=nil{return nil,err}
+		if err:=input.Scope.Validate();err!=nil{return nil,err}
+		if !p.CanWrite(input.Scope) {return nil,httpapi.ErrForbidden}
+		if strings.TrimSpace(input.IdempotencyKey)=="" {return nil,errors.New("idempotency_key is required")}
+		return s.api.CreateMemory(ctx,coreapp.CreateMemoryInput{Type:input.Type,Content:input.Content,Scope:input.Scope,Importance:input.Importance,Confidence:input.Confidence,IdempotencyKey:input.IdempotencyKey})
+	case "hippora_core_get_memory":
+		var input struct{ MemoryID string `json:"memory_id"` }
+		if err:=decodeStrict(args,&input);err!=nil{return nil,err}
+		if input.MemoryID=="" {return nil,errors.New("memory_id is required")}
+		memory,err:=s.api.GetMemory(ctx,domain.MemoryID(input.MemoryID));if err!=nil{return nil,err}
+		if !p.CanRead(memory.Scope) {return nil,errors.New("memory not found")}
+		return memory,nil
+	case "hippora_core_delete_memory":
+		var input struct{ MemoryID string `json:"memory_id"`; IdempotencyKey string `json:"idempotency_key"` }
+		if err:=decodeStrict(args,&input);err!=nil{return nil,err}
+		if input.MemoryID=="" || input.IdempotencyKey=="" {return nil,errors.New("memory_id and idempotency_key are required")}
+		memory,err:=s.api.GetMemory(ctx,domain.MemoryID(input.MemoryID));if err!=nil{return nil,err}
+		if !p.CanRead(memory.Scope) || !p.CanWrite(memory.Scope) {return nil,errors.New("memory not found")}
+		return s.api.DeleteMemory(ctx,domain.MemoryID(input.MemoryID),input.IdempotencyKey)
+	default:
+		return nil,fmt.Errorf("unknown tool %q",name)
+	}
+}
+
+func decodeStrict(data json.RawMessage,target any) error {
+	decoder:=json.NewDecoder(strings.NewReader(string(data)))
+	decoder.DisallowUnknownFields()
+	if err:=decoder.Decode(target);err!=nil{return err}
+	var trailing any
+	if err:=decoder.Decode(&trailing);!errors.Is(err,io.EOF) {
+		if err==nil{return errors.New("unexpected trailing JSON value")}
+		return err
+	}
+	return nil
+}

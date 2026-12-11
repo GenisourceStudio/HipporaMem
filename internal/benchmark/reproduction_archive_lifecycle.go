@@ -89,7 +89,7 @@ func InspectReproductionArchive(archiveDir string) (ReproductionArchiveInspectio
 			return ReproductionArchiveInspection{}, err
 		}
 		var snapshot ReproductionArchiveSnapshot
-		if err := json.Unmarshal(data, &snapshot); err != nil {
+		if err := decodeStrictArchiveJSON(data, &snapshot); err != nil {
 			return ReproductionArchiveInspection{}, fmt.Errorf("decode archive snapshot %s: %w", entry.Name(), err)
 		}
 		result.Snapshots = append(result.Snapshots, ReproductionArchiveSnapshotInfo{
@@ -246,7 +246,7 @@ func VerifyReproductionRestore(outputDir string) (ReproductionRestoreVerificatio
 	data, err := os.ReadFile(manifestPath)
 	if err != nil { return ReproductionRestoreVerification{}, err }
 	var manifest ReproductionRestoreManifest
-	if err := json.Unmarshal(data, &manifest); err != nil { return ReproductionRestoreVerification{}, fmt.Errorf("decode restore manifest: %w", err) }
+	if err := decodeStrictArchiveJSON(data, &manifest); err != nil { return ReproductionRestoreVerification{}, fmt.Errorf("decode restore manifest: %w", err) }
 	if manifest.SchemaVersion != ReproductionRestoreManifestSchemaVersion ||
 		!validReproductionArchiveID(manifest.SourceArchiveManifestSHA256) ||
 		manifest.CreatedAt.IsZero() || len(manifest.Records) == 0 {
@@ -320,7 +320,7 @@ func VerifyReproductionRestore(outputDir string) (ReproductionRestoreVerificatio
 			continue
 		}
 		var report ReproductionReport
-		if err := json.Unmarshal(fileData, &report); err != nil || report.SchemaVersion != ReproductionReportSchemaVersion ||
+		if err := decodeStrictArchiveJSON(fileData, &report); err != nil || report.SchemaVersion != ReproductionReportSchemaVersion ||
 			report.OriginalDecisionID != record.OriginalDecisionID || report.Status != record.Status || report.ReasonCode != record.ReasonCode {
 			result.Failed++
 			result.Failures = append(result.Failures, fmt.Sprintf("%s: report identity mismatch", record.ReproductionID))

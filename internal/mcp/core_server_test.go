@@ -23,6 +23,9 @@ type coreAPIFake struct {
 	created coreapp.CreateMemoryInput
 	memory domain.Memory
 	deleted bool
+	updated bool
+	archived bool
+	restored bool
 }
 
 func (f *coreAPIFake) CreateMemory(_ context.Context, input coreapp.CreateMemoryInput) (coreapp.MemoryResult, error) {
@@ -34,14 +37,24 @@ func (f *coreAPIFake) GetMemory(_ context.Context, id domain.MemoryID) (domain.M
 	if f.memory.ID != id { return domain.Memory{}, ports.ErrNotFound }
 	return f.memory, nil
 }
-func (f *coreAPIFake) UpdateMemory(context.Context, domain.MemoryID, coreapp.UpdateMemoryInput) (coreapp.MemoryResult, error) {
-	return coreapp.MemoryResult{}, errors.New("not implemented")
+func (f *coreAPIFake) UpdateMemory(_ context.Context, id domain.MemoryID, input coreapp.UpdateMemoryInput) (coreapp.MemoryResult, error) {
+	if f.memory.ID != id { return coreapp.MemoryResult{}, ports.ErrNotFound }
+	if input.Content != nil { f.memory.Content = *input.Content }
+	if input.Type != nil { f.memory.Type = *input.Type }
+	f.updated = true
+	return coreapp.MemoryResult{Memory:f.memory}, nil
 }
-func (f *coreAPIFake) ArchiveMemory(context.Context, domain.MemoryID, string) (coreapp.MemoryResult, error) {
-	return coreapp.MemoryResult{}, errors.New("not implemented")
+func (f *coreAPIFake) ArchiveMemory(_ context.Context, id domain.MemoryID, _ string) (coreapp.MemoryResult, error) {
+	if f.memory.ID != id { return coreapp.MemoryResult{}, ports.ErrNotFound }
+	f.memory.Status = domain.MemoryArchived
+	f.archived = true
+	return coreapp.MemoryResult{Memory:f.memory}, nil
 }
-func (f *coreAPIFake) RestoreMemory(context.Context, domain.MemoryID, string) (coreapp.MemoryResult, error) {
-	return coreapp.MemoryResult{}, errors.New("not implemented")
+func (f *coreAPIFake) RestoreMemory(_ context.Context, id domain.MemoryID, _ string) (coreapp.MemoryResult, error) {
+	if f.memory.ID != id { return coreapp.MemoryResult{}, ports.ErrNotFound }
+	f.memory.Status = domain.MemoryActive
+	f.restored = true
+	return coreapp.MemoryResult{Memory:f.memory}, nil
 }
 func (f *coreAPIFake) DeleteMemory(_ context.Context, _ domain.MemoryID, _ string) (coreapp.MemoryResult, error) {
 	f.deleted = true
@@ -206,5 +219,50 @@ func TestParseToolCallParamsRequiresObjectNameAndArguments(t *testing.T) {
 				if err!=nil { t.Fatalf("parseToolCallParams(%s): %v",tc.raw,err) }
 				if params.Name!="hippora_core_recall" || len(params.Arguments)==0 { t.Fatalf("unexpected params: %+v",params) }
 		})
+	}
+}
+
+func TestCoreMCPUpdateArchiveRestoreRequireWritableScope(t *testing.T) {
+	personal := domain.Scope{Type:domain.ScopePersonal}
+	project := domain.Scope{Type:domain.ScopeProject,ID:"project-a"}
+	api := &coreAPIFake{memory:domain.Memory{ID:"memory-1",Type:"fact",Content:"before",Scope:personal,Status:domain.MemoryActive}}
+	server := NewCore(api,nil,"",nil,nil)
+	readOnly := httpapi.Principal{ReadableScopes:[]domain.Scope{personal}}
+	writer := httpapi.Principal{ReadableScopes:[]domain.Scope{personal},WritableScopes:[]domain.Scope{personal}}
+
+	content := "after"
+	updateArgs := json.RawMessage(`{"memory_id":"memory-1","content":"after","idempotency_key":"update-1"}`)
+	if _,err:=server.dispatch(context.Background(),readOnly,"hippora_core_update_memory",updateArgs);err==nil {
+		t.Fatal("read-only principal unexpectedly updated memory")
+	}
+	if api.updated { t.Fatal("unauthorized update reached Core API") }
+	if _,err:=server.dispatch(context.Background(),writer,"hippora_core_update_memory",updateArgs);err!=nil {
+		t.Fatalf("authorized update: %v",err)
+	}
+	if !api.updated || api.memory.Content!=content { t.Fatalf("update not applied: %+v",api.memory) }
+
+	transitionArgs:=json.RawMessage(`{"memory_id":"memory-1","idempotency_key":"archive-1"}`)
+	if _,err:=server.dispatch(context.Background(),readOnly,"hippora_core_archive_memory",transitionArgs);err==nil {
+		t.Fatal("read-only principal unexpectedly archived memory")
+	}
+	if api.archived { t.Fatal("unauthorized archive reached Core API") }
+	if _,err:=server.dispatch(context.Background(),writer,"hippora_core_archive_memory",transitionArgs);err!=nil {
+		t.Fatalf("authorized archive: %v",err)
+	}
+	if !api.archived || api.memory.Status!=domain.MemoryArchived { t.Fatalf("archive not applied: %+v",api.memory) }
+
+	restoreArgs:=json.RawMessage(`{"memory_id":"memory-1","idempotency_key":"restore-1"}`)
+	if _,err:=server.dispatch(context.Background(),readOnly,"hippora_core_restore_memory",restoreArgs);err==nil {
+		t.Fatal("read-only principal unexpectedly restored memory")
+	}
+	if api.restored { t.Fatal("unauthorized restore reached Core API") }
+	if _,err:=server.dispatch(context.Background(),writer,"hippora_core_restore_memory",restoreArgs);err!=nil {
+		t.Fatalf("authorized restore: %v",err)
+	}
+	if !api.restored || api.memory.Status!=domain.MemoryActive { t.Fatalf("restore not applied: %+v",api.memory) }
+
+	api.memory.Scope=project
+	if _,err:=server.dispatch(context.Background(),writer,"hippora_core_update_memory",updateArgs);err==nil {
+		t.Fatal("out-of-scope update unexpectedly succeeded")
 	}
 }

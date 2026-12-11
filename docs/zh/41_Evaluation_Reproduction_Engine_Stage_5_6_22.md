@@ -325,3 +325,16 @@ Archive Manifest records now require a non-empty `reason_code` in addition to th
 - The rule preserves the report-to-manifest identity check: a valid reason code must still match the archived Reproduction Report.
 
 This is schema and internal-consistency validation. It does not authenticate who created or modified the archive.
+
+
+## Stage 5.6.40 — Archive JSON Strict Parsing Integrity
+
+归档 Manifest 与 Registry Snapshot 现在采用严格 JSON 解析：
+
+- 拒绝同一个 JSON 对象中出现重复 Key，避免解析器对重复字段采用覆盖语义。
+- 拒绝结构体 Schema 未声明的未知字段，避免归档内容携带未受验证的元数据。
+- 拒绝单个 JSON 文档后出现额外 JSON 值。
+- 严格规则覆盖 Manifest JSONL 每一行，以及 Snapshot 对象和其中嵌套的 Manifest Record。
+- 新增回归测试覆盖 Manifest / Snapshot 的重复 Key、未知字段，以及尾随 JSON 值。
+
+该阶段收紧归档输入格式，不改变 Archive Schema Version 或生命周期。此类解析与一致性校验仍不构成数字签名、来源主体认证或防恶意管理员篡改保证。

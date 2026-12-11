@@ -2,8 +2,9 @@ package main
 
 import (
 	"bytes"
-	"errors"
+	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -48,8 +49,6 @@ func TestRunCoreMCPExitsCleanlyOnStdioEOFAndClosesRuntime(t *testing.T) {
 	if !strings.Contains(stderr.String(), "Core MCP ready on stdio") {
 		t.Fatalf("startup log missing from stderr: %q", stderr.String())
 	}
-
-	// Reopening the same database proves the runtime released its SQLite handle.
 	dbPath := filepath.Join(filepath.Dir(configPath), "core.db")
 	reopened, err := os.OpenFile(dbPath, os.O_RDWR, 0)
 	if err != nil {
@@ -66,11 +65,9 @@ func TestRunCoreMCPReturnsTransportFailureAndStillClosesRuntime(t *testing.T) {
 	var stdout, stderr bytes.Buffer
 
 	err := run([]string{"--config", configPath}, strings.NewReader("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ping\"}"), &stdout, &stderr)
-	if !errors.Is(err, os.ErrInvalid) && (err == nil || !strings.Contains(err.Error(), "unexpected EOF")) {
+	if err == nil || !strings.Contains(err.Error(), "unexpected EOF") {
 		t.Fatalf("run error=%v, want truncated stdio transport error", err)
 	}
-
-	// A second open succeeds only if the deferred runtime cleanup ran.
 	dbPath := filepath.Join(filepath.Dir(configPath), "core.db")
 	reopened, openErr := os.OpenFile(dbPath, os.O_RDWR, 0)
 	if openErr != nil {
@@ -95,5 +92,90 @@ func TestRunCoreMCPRejectsMissingTokenBeforeOpeningRuntime(t *testing.T) {
 	}
 	if _, statErr := os.Stat(filepath.Join(filepath.Dir(configPath), "core.db")); !os.IsNotExist(statErr) {
 		t.Fatalf("runtime database should not be opened before token validation, stat error=%v", statErr)
+	}
+}
+
+// This test is re-executed as a child test process by the subprocess contract
+// tests below. Calling main exercises the real os.Stdin/stdout/stderr boundary
+// and actual exit behavior without starting an external executable build.
+func TestCoreMCPSubprocessEntrypoint(t *testing.T) {
+	if os.Getenv("HIPPORA_CORE_MCP_SUBPROCESS") != "1" {
+		return
+	}
+	configPath := os.Getenv("HIPPORA_CORE_MCP_TEST_CONFIG")
+	os.Args = []string{"hippora-core-mcp", "--config", configPath}
+	main()
+	// Bypass the testing package's PASS summary: it would otherwise be written
+	// to stdout after main returns and violate the MCP stdio-only contract.
+	os.Exit(0)
+}
+
+func runCoreMCPChild(t *testing.T, configPath, token, input string) ([]byte, []byte, error) {
+	t.Helper()
+	cmd := exec.Command(os.Args[0], "-test.run=^TestCoreMCPSubprocessEntrypoint$")
+	cmd.Env = append(os.Environ(),
+		"HIPPORA_CORE_MCP_SUBPROCESS=1",
+		"HIPPORA_CORE_MCP_TEST_CONFIG="+configPath,
+		"HIPPORA_AGENT_TOKEN="+token,
+	)
+	cmd.Stdin = strings.NewReader(input)
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	err := cmd.Run()
+	return stdout.Bytes(), stderr.Bytes(), err
+}
+
+func TestCoreMCPSubprocessKeepsProtocolOnStdoutAndLogsOnStderr(t *testing.T) {
+	configPath, token := coreMCPProcessFixture(t)
+	input := strings.Join([]string{
+		"{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2024-11-05\",\"capabilities\":{},\"clientInfo\":{\"name\":\"subprocess-test\",\"version\":\"1\"}}}",
+		"{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}",
+		"{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"ping\"}",
+		"",
+	}, "\n")
+	stdout, stderr, err := runCoreMCPChild(t, configPath, token, input)
+	if err != nil {
+		t.Fatalf("child process failed: %v; stderr=%s", err, stderr)
+	}
+	if strings.Contains(string(stdout), "Core MCP ready") || strings.Contains(string(stdout), "level=") {
+		t.Fatalf("stdout contains non-protocol log output: %q", stdout)
+	}
+	if !strings.Contains(string(stderr), "Core MCP ready on stdio") {
+		t.Fatalf("startup log missing from stderr: %q", stderr)
+	}
+	lines := strings.Split(strings.TrimSpace(string(stdout)), "\n")
+	if len(lines) != 2 {
+		t.Fatalf("protocol response count=%d, want 2; stdout=%q", len(lines), stdout)
+	}
+	for i, wantID := range []float64{1, 2} {
+		var response struct {
+			JSONRPC string          `json:"jsonrpc"`
+			ID      float64         `json:"id"`
+			Result  json.RawMessage `json:"result"`
+		}
+		if err := json.Unmarshal([]byte(lines[i]), &response); err != nil {
+			t.Fatalf("decode response %d: %v", i, err)
+		}
+		if response.JSONRPC != "2.0" || response.ID != wantID || len(response.Result) == 0 {
+			t.Fatalf("response %d=%s, want JSON-RPC result with id %v", i, lines[i], wantID)
+		}
+	}
+}
+
+func TestCoreMCPSubprocessExitsNonZeroWhenTokenMissing(t *testing.T) {
+	configPath, _ := coreMCPProcessFixture(t)
+	stdout, stderr, err := runCoreMCPChild(t, configPath, "", "")
+	if err == nil {
+		t.Fatalf("child process succeeded without credentials; stdout=%q stderr=%q", stdout, stderr)
+	}
+	exitErr, ok := err.(*exec.ExitError)
+	if !ok || exitErr.ExitCode() != 1 {
+		t.Fatalf("child error=%v, want exit code 1", err)
+	}
+	if !strings.Contains(string(stderr), "HIPPORA_AGENT_TOKEN is required") {
+		t.Fatalf("missing-token error not reported on stderr: %q", stderr)
+	}
+	if len(stdout) != 0 {
+		t.Fatalf("startup failure must not write protocol output to stdout: %q", stdout)
 	}
 }

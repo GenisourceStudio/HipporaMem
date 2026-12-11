@@ -589,3 +589,59 @@ func TestVerifyReproductionArchiveRejectsSnapshotCoverageGaps(t *testing.T) {
 		t.Fatalf("expected snapshot coverage gap to fail, got: %v", err)
 	}
 }
+
+
+func TestVerifyReproductionArchiveRejectsAmbiguousArchiveJSON(t *testing.T) {
+	newArchive := func(t *testing.T) (string, string) {
+		t.Helper()
+		dir := t.TempDir()
+		reportPath := filepath.Join(dir, "report.json")
+		historyPath := filepath.Join(dir, "history.jsonl")
+		report := NewReproductionReport("decision-archive-strict-json", nil, nil, os.ErrNotExist)
+		if err := WriteReproductionReport(reportPath, report); err != nil { t.Fatal(err) }
+		record, err := NewReproductionHistoryRecord(reportPath, report, time.Date(2026, 12, 11, 1, 2, 3, 0, time.UTC))
+		if err != nil { t.Fatal(err) }
+		if err := AppendReproductionHistory(historyPath, record); err != nil { t.Fatal(err) }
+		archiveDir := filepath.Join(dir, "archive")
+		archived, err := ArchiveReproductionHistory(historyPath, archiveDir)
+		if err != nil { t.Fatal(err) }
+		return archiveDir, filepath.Join(archiveDir, "snapshots", archived.SnapshotID+".json")
+	}
+	appendField := func(data []byte, field, value string) []byte {
+		trimmed := strings.TrimSpace(string(data))
+		if !strings.HasSuffix(trimmed, "}") { t.Fatalf("expected JSON object: %s", trimmed) }
+		return []byte(strings.TrimSuffix(trimmed, "}") + `,"` + field + `":` + value + `}`)
+	}
+	tests := []struct {
+		name string
+		target string
+		field string
+		value string
+	}{
+		{name: "manifest duplicate key", target: "manifest", field: "reason_code", value: `"DUPLICATE"`},
+		{name: "manifest unknown field", target: "manifest", field: "unexpected_field", value: `true`},
+		{name: "snapshot duplicate key", target: "snapshot", field: "archive_id", value: `"duplicate"`},
+		{name: "snapshot unknown field", target: "snapshot", field: "unexpected_field", value: `true`},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			archiveDir, snapshotPath := newArchive(t)
+			path := snapshotPath
+			if tc.target == "manifest" { path = filepath.Join(archiveDir, "manifest.jsonl") }
+			data, err := os.ReadFile(path)
+			if err != nil { t.Fatal(err) }
+			changed := appendField(data, tc.field, tc.value)
+			if err := os.WriteFile(path, changed, 0o600); err != nil { t.Fatal(err) }
+			if _, err := VerifyReproductionArchive(archiveDir); err == nil {
+				t.Fatal("expected strict archive JSON validation to reject malformed input")
+			}
+		})
+	}
+}
+
+func TestDecodeStrictArchiveJSONRejectsTrailingValues(t *testing.T) {
+	var record ReproductionArchiveRecord
+	if err := decodeStrictArchiveJSON([]byte(`{"schema_version":"x"} {}`), &record); err == nil {
+		t.Fatal("expected trailing JSON value to be rejected")
+	}
+}

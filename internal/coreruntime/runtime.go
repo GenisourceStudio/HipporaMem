@@ -32,11 +32,7 @@ func Open(ctx context.Context, databasePath string) (*Runtime, error) {
 	if err != nil {
 		return nil, err
 	}
-	retrieval, err := coreapp.NewRetrievalService(store)
-	if err != nil {
-		_ = store.Close()
-		return nil, err
-	}
+	retrieval := coreapp.NewRetrievalService(store)
 	return &Runtime{
 		store: store,
 		memories: coreapp.NewMemoryService(store, nil),

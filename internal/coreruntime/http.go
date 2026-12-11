@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"sync"
 
 	"hippora/internal/httpapi"
 )
@@ -22,13 +23,11 @@ func OpenHTTP(ctx context.Context, databasePath, registryPath string, logger *sl
 		return nil, nil, err
 	}
 	handler := httpapi.NewCore(runtime, authorizer, logger)
-	var closed bool
+	var closeOnce sync.Once
+	var closeErr error
 	closeRuntime := func() error {
-		if closed {
-			return nil
-		}
-		closed = true
-		return runtime.Close()
+		closeOnce.Do(func() { closeErr = runtime.Close() })
+		return closeErr
 	}
 	return handler, closeRuntime, nil
 }

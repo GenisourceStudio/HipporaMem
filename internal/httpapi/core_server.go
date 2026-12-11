@@ -4,6 +4,7 @@ package httpapi
 import (
 	"encoding/json"
 	"errors"
+	"io"
 	"log/slog"
 	"net/http"
 	"strings"
@@ -139,6 +140,12 @@ func (s *CoreServer) handleCoreMemory(w http.ResponseWriter,r *http.Request) {
 	path:=strings.Trim(strings.TrimPrefix(r.URL.Path,"/api/v2/memories/"),"/")
 	if path=="" || strings.Contains(path,"/") { writeError(w,http.StatusBadRequest,"INVALID_ARGUMENT","memory id required"); return }
 	id:=domain.MemoryID(path)
+	switch r.Method {
+	case http.MethodGet,http.MethodPatch,http.MethodDelete,http.MethodPost:
+	default:
+		writeError(w,http.StatusMethodNotAllowed,"METHOD_NOT_ALLOWED","method not allowed")
+		return
+	}
 	memory,err:=s.api.GetMemory(r.Context(),id)
 	if err!=nil { s.writeCoreError(w,err,"get memory"); return }
 	if !principal.CanRead(memory.Scope) { writeError(w,http.StatusNotFound,"MEMORY_NOT_FOUND","memory not found"); return }
@@ -146,6 +153,7 @@ func (s *CoreServer) handleCoreMemory(w http.ResponseWriter,r *http.Request) {
 	case http.MethodGet:
 		writeJSON(w,http.StatusOK,memory)
 	case http.MethodPatch:
+		if !principal.CanWrite(memory.Scope) { writeError(w,http.StatusNotFound,"MEMORY_NOT_FOUND","memory not found"); return }
 		var req coreUpdateMemoryRequest
 		if err:=decodeCoreJSON(r,&req); err!=nil { writeError(w,http.StatusBadRequest,"INVALID_ARGUMENT","invalid JSON body"); return }
 		result,err:=s.api.UpdateMemory(r.Context(),id,coreapp.UpdateMemoryInput{
@@ -183,7 +191,11 @@ func decodeCoreJSON(r *http.Request,target any) error {
 	decoder:=json.NewDecoder(r.Body)
 	decoder.DisallowUnknownFields()
 	if err:=decoder.Decode(target); err!=nil { return err }
-	if decoder.More() { return errors.New("unexpected trailing JSON value") }
+	var trailing any
+	if err:=decoder.Decode(&trailing); !errors.Is(err,io.EOF) {
+		if err==nil { return errors.New("unexpected trailing JSON value") }
+		return err
+	}
 	return nil
 }
 

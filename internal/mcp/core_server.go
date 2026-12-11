@@ -29,6 +29,7 @@ type CoreServer struct {
 	authorizer httpapi.Authorizer
 	token string
 	in *bufio.Reader
+	input io.Reader
 	out io.Writer
 
 	initializeReceived bool
@@ -38,7 +39,7 @@ type CoreServer struct {
 }
 
 func NewCore(api application.API, authorizer httpapi.Authorizer, token string, in io.Reader, out io.Writer) *CoreServer {
-	return &CoreServer{api:api,authorizer:authorizer,token:token,in:bufio.NewReader(in),out:out}
+	return &CoreServer{api:api,authorizer:authorizer,token:token,in:bufio.NewReader(in),input:in,out:out}
 }
 
 func (s *CoreServer) Serve(ctx context.Context) error {
@@ -52,7 +53,7 @@ func (s *CoreServer) Serve(ctx context.Context) error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		line, err := s.readMessage()
+		line, err := s.readMessageContext(ctx)
 		if err != nil {
 			if errors.Is(err, io.EOF) { return nil }
 			return fmt.Errorf("read Core MCP stdio message: %w", err)
@@ -127,6 +128,33 @@ func validRPCRequestID(raw json.RawMessage) bool {
 		return true
 	default:
 		return false
+	}
+}
+
+
+type coreMCPReadResult struct {
+	line []byte
+	err  error
+}
+
+// readMessageContext keeps the server loop responsive to cancellation even
+// when the underlying stdin Read cannot itself be interrupted. If the input
+// is closable, it is closed as a best-effort way to stop the reader goroutine.
+func (s *CoreServer) readMessageContext(ctx context.Context) ([]byte, error) {
+	result := make(chan coreMCPReadResult, 1)
+	go func() {
+		line, err := s.readMessage()
+		result <- coreMCPReadResult{line: line, err: err}
+	}()
+
+	select {
+	case <-ctx.Done():
+		if closer, ok := s.input.(io.Closer); ok {
+			_ = closer.Close()
+		}
+		return nil, ctx.Err()
+	case read := <-result:
+		return read.line, read.err
 	}
 }
 

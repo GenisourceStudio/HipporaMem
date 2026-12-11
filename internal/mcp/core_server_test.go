@@ -9,7 +9,9 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	agentruntime "hippora/internal/agent/runtime"
 	appapi "hippora/internal/application"
@@ -820,5 +822,57 @@ func TestCoreMCPDeleteRequiresIdempotencyKey(t *testing.T) {
 	}
 	if api.deleted {
 		t.Fatal("delete without idempotency key reached Core API")
+	}
+}
+
+
+type blockingCoreMCPInput struct {
+	readStarted chan struct{}
+	closed      chan struct{}
+	once        sync.Once
+}
+
+func newBlockingCoreMCPInput() *blockingCoreMCPInput {
+	return &blockingCoreMCPInput{readStarted: make(chan struct{}), closed: make(chan struct{})}
+}
+
+func (r *blockingCoreMCPInput) Read([]byte) (int, error) {
+	select {
+	case <-r.readStarted:
+	default:
+		close(r.readStarted)
+	}
+	<-r.closed
+	return 0, os.ErrClosed
+}
+
+func (r *blockingCoreMCPInput) Close() error {
+	r.once.Do(func() { close(r.closed) })
+	return nil
+}
+
+func TestCoreMCPServeCancellationInterruptsBlockedStdinWait(t *testing.T) {
+	token, authorizer := coreMCPTransportCredentials(t)
+	input := newBlockingCoreMCPInput()
+	server := NewCore(&coreAPIFake{}, authorizer, token, input, &bytes.Buffer{})
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- server.Serve(ctx) }()
+
+	<-input.readStarted
+	cancel()
+	select {
+	case err := <-done:
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("Serve error=%v, want context.Canceled", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("Serve did not return after cancellation while stdin was blocked")
+	}
+
+	select {
+	case <-input.closed:
+	default:
+		t.Fatal("Serve did not close the closable stdin after cancellation")
 	}
 }

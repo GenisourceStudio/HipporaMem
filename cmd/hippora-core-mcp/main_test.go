@@ -1,13 +1,17 @@
 package main
 
 import (
+	"bufio"
 	"bytes"
 	"encoding/json"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
+	"time"
 
 	"hippora/internal/core/domain"
 	"hippora/internal/httpapi"
@@ -291,4 +295,126 @@ func TestCoreMCPSubprocessLoadsRotatedAndRevokedCredentialsOnRestart(t *testing.
 	}
 	assertRecall("revoked credential", rotatedToken, true)
 	assertRecall("unrevoked credential", keepAliveToken, false)
+}
+
+
+// This test runs only inside the signal-driven subprocess test. It exercises
+// main's real os.Stdin/os.Stdout/os.Stderr and signal.NotifyContext boundary.
+func TestCoreMCPSubprocessSignalEntrypoint(t *testing.T) {
+	if os.Getenv("HIPPORA_CORE_MCP_SIGNAL_SUBPROCESS") != "1" {
+		return
+	}
+	configPath := os.Getenv("HIPPORA_CORE_MCP_TEST_CONFIG")
+	os.Args = []string{"hippora-core-mcp", "--config", configPath}
+	main()
+	os.Exit(0)
+}
+
+func TestCoreMCPSubprocessExitsCleanlyOnSIGTERMWhileStdinIsBlocked(t *testing.T) {
+	configPath, token := coreMCPProcessFixture(t)
+	cmd := exec.Command(os.Args[0], "-test.run=^TestCoreMCPSubprocessSignalEntrypoint$")
+	cmd.Env = append(os.Environ(),
+		"HIPPORA_CORE_MCP_SIGNAL_SUBPROCESS=1",
+		"HIPPORA_CORE_MCP_TEST_CONFIG="+configPath,
+		"HIPPORA_AGENT_TOKEN="+token,
+	)
+
+	stdin, err := cmd.StdinPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	stderr, err := cmd.StderrPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		_ = stdin.Close()
+		if cmd.ProcessState == nil {
+			_ = cmd.Process.Kill()
+			_ = cmd.Wait()
+		}
+	}()
+
+	ready := make(chan error, 1)
+	go func() {
+		scanner := bufio.NewScanner(stderr)
+		for scanner.Scan() {
+			if strings.Contains(scanner.Text(), "Core MCP ready on stdio") {
+				ready <- nil
+				return
+			}
+		}
+		if err := scanner.Err(); err != nil {
+			ready <- err
+			return
+		}
+		ready <- io.EOF
+	}()
+
+	select {
+	case err := <-ready:
+		if err != nil {
+			t.Fatalf("Core MCP did not become ready: %v", err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("timed out waiting for Core MCP startup")
+	}
+
+	type stdoutResult struct {
+		data []byte
+		err  error
+	}
+	stdoutRead := make(chan stdoutResult, 1)
+	go func() {
+		data, err := io.ReadAll(stdout)
+		stdoutRead <- stdoutResult{data: data, err: err}
+	}()
+
+	// Keep the parent pipe open: only SIGTERM and the server's cancellation
+	// path can unblock the child's outstanding stdin read.
+	if err := cmd.Process.Signal(syscall.SIGTERM); err != nil {
+		t.Fatalf("send SIGTERM: %v", err)
+	}
+	wait := make(chan error, 1)
+	go func() { wait <- cmd.Wait() }()
+	select {
+	case err := <-wait:
+		if err != nil {
+			t.Fatalf("Core MCP did not exit cleanly after SIGTERM: %v", err)
+		}
+	case <-time.After(10 * time.Second):
+		_ = cmd.Process.Kill()
+		<-wait
+		t.Fatal("Core MCP did not stop after SIGTERM")
+	}
+
+	var protocolOutput []byte
+	select {
+	case result := <-stdoutRead:
+		if result.err != nil {
+			t.Fatalf("read child stdout: %v", result.err)
+		}
+		protocolOutput = result.data
+	case <-time.After(5 * time.Second):
+		t.Fatal("timed out collecting child stdout after shutdown")
+	}
+	if len(protocolOutput) != 0 {
+		t.Fatalf("signal shutdown with no in-flight request must not emit protocol output: %q", protocolOutput)
+	}
+
+	dbPath := filepath.Join(filepath.Dir(configPath), "core.db")
+	db, err := os.OpenFile(dbPath, os.O_RDWR, 0)
+	if err != nil {
+		t.Fatalf("Core database unavailable after signal shutdown: %v", err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
 }

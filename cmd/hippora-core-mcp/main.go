@@ -10,6 +10,8 @@ import (
 	"io"
 	"log/slog"
 	"os"
+	"os/signal"
+	"syscall"
 
 	"hippora/internal/config"
 	"hippora/internal/coreruntime"
@@ -18,15 +20,23 @@ import (
 )
 
 func main() {
-	if err := run(os.Args[1:], os.Stdin, os.Stdout, os.Stderr); err != nil {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	if err := runContext(ctx, os.Args[1:], os.Stdin, os.Stdout, os.Stderr); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
 }
 
-// run owns the complete process lifecycle while keeping process termination in
-// main. This makes startup, stdio shutdown, and resource cleanup testable.
-func run(args []string, stdin io.Reader, stdout, stderr io.Writer) (runErr error) {
+// run preserves the context-free entrypoint used by startup and transport tests.
+func run(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
+	return runContext(context.Background(), args, stdin, stdout, stderr)
+}
+
+// runContext owns the complete runtime lifecycle while allowing OS signals to
+// cancel startup and stdio serving without terminating the process mid-cleanup.
+func runContext(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer) (runErr error) {
 	flags := flag.NewFlagSet("hippora-core-mcp", flag.ContinueOnError)
 	flags.SetOutput(stderr)
 	configPath := flags.String("config", "", "path to config file (default: HIPPORA_CONFIG or ~/.hippora/config.yaml)")
@@ -57,7 +67,7 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) (runErr error
 		logger.Error("load Agent credential registry", "error", err)
 		return err
 	}
-	runtime, err := coreruntime.Open(context.Background(), cfg.CoreServer.DBPath)
+	runtime, err := coreruntime.Open(ctx, cfg.CoreServer.DBPath)
 	if err != nil {
 		err = fmt.Errorf("open Core runtime: %w", err)
 		logger.Error("open Core runtime", "error", err)
@@ -76,7 +86,10 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) (runErr error
 
 	logger.Info("Core MCP ready on stdio", "config", usedPath)
 	server := mcp.NewCore(runtime, authorizer, token, stdin, stdout)
-	if err := server.Serve(context.Background()); err != nil {
+	if err := server.Serve(ctx); err != nil {
+		if ctx.Err() != nil && errors.Is(err, ctx.Err()) {
+			return nil
+		}
 		return fmt.Errorf("serve Core MCP: %w", err)
 	}
 	return nil

@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"hippora/internal/application"
 	"hippora/internal/adapters/lexvec"
 	"hippora/internal/adapters/llm"
 	"hippora/internal/adapters/llmcore"
@@ -71,6 +72,7 @@ type Orchestrator struct {
 	vectorIndex *sqlitevector.Index
 	vectorAdapter *vectorroute.Adapter
 	retrieval *coreapp.RetrievalService
+	memories *coreapp.MemoryService
 	consolidation *consolidationapp.Service
 	planRepository *sqliteplan.Repository
 	runtime *agentruntime.Runtime
@@ -167,6 +169,7 @@ func Open(ctx context.Context,config Config)(*Orchestrator,error) {
 		vectorIndex:vectorIndex,
 		vectorAdapter:vectorAdapter,
 		retrieval:retrieval,
+		memories:memories,
 		consolidation:consolidationService,
 		planRepository:planRepository,
 		runtime:runtime,
@@ -372,6 +375,46 @@ func (o *Orchestrator) MarkConsolidationPlanStale(ctx context.Context, planID, r
 	defer o.mu.RUnlock()
 	if o.closed { return consolidationdomain.PlanRecord{},errors.New("Agent Orchestrator is closed") }
 	return o.consolidation.MarkPlanStale(ctx,planID,reason)
+}
+
+
+var _ application.API = (*Orchestrator)(nil)
+
+func (o *Orchestrator) CreateMemory(ctx context.Context, input coreapp.CreateMemoryInput) (coreapp.MemoryResult, error) {
+	if o == nil { return coreapp.MemoryResult{}, errors.New("Agent Orchestrator is nil") }
+	o.mu.RLock(); defer o.mu.RUnlock()
+	if o.closed { return coreapp.MemoryResult{}, errors.New("Agent Orchestrator is closed") }
+	return o.memories.Create(ctx, input)
+}
+func (o *Orchestrator) GetMemory(ctx context.Context, id domain.MemoryID) (domain.Memory, error) {
+	if o == nil { return domain.Memory{}, errors.New("Agent Orchestrator is nil") }
+	o.mu.RLock(); defer o.mu.RUnlock()
+	if o.closed { return domain.Memory{}, errors.New("Agent Orchestrator is closed") }
+	return o.memories.Get(ctx, id)
+}
+func (o *Orchestrator) UpdateMemory(ctx context.Context, id domain.MemoryID, input coreapp.UpdateMemoryInput) (coreapp.MemoryResult, error) {
+	if o == nil { return coreapp.MemoryResult{}, errors.New("Agent Orchestrator is nil") }
+	o.mu.RLock(); defer o.mu.RUnlock()
+	if o.closed { return coreapp.MemoryResult{}, errors.New("Agent Orchestrator is closed") }
+	return o.memories.Update(ctx, id, input)
+}
+func (o *Orchestrator) ArchiveMemory(ctx context.Context, id domain.MemoryID, key string) (coreapp.MemoryResult, error) {
+	if o == nil { return coreapp.MemoryResult{}, errors.New("Agent Orchestrator is nil") }
+	o.mu.RLock(); defer o.mu.RUnlock()
+	if o.closed { return coreapp.MemoryResult{}, errors.New("Agent Orchestrator is closed") }
+	return o.memories.Archive(ctx, id, key)
+}
+func (o *Orchestrator) RestoreMemory(ctx context.Context, id domain.MemoryID, key string) (coreapp.MemoryResult, error) {
+	if o == nil { return coreapp.MemoryResult{}, errors.New("Agent Orchestrator is nil") }
+	o.mu.RLock(); defer o.mu.RUnlock()
+	if o.closed { return coreapp.MemoryResult{}, errors.New("Agent Orchestrator is closed") }
+	return o.memories.Restore(ctx, id, key)
+}
+func (o *Orchestrator) DeleteMemory(ctx context.Context, id domain.MemoryID, key string) (coreapp.MemoryResult, error) {
+	if o == nil { return coreapp.MemoryResult{}, errors.New("Agent Orchestrator is nil") }
+	o.mu.RLock(); defer o.mu.RUnlock()
+	if o.closed { return coreapp.MemoryResult{}, errors.New("Agent Orchestrator is closed") }
+	return o.memories.Delete(ctx, id, key)
 }
 
 func (o *Orchestrator) Close() error {

@@ -168,6 +168,7 @@ func loadReproductionArchive(path string) ([]ReproductionArchiveRecord, error) {
 			record.ReportFile != record.ReproductionID+".json" ||
 			!validReproductionArchiveID(record.ReportSHA256) ||
 			strings.TrimSpace(record.OriginalDecisionID) == "" ||
+			strings.TrimSpace(record.ReasonCode) == "" ||
 			seen[record.ReproductionID] {
 			return nil, fmt.Errorf("invalid or duplicate archive manifest line %d", line)
 		}

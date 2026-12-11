@@ -176,9 +176,16 @@ func Load(explicitPath string) (Config, string, error) {
 		cfg.Storage.DBPath = filepath.Clean(filepath.Join(filepath.Dir(path), dbPath))
 	}
 
-	if coreDBPath := strings.TrimSpace(cfg.CoreServer.DBPath); coreDBPath != "" &&
-		!filepath.IsAbs(coreDBPath) && !strings.HasPrefix(coreDBPath, "file:") {
-		cfg.CoreServer.DBPath = filepath.Clean(filepath.Join(filepath.Dir(path), coreDBPath))
+	if coreDBPath := strings.TrimSpace(cfg.CoreServer.DBPath); coreDBPath != "" {
+		if coreDBPath == "~" || strings.HasPrefix(coreDBPath, "~/") {
+			home, homeErr := os.UserHomeDir()
+			if homeErr != nil { return cfg, "", fmt.Errorf("resolve Core database home: %w", homeErr) }
+			coreDBPath = filepath.Join(home, strings.TrimPrefix(coreDBPath, "~/"))
+		}
+		if !filepath.IsAbs(coreDBPath) && !strings.HasPrefix(coreDBPath, "file:") {
+			coreDBPath = filepath.Join(filepath.Dir(path), coreDBPath)
+		}
+		cfg.CoreServer.DBPath = filepath.Clean(coreDBPath)
 	}
 	if registryPath := strings.TrimSpace(cfg.CoreServer.CredentialRegistryPath); registryPath != "" {
 		if registryPath == "~" || strings.HasPrefix(registryPath, "~/") {

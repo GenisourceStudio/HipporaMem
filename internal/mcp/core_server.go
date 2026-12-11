@@ -9,12 +9,17 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"unicode/utf8"
 
 	"hippora/internal/application"
 	coreapp "hippora/internal/core/application"
 	"hippora/internal/core/domain"
 	"hippora/internal/httpapi"
 )
+
+const maxCoreMCPMessageBytes = 1 << 20
+
+var errCoreMCPMessageTooLarge = errors.New("Core MCP stdio message exceeds 1 MiB")
 
 // CoreServer exposes the canonical Core API over MCP stdio. Identity and
 // grants are resolved from the same protected credential registry as HTTP;
@@ -29,6 +34,7 @@ type CoreServer struct {
 	initializeReceived bool
 	initialized bool
 	preInitializationRequestSeen bool
+	writeErr error
 }
 
 func NewCore(api application.API, authorizer httpapi.Authorizer, token string, in io.Reader, out io.Writer) *CoreServer {
@@ -36,16 +42,29 @@ func NewCore(api application.API, authorizer httpapi.Authorizer, token string, i
 }
 
 func (s *CoreServer) Serve(ctx context.Context) error {
-	if s==nil || s.api==nil || s.authorizer==nil || strings.TrimSpace(s.token)=="" {
-		return errors.New("Core MCP requires an API, authorizer, and Agent token")
+	if s==nil || s.api==nil || s.authorizer==nil || strings.TrimSpace(s.token)=="" || s.in==nil || s.out==nil {
+		return errors.New("Core MCP requires an API, authorizer, Agent token, stdin, and stdout")
 	}
 	for {
-		line,err:=s.in.ReadBytes('\n')
-		if err!=nil {
-			if errors.Is(err,io.EOF) { return nil }
+		if s.writeErr != nil {
+			return fmt.Errorf("write Core MCP stdio response: %w", s.writeErr)
+		}
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		line, err := s.readMessage()
+		if err != nil {
+			if errors.Is(err, io.EOF) { return nil }
+			return fmt.Errorf("read Core MCP stdio message: %w", err)
+		}
+		if err := ctx.Err(); err != nil {
 			return err
 		}
 		var req rpcRequest
+		if !utf8.Valid(line) {
+			s.write(rpcResponse{JSONRPC:"2.0",ID:json.RawMessage("null"),Error:&rpcError{Code:-32700,Message:"parse error"}})
+			continue
+		}
 		if err:=json.Unmarshal(line,&req);err!=nil {
 			s.write(rpcResponse{JSONRPC:"2.0",ID:json.RawMessage("null"),Error:&rpcError{Code:-32700,Message:"parse error"}})
 			continue
@@ -64,6 +83,30 @@ func (s *CoreServer) Serve(ctx context.Context) error {
 			s.preInitializationRequestSeen = true
 		}
 		s.handle(ctx,req)
+	}
+}
+
+func (s *CoreServer) readMessage() ([]byte, error) {
+	var line []byte
+	for {
+		fragment, err := s.in.ReadSlice('\n')
+		if len(line)+len(fragment) > maxCoreMCPMessageBytes {
+			return nil, errCoreMCPMessageTooLarge
+		}
+		line = append(line, fragment...)
+		if err == nil {
+			return line, nil
+		}
+		if errors.Is(err, bufio.ErrBufferFull) {
+			continue
+		}
+		if errors.Is(err, io.EOF) {
+			if len(line) == 0 {
+				return nil, io.EOF
+			}
+			return nil, io.ErrUnexpectedEOF
+		}
+		return nil, err
 	}
 }
 
@@ -118,9 +161,23 @@ func (s *CoreServer) handle(ctx context.Context,req rpcRequest) {
 }
 
 func (s *CoreServer) write(resp rpcResponse) {
-	data,err:=json.Marshal(resp)
-	if err!=nil { return }
-	_,_=s.out.Write(append(data,'\n'))
+	if s.writeErr != nil {
+		return
+	}
+	data, err := json.Marshal(resp)
+	if err != nil {
+		s.writeErr = fmt.Errorf("marshal Core MCP response: %w", err)
+		return
+	}
+	data = append(data, '\n')
+	n, err := s.out.Write(data)
+	if err != nil {
+		s.writeErr = err
+		return
+	}
+	if n != len(data) {
+		s.writeErr = io.ErrShortWrite
+	}
 }
 
 func (s *CoreServer) tools() []tool {

@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -518,3 +519,87 @@ func TestCoreMCPRequiresInitializeAsFirstNonPingRequest(t *testing.T) {
 	}
 }
 
+
+type coreMCPFailingWriter struct { err error }
+func (w coreMCPFailingWriter) Write([]byte) (int, error) { return 0, w.err }
+
+type coreMCPShortWriter struct{}
+func (coreMCPShortWriter) Write(p []byte) (int, error) {
+	if len(p) == 0 { return 0, nil }
+	return len(p)-1, nil
+}
+
+func coreMCPTransportCredentials(t *testing.T) (string, httpapi.Authorizer) {
+	t.Helper()
+	registryDir := filepath.Join(t.TempDir(), "private")
+	if err := os.Mkdir(registryDir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(registryDir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	registry := filepath.Join(registryDir, "agents.json")
+	personal := domain.Scope{Type: domain.ScopePersonal}
+	token, err := httpapi.ProvisionCredential(registry, "transport-agent", []domain.Scope{personal}, []domain.Scope{personal})
+	if err != nil { t.Fatal(err) }
+	authorizer, err := httpapi.LoadFileAuthorizer(registry)
+	if err != nil { t.Fatal(err) }
+	return token, authorizer
+}
+
+func TestCoreMCPStdioRejectsOversizedAndTruncatedMessages(t *testing.T) {
+	token, authorizer := coreMCPTransportCredentials(t)
+	t.Run("oversized", func(t *testing.T) {
+		input := strings.NewReader(strings.Repeat("x", maxCoreMCPMessageBytes+1) + "\n")
+		server := NewCore(&coreAPIFake{}, authorizer, token, input, &bytes.Buffer{})
+		err := server.Serve(context.Background())
+		if !errors.Is(err, errCoreMCPMessageTooLarge) { t.Fatalf("Serve error=%v, want oversized message error", err) }
+	})
+	t.Run("truncated", func(t *testing.T) {
+		input := strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"ping"}`)
+		server := NewCore(&coreAPIFake{}, authorizer, token, input, &bytes.Buffer{})
+		err := server.Serve(context.Background())
+		if !errors.Is(err, io.ErrUnexpectedEOF) { t.Fatalf("Serve error=%v, want unexpected EOF", err) }
+	})
+}
+
+func TestCoreMCPStdioPropagatesOutputWriteFailures(t *testing.T) {
+	token, authorizer := coreMCPTransportCredentials(t)
+	input := `{"jsonrpc":"2.0","id":1,"method":"ping"}` + "\n"
+	t.Run("writer error", func(t *testing.T) {
+		writeErr := errors.New("broken stdout")
+		server := NewCore(&coreAPIFake{}, authorizer, token, strings.NewReader(input), coreMCPFailingWriter{err:writeErr})
+		err := server.Serve(context.Background())
+		if !errors.Is(err, writeErr) { t.Fatalf("Serve error=%v, want writer error", err) }
+	})
+	t.Run("short write", func(t *testing.T) {
+		server := NewCore(&coreAPIFake{}, authorizer, token, strings.NewReader(input), coreMCPShortWriter{})
+		err := server.Serve(context.Background())
+		if !errors.Is(err, io.ErrShortWrite) { t.Fatalf("Serve error=%v, want io.ErrShortWrite", err) }
+	})
+}
+
+func TestCoreMCPStdioHonorsCanceledContextBeforeReading(t *testing.T) {
+	token, authorizer := coreMCPTransportCredentials(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	var output bytes.Buffer
+	server := NewCore(&coreAPIFake{}, authorizer, token, strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"ping"}`+"\n"), &output)
+	err := server.Serve(ctx)
+	if !errors.Is(err, context.Canceled) { t.Fatalf("Serve error=%v, want context.Canceled", err) }
+	if output.Len() != 0 { t.Fatalf("canceled server wrote output: %s", output.String()) }
+}
+
+func TestCoreMCPStdioRejectsInvalidUTF8AsParseError(t *testing.T) {
+	token, authorizer := coreMCPTransportCredentials(t)
+	input := append([]byte{0xff, '\n'}, []byte(`{"jsonrpc":"2.0","id":1,"method":"ping"}`+"\n")...)
+	var output bytes.Buffer
+	server := NewCore(&coreAPIFake{}, authorizer, token, bytes.NewReader(input), &output)
+	if err := server.Serve(context.Background()); err != nil { t.Fatalf("Serve: %v", err) }
+	lines := strings.Split(strings.TrimSpace(output.String()), "\n")
+	if len(lines) != 2 { t.Fatalf("responses=%d, want parse error + ping: %s", len(lines), output.String()) }
+	var parseResponse map[string]any
+	if err := json.Unmarshal([]byte(lines[0]), &parseResponse); err != nil { t.Fatal(err) }
+	protocolError, ok := parseResponse["error"].(map[string]any)
+	if !ok || protocolError["code"] != float64(-32700) { t.Fatalf("invalid UTF-8 response=%#v", parseResponse) }
+}

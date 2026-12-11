@@ -658,8 +658,8 @@ func TestDecodeStrictArchiveJSONRejectsAmbiguousReproductionReports(t *testing.T
 	if err != nil {
 		t.Fatal(err)
 	}
-	duplicateKey := strings.TrimSuffix(string(valid), "}") + `,\"reason_code\":\"OVERRIDE\"}`
-	unknownField := strings.TrimSuffix(string(valid), "}") + `,\"unexpected_field\":true}`
+	duplicateKey := strings.TrimSuffix(string(valid), "}") + ",\"reason_code\":\"OVERRIDE\"}"
+	unknownField := strings.TrimSuffix(string(valid), "}") + ",\"unexpected_field\":true}"
 	trailingValue := string(valid) + ` {}`
 	tests := []struct {
 		name string

@@ -59,6 +59,7 @@ cmd/hippora 未增加 Core listener，也不会因配置中出现 core_server �
 ## 验证范围
 
 - Core Runtime 组合测试覆盖 Memory Create/Get、FTS5 Recall、关闭后拒绝请求，以及明确不支持 Agent Sync。
+- HTTP 集成测试覆盖 Registry 先于数据库加载、缺失/错误 Bearer Token 拒绝、有效 Token 认证、个人 Scope 写入，以及不同 Agent 之间的 Scope 隔离（项目 Scope 凭据不能检索个人记忆）。
 - Config 测试覆盖默认关闭、独立监听配置、相对路径解析和 Registry 的 home 路径展开。
-- CI 负责最终编译、测试与 vet 验收。
+- CI 负责最终编译、测试、vet 与 Race Detector 验收。
 - 本阶段尚不声称完成真实 Pi Agent 端到端联调。

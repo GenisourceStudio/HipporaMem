@@ -266,3 +266,71 @@ func TestCoreMCPUpdateArchiveRestoreRequireWritableScope(t *testing.T) {
 		t.Fatal("out-of-scope update unexpectedly succeeded")
 	}
 }
+
+
+func TestCoreMCPToolSchemasAreStrictAndMatchMutationContracts(t *testing.T) {
+	server := NewCore(&coreAPIFake{}, nil, "", nil, nil)
+	tools := server.tools()
+	if len(tools) != 7 { t.Fatalf("tool count=%d, want 7", len(tools)) }
+	byName := make(map[string]tool, len(tools))
+	for _, item := range tools { byName[item.Name] = item }
+	cases := []struct {
+		name string
+		required []string
+		properties []string
+	}{
+		{name:"hippora_core_update_memory", required:[]string{"memory_id","idempotency_key"}, properties:[]string{"content","type","importance","confidence","tags","entities","metadata","source_ref"}},
+		{name:"hippora_core_archive_memory", required:[]string{"memory_id","idempotency_key"}, properties:[]string{}},
+		{name:"hippora_core_restore_memory", required:[]string{"memory_id","idempotency_key"}, properties:[]string{}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			item, ok := byName[tc.name]; if !ok { t.Fatalf("missing tool %q", tc.name) }
+			schema := item.InputSchema
+			if schema["type"] != "object" || schema["additionalProperties"] != false { t.Fatalf("schema must be a strict object: %#v", schema) }
+			props, ok := schema["properties"].(map[string]any); if !ok { t.Fatalf("properties missing: %#v", schema) }
+			required, ok := schema["required"].([]string); if !ok { t.Fatalf("required fields missing or wrong type: %#v", schema["required"]) }
+			for _, name := range tc.required { found:=false; for _, got:=range required { if got==name { found=true } }; if !found { t.Errorf("required field %q missing: %v",name,required) } }
+			for _, name := range tc.properties { if _,ok:=props[name]; !ok { t.Errorf("property %q missing",name) } }
+			if _,ok:=props["memory_id"]; !ok { t.Error("memory_id property missing") }
+			if _,ok:=props["idempotency_key"]; !ok { t.Error("idempotency_key property missing") }
+		})
+	}
+}
+
+func TestCoreMCPServeMutationToolsAndStrictArgumentErrors(t *testing.T) {
+	registryDir := filepath.Join(t.TempDir(), "private")
+	if err := os.Mkdir(registryDir, 0700); err != nil { t.Fatal(err) }
+	registry := filepath.Join(registryDir, "agents.json")
+	personal := domain.Scope{Type:domain.ScopePersonal}
+	token, err := httpapi.ProvisionCredential(registry, "mutation-agent", []domain.Scope{personal}, []domain.Scope{personal})
+	if err != nil { t.Fatal(err) }
+	authorizer, err := httpapi.LoadFileAuthorizer(registry); if err != nil { t.Fatal(err) }
+	api := &coreAPIFake{memory:domain.Memory{ID:"memory-serve",Type:"fact",Content:"before",Scope:personal,Status:domain.MemoryActive}}
+	input := strings.Join([]string{
+		`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"hippora_core_update_memory","arguments":{"memory_id":"memory-serve","content":"after","idempotency_key":"update-serve"}}}`,
+		`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"hippora_core_archive_memory","arguments":{"memory_id":"memory-serve","idempotency_key":"archive-serve"}}}`,
+		`{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"hippora_core_restore_memory","arguments":{"memory_id":"memory-serve","idempotency_key":"restore-serve"}}}`,
+		`{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"hippora_core_update_memory","arguments":{"memory_id":"memory-serve","unexpected":true,"idempotency_key":"bad"}}}`,
+		`{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"hippora_core_archive_memory","arguments":{"memory_id":"memory-serve"}}}`,
+	}, "\n")+"\n"
+	var output bytes.Buffer
+	server:=NewCore(api,authorizer,token,strings.NewReader(input),&output)
+	if err:=server.Serve(context.Background());err!=nil { t.Fatalf("Serve: %v",err) }
+	lines:=strings.Split(strings.TrimSpace(output.String()),"\n")
+	if len(lines)!=5 { t.Fatalf("responses=%d, want 5: %s",len(lines),output.String()) }
+	for i,line:=range lines {
+		var response map[string]any
+		if err:=json.Unmarshal([]byte(line),&response);err!=nil { t.Fatalf("response %d invalid JSON: %v",i+1,err) }
+		if response["id"]!=float64(i+1) { t.Errorf("response %d id=%v",i+1,response["id"]) }
+		if i<3 {
+			result,ok:=response["result"].(map[string]any)
+			if !ok || result["isError"]==true { t.Errorf("mutation call %d failed: %#v",i+1,response) }
+		} else {
+			result,ok:=response["result"].(map[string]any)
+			if !ok || result["isError"]!=true { t.Errorf("invalid arguments call %d must return MCP isError: %#v",i+1,response) }
+			if _,ok:=response["error"];ok { t.Errorf("tool argument failure must not become JSON-RPC error: %#v",response) }
+		}
+	}
+	if !api.updated || !api.archived || !api.restored { t.Fatalf("mutation dispatch incomplete: updated=%v archived=%v restored=%v",api.updated,api.archived,api.restored) }
+}

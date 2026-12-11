@@ -17,20 +17,28 @@ import (
 
 const credentialRegistryVersion = 1
 
-// ProvisionCredential creates the first credential registry. The returned
-// token is shown to the caller once; only its SHA-256 digest is persisted.
+// ProvisionCredential adds a credential to the registry. The returned token
+// is shown to the caller once; only its SHA-256 digest is persisted.
 func ProvisionCredential(path, subject string, readable, writable []domain.Scope) (string, error) {
+	principal := Principal{Subject: subject, ReadableScopes: readable, WritableScopes: writable}
+	if err := principal.Validate(); err != nil { return "", fmt.Errorf("invalid principal: %w", err) }
+	registry := fileCredentialRegistry{Version: credentialRegistryVersion}
+	replace := false
 	if _, err := os.Lstat(path); err == nil {
-		return "", errors.New("credential registry already exists; use rotate or revoke explicitly")
+		var readErr error
+		registry, readErr = readCredentialRegistry(path)
+		if readErr != nil { return "", readErr }
+		replace = true
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return "", fmt.Errorf("inspect credential registry: %w", err)
 	}
-	principal := Principal{Subject: subject, ReadableScopes: readable, WritableScopes: writable}
-	if err := principal.Validate(); err != nil { return "", fmt.Errorf("invalid principal: %w", err) }
+	for _, existing := range registry.Credentials {
+		if existing.Subject == subject { return "", fmt.Errorf("credential subject %q already exists; use rotate", subject) }
+	}
 	token, credential, err := newFileCredential(subject, readable, writable)
 	if err != nil { return "", err }
-	registry := fileCredentialRegistry{Version: credentialRegistryVersion, Credentials: []fileCredential{credential}}
-	if err := writeCredentialRegistry(path, registry, false); err != nil { return "", err }
+	registry.Credentials = append(registry.Credentials, credential)
+	if err := writeCredentialRegistry(path, registry, replace); err != nil { return "", err }
 	return token, nil
 }
 

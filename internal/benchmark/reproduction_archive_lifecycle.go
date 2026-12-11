@@ -275,7 +275,7 @@ func VerifyReproductionRestore(outputDir string) (ReproductionRestoreVerificatio
 	}
 	seen := make(map[string]bool, len(manifest.Records))
 	for _, record := range manifest.Records {
-		if !validReproductionArchiveID(record.ReproductionID) || strings.TrimSpace(record.OriginalDecisionID) == "" || record.File != record.ReproductionID+".json" || seen[record.ReproductionID] || !validReproductionArchiveID(record.SHA256) || record.RecordedAt == "" {
+		if !validReproductionArchiveID(record.ReproductionID) || strings.TrimSpace(record.OriginalDecisionID) == "" || strings.TrimSpace(record.ReasonCode) == "" || record.File != record.ReproductionID+".json" || seen[record.ReproductionID] || !validReproductionArchiveID(record.SHA256) || record.RecordedAt == "" {
 			result.Failed++
 			result.Failures = append(result.Failures, "invalid or duplicate restore manifest record")
 			continue

@@ -104,8 +104,8 @@ func (s *CoreServer) tools() []tool {
 }
 
 func (s *CoreServer) call(ctx context.Context,req rpcRequest) {
-	var params toolCallParams
-	if err:=json.Unmarshal(req.Params,&params);err!=nil {
+	params,err:=parseToolCallParams(req.Params)
+	if err!=nil {
 		s.write(rpcResponse{JSONRPC:"2.0",ID:req.ID,Error:&rpcError{Code:-32602,Message:"invalid params"}});return
 	}
 	principal,err:=s.principal(ctx)
@@ -120,6 +120,28 @@ func (s *CoreServer) call(ctx context.Context,req rpcRequest) {
 	}
 	payload,_:=json.Marshal(result)
 	s.write(rpcResponse{JSONRPC:"2.0",ID:req.ID,Result:map[string]any{"content":[]map[string]any{{"type":"text","text":string(payload)}}}})
+}
+
+func parseToolCallParams(raw json.RawMessage) (toolCallParams,error) {
+	var params toolCallParams
+	var fields map[string]json.RawMessage
+	if len(raw)==0 || json.Unmarshal(raw,&fields)!=nil || fields==nil {
+		return params,errors.New("tools/call params must be an object")
+	}
+	nameRaw,ok:=fields["name"]
+	if !ok || json.Unmarshal(nameRaw,&params.Name)!=nil || strings.TrimSpace(params.Name)=="" {
+		return params,errors.New("tools/call name is required")
+	}
+	arguments,ok:=fields["arguments"]
+	if !ok {
+		return params,errors.New("tools/call arguments are required")
+	}
+	var argumentObject map[string]json.RawMessage
+	if json.Unmarshal(arguments,&argumentObject)!=nil || argumentObject==nil {
+		return params,errors.New("tools/call arguments must be an object")
+	}
+	params.Arguments=arguments
+	return params,nil
 }
 
 func (s *CoreServer) writeToolError(id json.RawMessage, err error) {

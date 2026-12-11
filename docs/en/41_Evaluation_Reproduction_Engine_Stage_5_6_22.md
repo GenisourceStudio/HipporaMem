@@ -314,3 +314,14 @@ Archive verification now requires every Reproduction record in the manifest to b
 A regression test creates an archive with two Reproduction records, tampers with its snapshot by removing one record and its corresponding ID, and verifies that the missing coverage is detected.
 
 This check guarantees complete reference coverage between the archive manifest and snapshot set. It does not cryptographically authenticate the original registry file contents.
+
+
+## Stage 5.6.39 — Archive Manifest Reason Code Integrity
+
+Archive Manifest records now require a non-empty `reason_code` in addition to the existing schema, identity, digest, status, and timestamp checks.
+
+- Whitespace-only reason codes are rejected while loading the manifest, before report verification or snapshot alignment.
+- A regression case mutates a valid record's reason code to whitespace and confirms archive verification rejects the malformed manifest.
+- The rule preserves the report-to-manifest identity check: a valid reason code must still match the archived Reproduction Report.
+
+This is schema and internal-consistency validation. It does not authenticate who created or modified the archive.

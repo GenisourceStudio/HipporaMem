@@ -180,3 +180,31 @@ func TestCoreMCPServeRejectsMalformedToolParamsAsJSONRPCInvalidParams(t *testing
 	protocolError, ok := response["error"].(map[string]any)
 	if !ok || protocolError["code"] != float64(-32602) { t.Fatalf("expected JSON-RPC invalid params, got %#v", response) }
 }
+
+func TestParseToolCallParamsRequiresObjectNameAndArguments(t *testing.T) {
+	cases := []struct {
+		name string
+		raw string
+		wantErr bool
+	}{
+		{name:"null params",raw:`null`,wantErr:true},
+		{name:"array params",raw:`[]`,wantErr:true},
+		{name:"missing name",raw:`{"arguments":{}}`,wantErr:true},
+		{name:"empty name",raw:`{"name":" ","arguments":{}}`,wantErr:true},
+		{name:"missing arguments",raw:`{"name":"hippora_core_recall"}`,wantErr:true},
+		{name:"null arguments",raw:`{"name":"hippora_core_recall","arguments":null}`,wantErr:true},
+		{name:"scalar arguments",raw:`{"name":"hippora_core_recall","arguments":"bad"}`,wantErr:true},
+		{name:"valid call",raw:`{"name":"hippora_core_recall","arguments":{"query":"hello"}}`},
+	}
+	for _,tc:=range cases {
+		t.Run(tc.name,func(t *testing.T) {
+			params,err:=parseToolCallParams(json.RawMessage(tc.raw))
+				if tc.wantErr {
+					if err==nil { t.Fatalf("parseToolCallParams(%s) unexpectedly succeeded: %+v",tc.raw,params) }
+					return
+				}
+				if err!=nil { t.Fatalf("parseToolCallParams(%s): %v",tc.raw,err) }
+				if params.Name!="hippora_core_recall" || len(params.Arguments)==0 { t.Fatalf("unexpected params: %+v",params) }
+		})
+	}
+}

@@ -645,3 +645,36 @@ func TestDecodeStrictArchiveJSONRejectsTrailingValues(t *testing.T) {
 		t.Fatal("expected trailing JSON value to be rejected")
 	}
 }
+
+
+func TestDecodeStrictArchiveJSONRejectsAmbiguousReproductionReports(t *testing.T) {
+	base := ReproductionReport{
+		SchemaVersion: ReproductionReportSchemaVersion,
+		OriginalDecisionID: "decision-strict-report",
+		Status: ReproductionIdentical,
+		ReasonCode: "REPLAY_MATCHED",
+	}
+	valid, err := json.Marshal(base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	duplicateKey := strings.TrimSuffix(string(valid), "}") + `,\"reason_code\":\"OVERRIDE\"}`
+	unknownField := strings.TrimSuffix(string(valid), "}") + `,\"unexpected_field\":true}`
+	trailingValue := string(valid) + ` {}`
+	tests := []struct {
+		name string
+		data []byte
+	}{
+		{name: "duplicate key", data: []byte(duplicateKey)},
+		{name: "unknown field", data: []byte(unknownField)},
+		{name: "trailing JSON value", data: []byte(trailingValue)},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			var report ReproductionReport
+			if err := decodeStrictArchiveJSON(tc.data, &report); err == nil {
+				t.Fatal("expected strict reproduction report parsing to reject ambiguous JSON")
+			}
+		})
+	}
+}

@@ -372,3 +372,9 @@ Restore verification now rejects Restore Manifest records whose Reason Code is e
 A regression test restores a valid archive, changes the Restore Manifest Reason Code to whitespace, and confirms that verification reports the record as failed.
 
 This is schema and internal-consistency validation only. It does not provide signatures, source-actor authentication, or protection against an administrator who can rewrite both reports and manifests.
+
+## Stage 5.6.44 — Restore Manifest Reason Code Boundary Coverage
+
+扩展 Restore Manifest Reason Code 的回归测试边界：分别验证空字符串和仅包含空格、制表符及换行符的值都会被拒绝。两种输入均通过真实 Archive → Restore 流程生成合法恢复目录后再篡改 Manifest，确保测试验证的是 Restore schema 校验，而不是无效 fixture。
+
+本阶段仅补齐 Stage 5.6.43 已实现规则的独立边界覆盖，不改变运行时行为、Manifest Schema Version 或恢复流程。

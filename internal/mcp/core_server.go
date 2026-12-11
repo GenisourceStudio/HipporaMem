@@ -25,6 +25,10 @@ type CoreServer struct {
 	token string
 	in *bufio.Reader
 	out io.Writer
+
+	initializeReceived bool
+	initialized bool
+	preInitializationRequestSeen bool
 }
 
 func NewCore(api application.API, authorizer httpapi.Authorizer, token string, in io.Reader, out io.Writer) *CoreServer {
@@ -46,10 +50,18 @@ func (s *CoreServer) Serve(ctx context.Context) error {
 			s.write(rpcResponse{JSONRPC:"2.0",ID:json.RawMessage("null"),Error:&rpcError{Code:-32700,Message:"parse error"}})
 			continue
 		}
-		if len(req.ID)==0 { continue }
+		if len(req.ID)==0 {
+			if req.JSONRPC == "2.0" && req.Method == "notifications/initialized" && s.initializeReceived {
+				s.initialized = true
+			}
+			continue
+		}
 		if req.JSONRPC!="2.0" || strings.TrimSpace(req.Method)=="" {
 			s.write(rpcResponse{JSONRPC:"2.0",ID:req.ID,Error:&rpcError{Code:-32600,Message:"invalid request"}})
 			continue
+		}
+		if req.Method != "ping" && req.Method != "initialize" && !s.initializeReceived {
+			s.preInitializationRequestSeen = true
 		}
 		s.handle(ctx,req)
 	}
@@ -64,18 +76,41 @@ func (s *CoreServer) principal(ctx context.Context)(httpapi.Principal,error) {
 func (s *CoreServer) handle(ctx context.Context,req rpcRequest) {
 	switch req.Method {
 	case "initialize":
+		if s.initializeReceived || s.preInitializationRequestSeen {
+			s.write(rpcResponse{JSONRPC:"2.0",ID:req.ID,Error:&rpcError{Code:-32600,Message:"initialize must be the first request"}})
+			return
+		}
+		var params struct {
+			ProtocolVersion string `json:"protocolVersion"`
+			Capabilities map[string]json.RawMessage `json:"capabilities"`
+			ClientInfo struct {
+				Name string `json:"name"`
+				Version string `json:"version"`
+			} `json:"clientInfo"`
+		}
+		if err := json.Unmarshal(req.Params, &params); err != nil || strings.TrimSpace(params.ProtocolVersion) == "" || params.Capabilities == nil || strings.TrimSpace(params.ClientInfo.Name) == "" || strings.TrimSpace(params.ClientInfo.Version) == "" {
+			s.write(rpcResponse{JSONRPC:"2.0",ID:req.ID,Error:&rpcError{Code:-32602,Message:"invalid initialize params"}})
+			return
+		}
+		s.initializeReceived = true
 		s.write(rpcResponse{JSONRPC:"2.0",ID:req.ID,Result:map[string]any{
 			"protocolVersion":"2024-11-05",
 			"capabilities":map[string]any{"tools":map[string]any{}},
 			"serverInfo":map[string]any{"name":"hippora-core","version":"0.2.0"},
 		}})
 	case "notifications/initialized":
-		return
+		s.write(rpcResponse{JSONRPC:"2.0",ID:req.ID,Error:&rpcError{Code:-32600,Message:"initialized must be sent as a notification"}})
 	case "ping":
 		s.write(rpcResponse{JSONRPC:"2.0",ID:req.ID,Result:map[string]any{}})
-	case "tools/list":
-		s.write(rpcResponse{JSONRPC:"2.0",ID:req.ID,Result:map[string]any{"tools":s.tools()}})
-	case "tools/call":
+	case "tools/list", "tools/call":
+		if !s.initialized {
+			s.write(rpcResponse{JSONRPC:"2.0",ID:req.ID,Error:&rpcError{Code:-32600,Message:"server not initialized"}})
+			return
+		}
+		if req.Method == "tools/list" {
+			s.write(rpcResponse{JSONRPC:"2.0",ID:req.ID,Result:map[string]any{"tools":s.tools()}})
+			return
+		}
 		s.call(ctx,req)
 	default:
 		s.write(rpcResponse{JSONRPC:"2.0",ID:req.ID,Error:&rpcError{Code:-32601,Message:"method not found"}})

@@ -18,6 +18,13 @@ import (
 	"hippora/internal/httpapi"
 )
 
+func coreMCPInitializedMessages() []string {
+	return []string{
+		`{"jsonrpc":"2.0","id":90,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}`,
+		`{"jsonrpc":"2.0","method":"notifications/initialized"}`,
+	}
+}
+
 type coreAPIFake struct {
 	recallInput coreapp.RetrievalInput
 	created coreapp.CreateMemoryInput
@@ -184,12 +191,14 @@ func TestCoreMCPServeRejectsMalformedToolParamsAsJSONRPCInvalidParams(t *testing
 	authorizer, err := httpapi.LoadFileAuthorizer(registry)
 	if err != nil { t.Fatal(err) }
 
-	input := `{"jsonrpc":"2.0","id":7,"method":"tools/call","params":null}` + "\n"
+	input := strings.Join(append(coreMCPInitializedMessages(), `{"jsonrpc":"2.0","id":7,"method":"tools/call","params":null}`), "\n") + "\n"
 	var output bytes.Buffer
 	server := NewCore(&coreAPIFake{}, authorizer, token, strings.NewReader(input), &output)
 	if err := server.Serve(context.Background()); err != nil { t.Fatal(err) }
 	var response map[string]any
-	if err := json.Unmarshal(bytes.TrimSpace(output.Bytes()), &response); err != nil { t.Fatal(err) }
+	lines := strings.Split(strings.TrimSpace(output.String()), "\n")
+	if len(lines) != 2 { t.Fatalf("responses=%d, want initialize + invalid params", len(lines)) }
+	if err := json.Unmarshal([]byte(lines[1]), &response); err != nil { t.Fatal(err) }
 	protocolError, ok := response["error"].(map[string]any)
 	if !ok || protocolError["code"] != float64(-32602) { t.Fatalf("expected JSON-RPC invalid params, got %#v", response) }
 }
@@ -307,17 +316,18 @@ func TestCoreMCPServeMutationToolsAndStrictArgumentErrors(t *testing.T) {
 	if err != nil { t.Fatal(err) }
 	authorizer, err := httpapi.LoadFileAuthorizer(registry); if err != nil { t.Fatal(err) }
 	api := &coreAPIFake{memory:domain.Memory{ID:"memory-serve",Type:"fact",Content:"before",Scope:personal,Status:domain.MemoryActive}}
-	input := strings.Join([]string{
+	input := strings.Join(append(coreMCPInitializedMessages(), []string{
 		`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"hippora_core_update_memory","arguments":{"memory_id":"memory-serve","content":"after","idempotency_key":"update-serve"}}}`,
 		`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"hippora_core_archive_memory","arguments":{"memory_id":"memory-serve","idempotency_key":"archive-serve"}}}`,
 		`{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"hippora_core_restore_memory","arguments":{"memory_id":"memory-serve","idempotency_key":"restore-serve"}}}`,
 		`{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"hippora_core_update_memory","arguments":{"memory_id":"memory-serve","unexpected":true,"idempotency_key":"bad"}}}`,
 		`{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"hippora_core_archive_memory","arguments":{"memory_id":"memory-serve"}}}`,
-	}, "\n")+"\n"
+	}...), "\n")+"\n"
 	var output bytes.Buffer
 	server:=NewCore(api,authorizer,token,strings.NewReader(input),&output)
 	if err:=server.Serve(context.Background());err!=nil { t.Fatalf("Serve: %v",err) }
 	lines:=strings.Split(strings.TrimSpace(output.String()),"\n")
+	if len(lines)>0 { lines = lines[1:] } // discard initialize response; notification has no response
 	if len(lines)!=5 { t.Fatalf("responses=%d, want 5: %s",len(lines),output.String()) }
 	for i,line:=range lines {
 		var response map[string]any
@@ -372,12 +382,14 @@ func TestCoreMCPServeAuthenticationFailureIsSanitized(t *testing.T) {
 	_,err:=httpapi.ProvisionCredential(registry,"valid-agent",[]domain.Scope{personal},[]domain.Scope{personal})
 	if err!=nil { t.Fatal(err) }
 	authorizer,err:=httpapi.LoadFileAuthorizer(registry);if err!=nil { t.Fatal(err) }
-	input:=`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"hippora_core_recall","arguments":{"query":"secret"}}}`+"\n"
+	input:=strings.Join(append(coreMCPInitializedMessages(), `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"hippora_core_recall","arguments":{"query":"secret"}}}`),"\n")+"\n"
 	var output bytes.Buffer
 	server:=NewCore(&coreAPIFake{},authorizer,"invalid-token",strings.NewReader(input),&output)
 	if err:=server.Serve(context.Background());err!=nil { t.Fatal(err) }
 	var response map[string]any
-	if err:=json.Unmarshal(bytes.TrimSpace(output.Bytes()),&response);err!=nil { t.Fatal(err) }
+	lines:=strings.Split(strings.TrimSpace(output.String()),"\n")
+	if len(lines)!=2 { t.Fatalf("responses=%d, want initialize + tool error",len(lines)) }
+	if err:=json.Unmarshal([]byte(lines[1]),&response);err!=nil { t.Fatal(err) }
 	result,ok:=response["result"].(map[string]any)
 	if !ok || result["isError"]!=true { t.Fatalf("expected MCP tool error, got %#v",response) }
 	content:=result["content"].([]any)
@@ -397,6 +409,7 @@ func TestCoreMCPAdvertisesOnlyToolsAndRejectsUnsupportedCapabilities(t *testing.
 	if err != nil { t.Fatal(err) }
 	input := strings.Join([]string{
 		`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}`,
+		`{"jsonrpc":"2.0","method":"notifications/initialized"}`,
 		`{"jsonrpc":"2.0","id":2,"method":"resources/list"}`,
 		`{"jsonrpc":"2.0","id":3,"method":"resources/read","params":{"uri":"hippora://memory/example"}}`,
 		`{"jsonrpc":"2.0","id":4,"method":"prompts/list"}`,
@@ -421,3 +434,87 @@ func TestCoreMCPAdvertisesOnlyToolsAndRejectsUnsupportedCapabilities(t *testing.
 		}
 	}
 }
+
+func TestCoreMCPLifecycleNegotiatesVersionAndEnforcesInitialization(t *testing.T) {
+	registryDir := filepath.Join(t.TempDir(), "private")
+	if err := os.Mkdir(registryDir, 0700); err != nil { t.Fatal(err) }
+	registry := filepath.Join(registryDir, "agents.json")
+	personal := domain.Scope{Type: domain.ScopePersonal}
+	token, err := httpapi.ProvisionCredential(registry, "lifecycle-agent", []domain.Scope{personal}, []domain.Scope{personal})
+	if err != nil { t.Fatal(err) }
+	authorizer, err := httpapi.LoadFileAuthorizer(registry)
+	if err != nil { t.Fatal(err) }
+	input := strings.Join([]string{
+		`{"jsonrpc":"2.0","id":1,"method":"ping"}`,
+		`{"jsonrpc":"2.0","id":2,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}`,
+		`{"jsonrpc":"2.0","id":3,"method":"tools/list"}`,
+		`{"jsonrpc":"2.0","method":"notifications/initialized"}`,
+		`{"jsonrpc":"2.0","id":4,"method":"tools/list"}`,
+		`{"jsonrpc":"2.0","id":5,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}`,
+	}, "\n") + "\n"
+	var output bytes.Buffer
+	server := NewCore(&coreAPIFake{}, authorizer, token, strings.NewReader(input), &output)
+	if err := server.Serve(context.Background()); err != nil { t.Fatalf("Serve: %v", err) }
+	lines := strings.Split(strings.TrimSpace(output.String()), "\n")
+	if len(lines) != 5 { t.Fatalf("responses=%d, want 5 (initialized notification has no response): %s", len(lines), output.String()) }
+	responses := make([]map[string]any, len(lines))
+	for i, line := range lines {
+		if err := json.Unmarshal([]byte(line), &responses[i]); err != nil { t.Fatalf("response %d: %v", i, err) }
+	}
+	if _, ok := responses[0]["result"].(map[string]any); !ok { t.Fatalf("ping before initialize must succeed: %#v", responses[0]) }
+	preInitError, ok := responses[2]["error"].(map[string]any)
+	if !ok || preInitError["code"] != float64(-32600) { t.Fatalf("tools/list before initialized notification must fail: %#v", responses[2]) }
+	initialize := responses[1]["result"].(map[string]any)
+	if initialize["protocolVersion"] != "2024-11-05" { t.Fatalf("server must select its supported version, got %#v", initialize) }
+	if _, ok := responses[3]["result"].(map[string]any); !ok { t.Fatalf("tools/list after initialized notification must succeed: %#v", responses[3]) }
+	duplicateError, ok := responses[4]["error"].(map[string]any)
+	if !ok || duplicateError["code"] != float64(-32600) { t.Fatalf("duplicate initialize must be rejected: %#v", responses[4]) }
+}
+
+
+func TestCoreMCPRejectsMalformedInitializeParams(t *testing.T) {
+	registryDir := filepath.Join(t.TempDir(), "private")
+	if err := os.Mkdir(registryDir, 0700); err != nil { t.Fatal(err) }
+	registry := filepath.Join(registryDir, "agents.json")
+	personal := domain.Scope{Type: domain.ScopePersonal}
+	token, err := httpapi.ProvisionCredential(registry, "invalid-init-agent", []domain.Scope{personal}, []domain.Scope{personal})
+	if err != nil { t.Fatal(err) }
+	authorizer, err := httpapi.LoadFileAuthorizer(registry)
+	if err != nil { t.Fatal(err) }
+	input := `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{}}}` + "\n"
+	var output bytes.Buffer
+	server := NewCore(&coreAPIFake{}, authorizer, token, strings.NewReader(input), &output)
+	if err := server.Serve(context.Background()); err != nil { t.Fatal(err) }
+	var response map[string]any
+	if err := json.Unmarshal(bytes.TrimSpace(output.Bytes()), &response); err != nil { t.Fatal(err) }
+	protocolError, ok := response["error"].(map[string]any)
+	if !ok || protocolError["code"] != float64(-32602) { t.Fatalf("expected invalid initialize params, got %#v", response) }
+}
+
+
+func TestCoreMCPRequiresInitializeAsFirstNonPingRequest(t *testing.T) {
+	registryDir := filepath.Join(t.TempDir(), "private")
+	if err := os.Mkdir(registryDir, 0700); err != nil { t.Fatal(err) }
+	registry := filepath.Join(registryDir, "agents.json")
+	personal := domain.Scope{Type: domain.ScopePersonal}
+	token, err := httpapi.ProvisionCredential(registry, "early-request-agent", []domain.Scope{personal}, []domain.Scope{personal})
+	if err != nil { t.Fatal(err) }
+	authorizer, err := httpapi.LoadFileAuthorizer(registry)
+	if err != nil { t.Fatal(err) }
+	input := strings.Join([]string{
+		`{"jsonrpc":"2.0","id":1,"method":"tools/list"}`,
+		`{"jsonrpc":"2.0","id":2,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}`,
+	}, "\n") + "\n"
+	var output bytes.Buffer
+	server := NewCore(&coreAPIFake{}, authorizer, token, strings.NewReader(input), &output)
+	if err := server.Serve(context.Background()); err != nil { t.Fatal(err) }
+	lines := strings.Split(strings.TrimSpace(output.String()), "\n")
+	if len(lines) != 2 { t.Fatalf("responses=%d, want 2", len(lines)) }
+	for _, line := range lines {
+		var response map[string]any
+		if err := json.Unmarshal([]byte(line), &response); err != nil { t.Fatal(err) }
+		protocolError, ok := response["error"].(map[string]any)
+		if !ok || protocolError["code"] != float64(-32600) { t.Errorf("initialize must be the first non-ping request: %#v", response) }
+	}
+}
+

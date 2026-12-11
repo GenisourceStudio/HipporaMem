@@ -281,30 +281,112 @@ func TestCoreMCPUpdateArchiveRestoreRequireWritableScope(t *testing.T) {
 func TestCoreMCPToolSchemasAreStrictAndMatchMutationContracts(t *testing.T) {
 	server := NewCore(&coreAPIFake{}, nil, "", nil, nil)
 	tools := server.tools()
-	if len(tools) != 7 { t.Fatalf("tool count=%d, want 7", len(tools)) }
+	if len(tools) != 7 {
+		t.Fatalf("tool count=%d, want 7", len(tools))
+	}
 	byName := make(map[string]tool, len(tools))
-	for _, item := range tools { byName[item.Name] = item }
+	for _, item := range tools {
+		byName[item.Name] = item
+	}
 	cases := []struct {
-		name string
-		required []string
-		properties []string
+		name       string
+		required   []string
+		properties map[string]string
 	}{
-		{name:"hippora_core_update_memory", required:[]string{"memory_id","idempotency_key"}, properties:[]string{"content","type","importance","confidence","tags","entities","metadata","source_ref"}},
-		{name:"hippora_core_archive_memory", required:[]string{"memory_id","idempotency_key"}, properties:[]string{}},
-		{name:"hippora_core_restore_memory", required:[]string{"memory_id","idempotency_key"}, properties:[]string{}},
+		{name: "hippora_core_recall", required: []string{"query"}, properties: map[string]string{
+			"query": "string", "top_k": "integer",
+		}},
+		{name: "hippora_core_create_memory", required: []string{"type", "content", "scope", "idempotency_key"}, properties: map[string]string{
+			"type": "string", "content": "string", "scope": "object", "importance": "number",
+			"confidence": "number", "idempotency_key": "string",
+		}},
+		{name: "hippora_core_get_memory", required: []string{"memory_id"}, properties: map[string]string{
+			"memory_id": "string",
+		}},
+		{name: "hippora_core_update_memory", required: []string{"memory_id", "idempotency_key"}, properties: map[string]string{
+			"memory_id": "string", "content": "string", "type": "string", "importance": "number",
+			"confidence": "number", "tags": "array", "entities": "array", "metadata": "object",
+			"source_ref": "string", "idempotency_key": "string",
+		}},
+		{name: "hippora_core_archive_memory", required: []string{"memory_id", "idempotency_key"}, properties: map[string]string{
+			"memory_id": "string", "idempotency_key": "string",
+		}},
+		{name: "hippora_core_restore_memory", required: []string{"memory_id", "idempotency_key"}, properties: map[string]string{
+			"memory_id": "string", "idempotency_key": "string",
+		}},
+		{name: "hippora_core_delete_memory", required: []string{"memory_id", "idempotency_key"}, properties: map[string]string{
+			"memory_id": "string", "idempotency_key": "string",
+		}},
+	}
+	if len(byName) != len(cases) {
+		t.Fatalf("advertised unique tool count=%d, want %d", len(byName), len(cases))
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			item, ok := byName[tc.name]; if !ok { t.Fatalf("missing tool %q", tc.name) }
+			item, ok := byName[tc.name]
+			if !ok {
+				t.Fatalf("missing tool %q", tc.name)
+			}
 			schema := item.InputSchema
-			if schema["type"] != "object" || schema["additionalProperties"] != false { t.Fatalf("schema must be a strict object: %#v", schema) }
-			props, ok := schema["properties"].(map[string]any); if !ok { t.Fatalf("properties missing: %#v", schema) }
-			required, ok := schema["required"].([]string); if !ok { t.Fatalf("required fields missing or wrong type: %#v", schema["required"]) }
-			for _, name := range tc.required { found:=false; for _, got:=range required { if got==name { found=true } }; if !found { t.Errorf("required field %q missing: %v",name,required) } }
-			for _, name := range tc.properties { if _,ok:=props[name]; !ok { t.Errorf("property %q missing",name) } }
-			if _,ok:=props["memory_id"]; !ok { t.Error("memory_id property missing") }
-			if _,ok:=props["idempotency_key"]; !ok { t.Error("idempotency_key property missing") }
+			if schema["type"] != "object" || schema["additionalProperties"] != false {
+				t.Fatalf("schema must be a strict object: %#v", schema)
+			}
+			props, ok := schema["properties"].(map[string]any)
+			if !ok {
+				t.Fatalf("properties missing: %#v", schema)
+			}
+			if len(props) != len(tc.properties) {
+				t.Fatalf("property count=%d, want %d: %#v", len(props), len(tc.properties), props)
+			}
+			for name, wantType := range tc.properties {
+				property, ok := props[name].(map[string]any)
+				if !ok {
+					t.Errorf("property %q missing or not an object: %#v", name, props[name])
+					continue
+				}
+				if property["type"] != wantType {
+					t.Errorf("property %q type=%v, want %q", name, property["type"], wantType)
+				}
+			}
+			required, ok := schema["required"].([]string)
+			if !ok {
+				t.Fatalf("required fields missing or wrong type: %#v", schema["required"])
+			}
+			if len(required) != len(tc.required) {
+				t.Fatalf("required fields=%v, want exactly %v", required, tc.required)
+			}
+			requiredSet := make(map[string]bool, len(required))
+			for _, name := range required {
+				if requiredSet[name] {
+					t.Errorf("required field %q is duplicated", name)
+				}
+				requiredSet[name] = true
+			}
+			for _, name := range tc.required {
+				if !requiredSet[name] {
+					t.Errorf("required field %q missing: %v", name, required)
+				}
+			}
 		})
+	}
+
+	// The create tool's nested Scope object is strict as well; callers must
+	// provide a recognized scope type and cannot smuggle arbitrary fields.
+	createSchema := byName["hippora_core_create_memory"].InputSchema
+	createProperties := createSchema["properties"].(map[string]any)
+	scopeSchema := createProperties["scope"].(map[string]any)
+	if scopeSchema["type"] != "object" || scopeSchema["additionalProperties"] != false {
+		t.Fatalf("scope schema must be a strict object: %#v", scopeSchema)
+	}
+	scopeProperties := scopeSchema["properties"].(map[string]any)
+	scopeType := scopeProperties["type"].(map[string]any)
+	enum, ok := scopeType["enum"].([]string)
+	if !ok || len(enum) != 3 {
+		t.Fatalf("scope type enum=%#v, want personal/project/agent_private", scopeType["enum"])
+	}
+	scopeRequired, ok := scopeSchema["required"].([]string)
+	if !ok || len(scopeRequired) != 1 || scopeRequired[0] != "type" {
+		t.Fatalf("scope required=%#v, want [type]", scopeSchema["required"])
 	}
 }
 

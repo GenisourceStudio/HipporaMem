@@ -338,3 +338,17 @@ This is schema and internal-consistency validation. It does not authenticate who
 - 新增回归测试覆盖 Manifest / Snapshot 的重复 Key、未知字段，以及尾随 JSON 值。
 
 该阶段收紧归档输入格式，不改变 Archive Schema Version 或生命周期。此类解析与一致性校验仍不构成数字签名、来源主体认证或防恶意管理员篡改保证。
+
+
+## Stage 5.6.41 — Archive Reproduction Report Strict Parsing
+
+Archive verification now parses each archived Reproduction Report with the same strict JSON rules as its Manifest and Registry Snapshots:
+
+- Duplicate object keys are rejected.
+- Unknown fields are rejected.
+- Additional JSON values after the report document are rejected.
+- Report schema and identity consistency checks continue to run after strict decoding.
+
+Regression tests cover duplicate keys, unknown fields, and trailing JSON values in Reproduction Report payloads. This prevents ambiguous report interpretation during archive verification without changing the report or archive schema versions.
+
+These checks provide parsing and internal-consistency guarantees only; they do not provide digital signatures, source-actor authentication, or protection against a malicious administrator.

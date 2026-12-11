@@ -160,7 +160,7 @@ func TestCoreMCPServeStdioLifecycleAndToolResults(t *testing.T) {
 	initialize := responses[0]["result"].(map[string]any)
 	if initialize["protocolVersion"] != "2024-11-05" { t.Fatalf("unexpected initialize result: %#v", initialize) }
 	list := responses[2]["result"].(map[string]any)
-	if len(list["tools"].([]any)) != 4 { t.Fatalf("expected four advertised tools: %#v", list) }
+	if len(list["tools"].([]any)) != 7 { t.Fatalf("expected seven advertised tools: %#v", list) }
 
 	failedCall := responses[3]
 	failedResult, ok := failedCall["result"].(map[string]any)

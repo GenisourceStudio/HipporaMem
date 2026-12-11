@@ -4,33 +4,80 @@ package main
 
 import (
 	"context"
+	"errors"
 	"flag"
+	"fmt"
+	"io"
 	"log/slog"
 	"os"
 
-	"hippora/internal/coreruntime"
 	"hippora/internal/config"
+	"hippora/internal/coreruntime"
 	"hippora/internal/httpapi"
 	"hippora/internal/mcp"
 )
 
 func main() {
-	configPath:=flag.String("config","","path to config file (default: HIPPORA_CONFIG or ~/.hippora/config.yaml)")
-	flag.Parse()
-	logger:=slog.New(slog.NewTextHandler(os.Stderr,nil))
-	cfg,usedPath,err:=config.Load(*configPath)
-	if err!=nil {logger.Error("load config","error",err);os.Exit(1)}
-	if err:=coreruntime.ValidateHTTPConfig(cfg.CoreServer.Enabled,cfg.CoreServer.Addr,cfg.CoreServer.DBPath,cfg.CoreServer.CredentialRegistryPath);err!=nil {
-		logger.Error("Core MCP requires an enabled and complete core_server configuration","error",err);os.Exit(1)
+	if err := run(os.Args[1:], os.Stdin, os.Stdout, os.Stderr); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
 	}
-	token:=os.Getenv("HIPPORA_AGENT_TOKEN")
-	if token=="" {logger.Error("HIPPORA_AGENT_TOKEN is required; pass credentials through the environment, never command-line arguments");os.Exit(1)}
-	authorizer,err:=httpapi.LoadFileAuthorizer(cfg.CoreServer.CredentialRegistryPath)
-	if err!=nil {logger.Error("load Agent credential registry","error",err);os.Exit(1)}
-	runtime,err:=coreruntime.Open(context.Background(),cfg.CoreServer.DBPath)
-	if err!=nil {logger.Error("open Core runtime","error",err);os.Exit(1)}
-	defer func(){if err:=runtime.Close();err!=nil{logger.Error("close Core runtime","error",err)}}()
-	logger.Info("Core MCP ready on stdio","config",usedPath)
-	server:=mcp.NewCore(runtime,authorizer,token,os.Stdin,os.Stdout)
-	if err:=server.Serve(context.Background());err!=nil {logger.Error("serve Core MCP","error",err);os.Exit(1)}
+}
+
+// run owns the complete process lifecycle while keeping process termination in
+// main. This makes startup, stdio shutdown, and resource cleanup testable.
+func run(args []string, stdin io.Reader, stdout, stderr io.Writer) (runErr error) {
+	flags := flag.NewFlagSet("hippora-core-mcp", flag.ContinueOnError)
+	flags.SetOutput(stderr)
+	configPath := flags.String("config", "", "path to config file (default: HIPPORA_CONFIG or ~/.hippora/config.yaml)")
+	if err := flags.Parse(args); err != nil {
+		return fmt.Errorf("parse arguments: %w", err)
+	}
+
+	logger := slog.New(slog.NewTextHandler(stderr, nil))
+	cfg, usedPath, err := config.Load(*configPath)
+	if err != nil {
+		logger.Error("load config", "error", err)
+		return err
+	}
+	if err := coreruntime.ValidateHTTPConfig(cfg.CoreServer.Enabled, cfg.CoreServer.Addr, cfg.CoreServer.DBPath, cfg.CoreServer.CredentialRegistryPath); err != nil {
+		err = fmt.Errorf("Core MCP requires an enabled and complete core_server configuration: %w", err)
+		logger.Error("invalid Core MCP configuration", "error", err)
+		return err
+	}
+	token := os.Getenv("HIPPORA_AGENT_TOKEN")
+	if token == "" {
+		err := errors.New("HIPPORA_AGENT_TOKEN is required; pass credentials through the environment, never command-line arguments")
+		logger.Error("missing Agent token", "error", err)
+		return err
+	}
+	authorizer, err := httpapi.LoadFileAuthorizer(cfg.CoreServer.CredentialRegistryPath)
+	if err != nil {
+		err = fmt.Errorf("load Agent credential registry: %w", err)
+		logger.Error("load Agent credential registry", "error", err)
+		return err
+	}
+	runtime, err := coreruntime.Open(context.Background(), cfg.CoreServer.DBPath)
+	if err != nil {
+		err = fmt.Errorf("open Core runtime: %w", err)
+		logger.Error("open Core runtime", "error", err)
+		return err
+	}
+	defer func() {
+		if closeErr := runtime.Close(); closeErr != nil {
+			closeErr = fmt.Errorf("close Core runtime: %w", closeErr)
+			if runErr == nil {
+				runErr = closeErr
+			} else {
+				runErr = errors.Join(runErr, closeErr)
+			}
+		}
+	}()
+
+	logger.Info("Core MCP ready on stdio", "config", usedPath)
+	server := mcp.NewCore(runtime, authorizer, token, stdin, stdout)
+	if err := server.Serve(context.Background()); err != nil {
+		return fmt.Errorf("serve Core MCP: %w", err)
+	}
+	return nil
 }

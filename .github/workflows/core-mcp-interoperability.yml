@@ -33,3 +33,6 @@ jobs:
 
       - name: Run real MCP client interoperability test
         run: bash scripts/test-core-mcp-inspector.sh
+
+      - name: Run real Pi CLI and SDK MCP integration test
+        run: bash scripts/test-core-mcp-pi.sh

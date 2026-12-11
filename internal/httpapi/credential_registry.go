@@ -38,7 +38,7 @@ func ProvisionCredential(path, subject string, readable, writable []domain.Scope
 	token, credential, err := newFileCredential(subject, readable, writable)
 	if err != nil { return "", err }
 	registry.Credentials = append(registry.Credentials, credential)
-	if err := writeCredentialRegistry(path, registry, replace); err != nil { return "", err }
+	if err := writeCredentialRegistryFile(path, registry, replace); err != nil { return "", err }
 	return token, nil
 }
 
@@ -59,7 +59,7 @@ func RotateCredential(path, subject string) (string, error) {
 	token, credential, err := newFileCredential(subject, old.ReadableScopes, old.WritableScopes)
 	if err != nil { return "", err }
 	registry.Credentials[found] = credential
-	if err := writeCredentialRegistry(path, registry, true); err != nil { return "", err }
+	if err := writeCredentialRegistryFile(path, registry, true); err != nil { return "", err }
 	return token, nil
 }
 
@@ -76,7 +76,7 @@ func RevokeCredential(path, subject string) error {
 	if len(remaining) == len(registry.Credentials) { return fmt.Errorf("credential subject %q not found", subject) }
 	if len(remaining) == 0 { return errors.New("cannot revoke the final credential; provision a replacement first") }
 	registry.Credentials = remaining
-	return writeCredentialRegistry(path, registry, true)
+	return writeCredentialRegistryFile(path, registry, true)
 }
 
 func newFileCredential(subject string, readable, writable []domain.Scope) (string, fileCredential, error) {
@@ -100,7 +100,7 @@ func readCredentialRegistry(path string) (fileCredentialRegistry, error) {
 	return registry, nil
 }
 
-func writeCredentialRegistry(path string, registry fileCredentialRegistry, replace bool) error {
+func writeCredentialRegistryFile(path string, registry fileCredentialRegistry, replace bool) error {
 	if strings.TrimSpace(path) == "" { return errors.New("credential registry path is required") }
 	absolute, err := filepath.Abs(path)
 	if err != nil { return fmt.Errorf("resolve credential registry path: %w", err) }

@@ -783,21 +783,31 @@ func TestVerifyReproductionRestoreRejectsInvalidManifestRecordSchema(t *testing.
 	if err := json.Unmarshal(data, &manifest); err != nil {
 		t.Fatal(err)
 	}
-	manifest.Records[0].ReasonCode = "  "
-	changed, err := json.MarshalIndent(manifest, "", "  ")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(manifestPath, changed, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	for _, reasonCode := range []struct {
+		name  string
+		value string
+	}{
+		{name: "empty", value: ""},
+		{name: "whitespace-only", value: "  \t\n"},
+	} {
+		t.Run(reasonCode.name, func(t *testing.T) {
+			manifest.Records[0].ReasonCode = reasonCode.value
+			changed, err := json.MarshalIndent(manifest, "", "  ")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(manifestPath, changed, 0o600); err != nil {
+				t.Fatal(err)
+			}
 
-	result, err := VerifyReproductionRestore(restoreDir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if result.Failed != 1 || result.Verified != 0 {
-		t.Fatalf("expected whitespace-only restore reason code to fail schema validation: %+v", result)
+			result, err := VerifyReproductionRestore(restoreDir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if result.Failed != 1 || result.Verified != 0 {
+				t.Fatalf("expected %s restore reason code to fail schema validation: %+v", reasonCode.name, result)
+			}
+		})
 	}
 }
 

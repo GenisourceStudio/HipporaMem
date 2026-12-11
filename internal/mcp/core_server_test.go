@@ -165,7 +165,8 @@ func TestCoreMCPServeRejectsMalformedToolParamsAsJSONRPCInvalidParams(t *testing
 	registryDir := filepath.Join(t.TempDir(), "private")
 	if err := os.Mkdir(registryDir, 0700); err != nil { t.Fatal(err) }
 	registry := filepath.Join(registryDir, "agents.json")
-	token, err := httpapi.ProvisionCredential(registry, "stdio-agent", nil, nil)
+	personal := domain.Scope{Type: domain.ScopePersonal}
+	token, err := httpapi.ProvisionCredential(registry, "stdio-agent", []domain.Scope{personal}, []domain.Scope{personal})
 	if err != nil { t.Fatal(err) }
 	authorizer, err := httpapi.LoadFileAuthorizer(registry)
 	if err != nil { t.Fatal(err) }

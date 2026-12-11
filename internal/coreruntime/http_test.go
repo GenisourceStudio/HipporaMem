@@ -2,6 +2,7 @@ package coreruntime
 
 import (
 	"context"
+	"encoding/json"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -45,10 +46,17 @@ func TestOpenHTTPRequiresBearerAndAppliesCredentialScopes(t *testing.T) {
 		t.Fatal(err)
 	}
 	registry := filepath.Join(secureDir, "agents.json")
+	personalScope := domain.Scope{Type: domain.ScopePersonal}
+	projectScope := domain.Scope{Type: domain.ScopeProject, ID: "project-a"}
 	token, err := httpapi.ProvisionCredential(registry, "integration-agent",
-		[]domain.Scope{{Type: domain.ScopePersonal}}, nil)
+		[]domain.Scope{personalScope}, []domain.Scope{personalScope})
 	if err != nil {
-		t.Fatalf("provision credential: %v", err)
+		t.Fatalf("provision personal credential: %v", err)
+	}
+	projectToken, err := httpapi.ProvisionCredential(registry, "project-agent",
+		[]domain.Scope{projectScope}, nil)
+	if err != nil {
+		t.Fatalf("provision project credential: %v", err)
 	}
 	handler, closeRuntime, err := OpenHTTP(context.Background(), filepath.Join(root, "core.db"), registry, slog.Default())
 	if err != nil {
@@ -77,6 +85,36 @@ func TestOpenHTTPRequiresBearerAndAppliesCredentialScopes(t *testing.T) {
 	handler.ServeHTTP(response, request)
 	if response.Code != http.StatusOK {
 		t.Fatalf("valid token status=%d, want 200 body=%s", response.Code, response.Body.String())
+	}
+
+	// Persist a personal memory with the personal-only credential, then verify
+	// that a different credential granted only project-a cannot retrieve it.
+	createRequest := httptest.NewRequest(http.MethodPost, "/api/v2/memories",
+		strings.NewReader(`{"type":"fact","content":"personal scope isolation marker","scope":{"type":"personal"},"importance":0.5,"confidence":1}`))
+	createRequest.Header.Set("Authorization", "Bearer "+token)
+	createRequest.Header.Set("Idempotency-Key", "create-personal-isolation-marker")
+	createResponse := httptest.NewRecorder()
+	handler.ServeHTTP(createResponse, createRequest)
+	if createResponse.Code != http.StatusCreated {
+		t.Fatalf("create personal memory status=%d, want 201 body=%s", createResponse.Code, createResponse.Body.String())
+	}
+
+	projectRecall := httptest.NewRequest(http.MethodPost, "/api/v2/recall",
+		strings.NewReader(`{"query":"personal scope isolation marker"}`))
+	projectRecall.Header.Set("Authorization", "Bearer "+projectToken)
+	projectResponse := httptest.NewRecorder()
+	handler.ServeHTTP(projectResponse, projectRecall)
+	if projectResponse.Code != http.StatusOK {
+		t.Fatalf("project-only recall status=%d, want 200 body=%s", projectResponse.Code, projectResponse.Body.String())
+	}
+	var recallBody struct {
+		Items []json.RawMessage
+	}
+	if err := json.Unmarshal(projectResponse.Body.Bytes(), &recallBody); err != nil {
+		t.Fatalf("decode project-only recall response: %v", err)
+	}
+	if len(recallBody.Items) != 0 {
+		t.Fatalf("project-only credential retrieved %d personal memories, want 0", len(recallBody.Items))
 	}
 
 	if err := closeRuntime(); err != nil {

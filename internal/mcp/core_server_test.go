@@ -334,3 +334,53 @@ func TestCoreMCPServeMutationToolsAndStrictArgumentErrors(t *testing.T) {
 	}
 	if !api.updated || !api.archived || !api.restored { t.Fatalf("mutation dispatch incomplete: updated=%v archived=%v restored=%v",api.updated,api.archived,api.restored) }
 }
+
+
+func TestCoreMCPServeReturnsJSONRPCParseAndInvalidRequestErrors(t *testing.T) {
+	registryDir:=filepath.Join(t.TempDir(),"private")
+	if err:=os.Mkdir(registryDir,0700);err!=nil { t.Fatal(err) }
+	registry:=filepath.Join(registryDir,"agents.json")
+	personal:=domain.Scope{Type:domain.ScopePersonal}
+	token,err:=httpapi.ProvisionCredential(registry,"protocol-agent",[]domain.Scope{personal},[]domain.Scope{personal})
+	if err!=nil { t.Fatal(err) }
+	authorizer,err:=httpapi.LoadFileAuthorizer(registry);if err!=nil { t.Fatal(err) }
+	input:=strings.Join([]string{
+		`{"jsonrpc":"2.0","id":1,"method":`,
+		`{"jsonrpc":"1.0","id":2,"method":"ping"}`,
+		`{"jsonrpc":"2.0","id":3}`,
+		`{"jsonrpc":"2.0","method":"notifications/initialized"}`,
+	},"\n")+"\n"
+	var output bytes.Buffer
+	server:=NewCore(&coreAPIFake{},authorizer,token,strings.NewReader(input),&output)
+	if err:=server.Serve(context.Background());err!=nil { t.Fatalf("Serve: %v",err) }
+	lines:=strings.Split(strings.TrimSpace(output.String()),"\n")
+	if len(lines)!=3 { t.Fatalf("responses=%d, want parse + two invalid request responses: %s",len(lines),output.String()) }
+	wantCodes:=[]float64{-32700,-32600,-32600}
+	for i,line:=range lines {
+		var response map[string]any
+		if err:=json.Unmarshal([]byte(line),&response);err!=nil { t.Fatalf("invalid response JSON: %v",err) }
+		protocolError,ok:=response["error"].(map[string]any)
+		if !ok || protocolError["code"]!=wantCodes[i] { t.Errorf("response %d error=%#v, want code %v",i+1,response["error"],wantCodes[i]) }
+	}
+}
+
+func TestCoreMCPServeAuthenticationFailureIsSanitized(t *testing.T) {
+	registryDir:=filepath.Join(t.TempDir(),"private")
+	if err:=os.Mkdir(registryDir,0700);err!=nil { t.Fatal(err) }
+	registry:=filepath.Join(registryDir,"agents.json")
+	personal:=domain.Scope{Type:domain.ScopePersonal}
+	_,err:=httpapi.ProvisionCredential(registry,"valid-agent",[]domain.Scope{personal},[]domain.Scope{personal})
+	if err!=nil { t.Fatal(err) }
+	authorizer,err:=httpapi.LoadFileAuthorizer(registry);if err!=nil { t.Fatal(err) }
+	input:=`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"hippora_core_recall","arguments":{"query":"secret"}}}`+"\n"
+	var output bytes.Buffer
+	server:=NewCore(&coreAPIFake{},authorizer,"invalid-token",strings.NewReader(input),&output)
+	if err:=server.Serve(context.Background());err!=nil { t.Fatal(err) }
+	var response map[string]any
+	if err:=json.Unmarshal(bytes.TrimSpace(output.Bytes()),&response);err!=nil { t.Fatal(err) }
+	result,ok:=response["result"].(map[string]any)
+	if !ok || result["isError"]!=true { t.Fatalf("expected MCP tool error, got %#v",response) }
+	content:=result["content"].([]any)
+	text:=content[0].(map[string]any)["text"].(string)
+	if strings.Contains(text,"invalid-token") || !strings.Contains(text,"authentication failed") { t.Fatalf("authentication error not sanitized: %q",text) }
+}

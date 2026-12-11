@@ -2,7 +2,6 @@ package coreruntime
 
 import (
 	"context"
-	"errors"
 	"path/filepath"
 	"testing"
 
@@ -40,9 +39,7 @@ func TestOpenProvidesStorageBackedCoreAPI(t *testing.T) {
 		t.Fatal("HTTP-only Core runtime must not claim Agent session sync support")
 	}
 	if err := runtime.Close(); err != nil { t.Fatalf("close runtime: %v", err) }
-	if _, err := runtime.GetMemory(context.Background(), created.Memory.ID); err == nil || !errors.Is(err, errors.Unwrap(err)) {
-		// The API must reject use after Close; the concrete error is intentionally
-		// not exported as part of the runtime contract.
-		if err == nil { t.Fatal("GetMemory after Close should fail") }
+	if _, err := runtime.GetMemory(context.Background(), created.Memory.ID); err == nil {
+		t.Fatal("GetMemory after Close should fail")
 	}
 }

@@ -54,7 +54,10 @@ func (f *coreAPIFake) Sync(context.Context) ([]agentruntime.SessionSyncResult, e
 }
 
 func TestCoreMCPUsesCredentialGrantsForRecallAndWrites(t *testing.T) {
-	registry := filepath.Join(t.TempDir(), "agents.json")
+	registryDir := filepath.Join(t.TempDir(), "private")
+	if err := os.Mkdir(registryDir, 0700); err != nil { t.Fatal(err) }
+	if err := os.Chmod(registryDir, 0700); err != nil { t.Fatal(err) }
+	registry := filepath.Join(registryDir, "agents.json")
 	personal := domain.Scope{Type: domain.ScopePersonal}
 	token, err := httpapi.ProvisionCredential(registry, "mcp-agent", []domain.Scope{personal}, []domain.Scope{personal})
 	if err != nil { t.Fatal(err) }

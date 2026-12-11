@@ -749,3 +749,55 @@ func TestVerifyReproductionRestoreRejectsAmbiguousJSON(t *testing.T) {
 		}
 	})
 }
+
+func TestVerifyReproductionRestoreRejectsInvalidManifestRecordSchema(t *testing.T) {
+	dir := t.TempDir()
+	reportPath := filepath.Join(dir, "source-report.json")
+	historyPath := filepath.Join(dir, "history.jsonl")
+	report := NewReproductionReport("decision-restore-manifest-schema", nil, nil, os.ErrNotExist)
+	if err := WriteReproductionReport(reportPath, report); err != nil {
+		t.Fatal(err)
+	}
+	record, err := NewReproductionHistoryRecord(reportPath, report, time.Date(2026, 12, 11, 1, 2, 3, 0, time.UTC))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := AppendReproductionHistory(historyPath, record); err != nil {
+		t.Fatal(err)
+	}
+	archiveDir := filepath.Join(dir, "archive")
+	if _, err := ArchiveReproductionHistory(historyPath, archiveDir); err != nil {
+		t.Fatal(err)
+	}
+	restoreDir := filepath.Join(dir, "restored")
+	if _, err := RestoreReproductionArchive(archiveDir, restoreDir, nil); err != nil {
+		t.Fatal(err)
+	}
+
+	manifestPath := filepath.Join(restoreDir, "restore-manifest.json")
+	data, err := os.ReadFile(manifestPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var manifest ReproductionRestoreManifest
+	if err := json.Unmarshal(data, &manifest); err != nil {
+		t.Fatal(err)
+	}
+	manifest.Records[0].ReasonCode = "  "
+	changed, err := json.MarshalIndent(manifest, "", "  ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(manifestPath, changed, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	result, err := VerifyReproductionRestore(restoreDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Failed != 1 || result.Verified != 0 {
+		t.Fatalf("expected whitespace-only restore reason code to fail schema validation: %+v", result)
+	}
+}
+

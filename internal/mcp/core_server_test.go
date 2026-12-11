@@ -4,37 +4,37 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"net/http"
-	"os"
+		"os"
 	"path/filepath"
 	"testing"
 
 	"hippora/internal/agent/runtime"
-	"hippora/internal/core/application"
+	appapi "hippora/internal/application"
+	coreapp "hippora/internal/core/application"
 	"hippora/internal/core/domain"
 	"hippora/internal/core/ports"
 	"hippora/internal/httpapi"
 )
 
 type coreAPIFake struct {
-	recallInput application.RetrievalInput
-	created application.CreateMemoryInput
+	recallInput coreapp.RetrievalInput
+	created coreapp.CreateMemoryInput
 	memory domain.Memory
 	deleted bool
 }
-func (f *coreAPIFake) CreateMemory(_ context.Context,input application.CreateMemoryInput)(application.MemoryResult,error){
+func (f *coreAPIFake) CreateMemory(_ context.Context,input application.coreapp.CreateMemoryInput)(coreapp.MemoryResult,error){
 	f.created=input
 	f.memory=domain.Memory{ID:"created",Type:input.Type,Content:input.Content,Scope:input.Scope,Status:domain.MemoryActive}
-	return application.MemoryResult{Memory:f.memory},nil
+	return coreapp.MemoryResult{Memory:f.memory},nil
 }
 func (f *coreAPIFake) GetMemory(_ context.Context,id domain.MemoryID)(domain.Memory,error){
 	if f.memory.ID!=id{return domain.Memory{},ports.ErrNotFound};return f.memory,nil
 }
-func (f *coreAPIFake) UpdateMemory(context.Context,domain.MemoryID,application.UpdateMemoryInput)(application.MemoryResult,error){return application.MemoryResult{},errors.New("not implemented")}
+func (f *coreAPIFake) UpdateMemory(context.Context,domain.MemoryID,coreapp.UpdateMemoryInput)(application.MemoryResult,error){return application.MemoryResult{},errors.New("not implemented")}
 func (f *coreAPIFake) ArchiveMemory(context.Context,domain.MemoryID,string)(application.MemoryResult,error){return application.MemoryResult{},errors.New("not implemented")}
 func (f *coreAPIFake) RestoreMemory(context.Context,domain.MemoryID,string)(application.MemoryResult,error){return application.MemoryResult{},errors.New("not implemented")}
 func (f *coreAPIFake) DeleteMemory(_ context.Context,_ domain.MemoryID,_ string)(application.MemoryResult,error){f.deleted=true;return application.MemoryResult{Memory:f.memory},nil}
-func (f *coreAPIFake) Recall(_ context.Context,input application.RetrievalInput)(application.RetrievalResult,error){f.recallInput=input;return application.RetrievalResult{},nil}
+func (f *coreAPIFake) Recall(_ context.Context,input coreapp.RetrievalInput)(application.RetrievalResult,error){f.recallInput=input;return application.RetrievalResult{},nil}
 func (f *coreAPIFake) Sync(context.Context)([]runtime.SessionSyncResult,error){return nil,nil}
 
 func TestCoreMCPUsesCredentialGrantsForRecallAndWrites(t *testing.T) {
@@ -85,5 +85,5 @@ func TestCoreMCPStrictArgumentsRejectUnknownFields(t *testing.T) {
 	if err==nil{t.Fatal("decodeStrict accepted unknown field")}
 }
 
+var _ appapi.API = (*coreAPIFake)(nil)
 var _ httpapi.Authorizer = (*httpapi.FileAuthorizer)(nil)
-var _ = http.MethodPost

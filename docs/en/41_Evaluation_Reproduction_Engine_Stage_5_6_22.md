@@ -364,3 +364,11 @@ Restore verification now applies strict JSON parsing to the Restore Manifest and
 - Regression tests cover ambiguous Restore Manifest inputs and a restored Report whose digest is updated to match its ambiguous bytes, ensuring parsing—not merely hash mismatch—rejects it.
 
 No Restore Manifest, Report, or Archive schema version changes. These checks establish strict parsing and internal consistency, not signatures or authenticity.
+
+## Stage 5.6.43 — Restore Manifest Record Schema Integrity
+
+Restore verification now rejects Restore Manifest records with an empty or whitespace-only Reason Code. This aligns restored evidence validation with the Archive Manifest schema rule and prevents an incomplete record from being accepted merely because the report contains the same empty value.
+
+A regression test restores a valid archive, changes the Restore Manifest Reason Code to whitespace, and confirms that verification marks the record as failed.
+
+This is schema and internal-consistency validation only. It does not provide signatures, source-actor authentication, or protection against an administrator who can rewrite both reports and manifests.

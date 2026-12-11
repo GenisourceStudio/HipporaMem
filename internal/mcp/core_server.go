@@ -110,14 +110,25 @@ func (s *CoreServer) call(ctx context.Context,req rpcRequest) {
 	}
 	principal,err:=s.principal(ctx)
 	if err!=nil {
-		s.write(rpcResponse{JSONRPC:"2.0",ID:req.ID,Error:&rpcError{Code:-32001,Message:"authentication failed"}});return
+		s.writeToolError(req.ID,errors.New("authentication failed"))
+		return
 	}
 	result,err:=s.dispatch(ctx,principal,params.Name,params.Arguments)
 	if err!=nil {
-		s.write(rpcResponse{JSONRPC:"2.0",ID:req.ID,Error:&rpcError{Code:-32000,Message:err.Error()}});return
+		s.writeToolError(req.ID,err)
+		return
 	}
 	payload,_:=json.Marshal(result)
 	s.write(rpcResponse{JSONRPC:"2.0",ID:req.ID,Result:map[string]any{"content":[]map[string]any{{"type":"text","text":string(payload)}}}})
+}
+
+func (s *CoreServer) writeToolError(id json.RawMessage, err error) {
+	message:=err.Error()
+	payload,_:=json.Marshal(map[string]string{"error":message})
+	s.write(rpcResponse{JSONRPC:"2.0",ID:id,Result:map[string]any{
+		"content":[]map[string]any{{"type":"text","text":string(payload)}},
+		"isError":true,
+	}})
 }
 
 func (s *CoreServer) dispatch(ctx context.Context,p httpapi.Principal,name string,args json.RawMessage)(any,error) {

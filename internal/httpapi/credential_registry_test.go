@@ -26,7 +26,9 @@ func TestProvisionRotateAndRevokeCredential(t *testing.T) {
 	request.Header.Set("Authorization", "Bearer "+first)
 	if _, err := authorizer.Authorize(request.Context(), request); err != nil { t.Fatalf("first token rejected: %v", err) }
 
-	if _, err := ProvisionCredential(path, "agent-two", read, nil); err == nil { t.Fatal("provision must not overwrite existing registry") }
+	if _, err := ProvisionCredential(path, "agent-one", read, nil); err == nil { t.Fatal("duplicate subject must be rejected") }
+	secondAgentToken, err := ProvisionCredential(path, "agent-two", read, nil)
+	if err != nil { t.Fatalf("provision second agent: %v", err) }
 	second, err := RotateCredential(path, "agent-one")
 	if err != nil { t.Fatalf("rotate: %v", err) }
 	authorizer, err = LoadFileAuthorizer(path)
@@ -36,8 +38,14 @@ func TestProvisionRotateAndRevokeCredential(t *testing.T) {
 	request.Header.Set("Authorization", "Bearer "+second)
 	if _, err := authorizer.Authorize(request.Context(), request); err != nil { t.Fatalf("rotated token rejected: %v", err) }
 
-	if err := RevokeCredential(path, "agent-one"); err == nil { t.Fatal("revoking final credential must fail closed") }
 	if err := RevokeCredential(path, "missing"); err == nil { t.Fatal("revoking unknown subject should fail") }
+	if err := RevokeCredential(path, "agent-one"); err != nil { t.Fatalf("revoke first agent: %v", err) }
+	authorizer, err = LoadFileAuthorizer(path)
+	if err != nil { t.Fatalf("load registry after revoke: %v", err) }
+	request.Header.Set("Authorization", "Bearer "+secondAgentToken)
+	if _, err := authorizer.Authorize(request.Context(), request); err != nil { t.Fatalf("unrevoked Agent token rejected: %v", err) }
+	request.Header.Set("Authorization", "Bearer "+second)
+	if _, err := authorizer.Authorize(request.Context(), request); err == nil { t.Fatal("revoked token remained valid") }
 }
 
 func TestProvisionCredentialRejectsInsecureDirectoryAndSymlink(t *testing.T) {

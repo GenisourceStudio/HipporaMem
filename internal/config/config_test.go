@@ -257,3 +257,14 @@ func TestLoadCoreServerExpandsHomeRegistryPath(t *testing.T) {
 	if err != nil { t.Fatalf("load config: %v", err) }
 	if want := filepath.Join(home, ".hippora", "agents.json"); cfg.CoreServer.CredentialRegistryPath != want { t.Fatalf("registry path=%q, want %q", cfg.CoreServer.CredentialRegistryPath, want) }
 }
+
+func TestLoadCoreServerExpandsHomeDatabasePath(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config.yaml")
+	if err := os.WriteFile(path, []byte("core_server:\n  db_path: \"~/.hippora/core.db\"\n"), 0o600); err != nil { t.Fatal(err) }
+	cfg, _, err := Load(path)
+	if err != nil { t.Fatalf("load config: %v", err) }
+	if want := filepath.Join(home, ".hippora", "core.db"); cfg.CoreServer.DBPath != want { t.Fatalf("Core database path=%q, want %q", cfg.CoreServer.DBPath, want) }
+}

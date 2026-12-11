@@ -10,7 +10,13 @@ import (
 )
 
 func TestProvisionRotateAndRevokeCredential(t *testing.T) {
-	dir := t.TempDir()
+	// Use a dedicated private directory: the registry writer correctly rejects
+	// parent directories that grant group/other access, regardless of the
+	// permissions of the temporary test root.
+	dir := filepath.Join(t.TempDir(), "private")
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
 	path := filepath.Join(dir, "agents.json")
 	read := []domain.Scope{{Type: domain.ScopePersonal}}
 	write := []domain.Scope{{Type: domain.ScopePersonal}}

@@ -507,6 +507,7 @@ func TestVerifyReproductionArchiveRejectsInvalidManifestRecordSchema(t *testing.
 	}{
 		{name: "malformed report digest", mutate: func(r *ReproductionArchiveRecord) { r.ReportSHA256 = strings.Repeat("z", 64) }},
 		{name: "empty original decision", mutate: func(r *ReproductionArchiveRecord) { r.OriginalDecisionID = " " }},
+		{name: "empty reason code", mutate: func(r *ReproductionArchiveRecord) { r.ReasonCode = " " }},
 		{name: "unknown status", mutate: func(r *ReproductionArchiveRecord) { r.Status = ReproductionStatus("UNKNOWN") }},
 		{name: "invalid recorded at", mutate: func(r *ReproductionArchiveRecord) { r.RecordedAt = "not-a-timestamp" }},
 	}

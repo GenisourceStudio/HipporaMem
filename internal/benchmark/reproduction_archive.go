@@ -332,7 +332,7 @@ func VerifyReproductionArchive(archiveDir string)(ReproductionArchiveVerificatio
 		}
 		if verifyErr == nil {
 			var report ReproductionReport
-			if err := json.Unmarshal(data, &report); err != nil {
+			if err := decodeStrictArchiveJSON(data, &report); err != nil {
 				verifyErr = err
 			} else if report.SchemaVersion != ReproductionReportSchemaVersion ||
 				report.OriginalDecisionID != r.OriginalDecisionID ||

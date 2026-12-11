@@ -372,3 +372,9 @@ Restore verification now rejects Restore Manifest records with an empty or white
 A regression test restores a valid archive, changes the Restore Manifest Reason Code to whitespace, and confirms that verification marks the record as failed.
 
 This is schema and internal-consistency validation only. It does not provide signatures, source-actor authentication, or protection against an administrator who can rewrite both reports and manifests.
+
+## Stage 5.6.44 — Restore Manifest Reason Code Boundary Coverage
+
+Extend Restore Manifest Reason Code regression coverage to reject both an empty string and values containing only whitespace characters (spaces, tabs, and newlines). Each case starts from a valid Archive → Restore flow and then mutates the Restore Manifest, ensuring the test exercises Restore schema validation rather than an invalid fixture.
+
+This stage adds explicit boundary coverage for the rule implemented in Stage 5.6.43. It does not change runtime behavior, the Manifest Schema Version, or the restore lifecycle.

@@ -1,11 +1,13 @@
 package mcp
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	agentruntime "hippora/internal/agent/runtime"
@@ -106,3 +108,74 @@ func TestCoreMCPStrictArgumentsRejectUnknownFields(t *testing.T) {
 
 var _ appapi.API = (*coreAPIFake)(nil)
 var _ httpapi.Authorizer = (*httpapi.FileAuthorizer)(nil)
+
+
+func TestCoreMCPServeStdioLifecycleAndToolResults(t *testing.T) {
+	registryDir := filepath.Join(t.TempDir(), "private")
+	if err := os.Mkdir(registryDir, 0700); err != nil { t.Fatal(err) }
+	registry := filepath.Join(registryDir, "agents.json")
+	personal := domain.Scope{Type: domain.ScopePersonal}
+	token, err := httpapi.ProvisionCredential(registry, "stdio-agent", []domain.Scope{personal}, []domain.Scope{personal})
+	if err != nil { t.Fatal(err) }
+	authorizer, err := httpapi.LoadFileAuthorizer(registry)
+	if err != nil { t.Fatal(err) }
+
+	input := strings.Join([]string{
+		`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}`,
+		`{"jsonrpc":"2.0","method":"notifications/initialized"}`,
+		`{"jsonrpc":"2.0","id":2,"method":"ping"}`,
+		`{"jsonrpc":"2.0","id":3,"method":"tools/list"}`,
+		`{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"hippora_core_recall","arguments":{"query":""}}}`,
+		`{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"hippora_core_recall","arguments":{"query":"architecture","top_k":5}}}`,
+	}, "\n") + "\n"
+	var output bytes.Buffer
+	server := NewCore(&coreAPIFake{}, authorizer, token, strings.NewReader(input), &output)
+	if err := server.Serve(context.Background()); err != nil { t.Fatalf("Serve: %v", err) }
+
+	lines := strings.Split(strings.TrimSpace(output.String()), "\n")
+	if len(lines) != 5 { t.Fatalf("got %d responses, want 5 (notification must not receive a response): %s", len(lines), output.String()) }
+	responses := make([]map[string]any, 0, len(lines))
+	for _, line := range lines {
+		var response map[string]any
+		if err := json.Unmarshal([]byte(line), &response); err != nil { t.Fatalf("invalid JSON-RPC output %q: %v", line, err) }
+		if response["jsonrpc"] != "2.0" { t.Fatalf("unexpected JSON-RPC version: %#v", response) }
+		responses = append(responses, response)
+	}
+	if responses[0]["id"] != float64(1) || responses[1]["id"] != float64(2) || responses[2]["id"] != float64(3) {
+		t.Fatalf("response IDs/order mismatch: %#v", responses)
+	}
+	initialize := responses[0]["result"].(map[string]any)
+	if initialize["protocolVersion"] != "2024-11-05" { t.Fatalf("unexpected initialize result: %#v", initialize) }
+	list := responses[2]["result"].(map[string]any)
+	if len(list["tools"].([]any)) != 4 { t.Fatalf("expected four advertised tools: %#v", list) }
+
+	failedCall := responses[3]
+	failedResult, ok := failedCall["result"].(map[string]any)
+	if !ok || failedResult["isError"] != true { t.Fatalf("tool failure must be an MCP isError result, got %#v", failedCall) }
+	if _, exists := failedCall["error"]; exists { t.Fatalf("tool execution failure must not be a JSON-RPC protocol error: %#v", failedCall) }
+
+	successCall := responses[4]
+	successResult, ok := successCall["result"].(map[string]any)
+	if !ok || successResult["isError"] == true { t.Fatalf("expected successful MCP tool result, got %#v", successCall) }
+	content := successResult["content"].([]any)
+	if len(content) != 1 { t.Fatalf("unexpected tool content: %#v", content) }
+}
+
+func TestCoreMCPServeRejectsMalformedToolParamsAsJSONRPCInvalidParams(t *testing.T) {
+	registryDir := filepath.Join(t.TempDir(), "private")
+	if err := os.Mkdir(registryDir, 0700); err != nil { t.Fatal(err) }
+	registry := filepath.Join(registryDir, "agents.json")
+	token, err := httpapi.ProvisionCredential(registry, "stdio-agent", nil, nil)
+	if err != nil { t.Fatal(err) }
+	authorizer, err := httpapi.LoadFileAuthorizer(registry)
+	if err != nil { t.Fatal(err) }
+
+	input := `{"jsonrpc":"2.0","id":7,"method":"tools/call","params":null}` + "\n"
+	var output bytes.Buffer
+	server := NewCore(&coreAPIFake{}, authorizer, token, strings.NewReader(input), &output)
+	if err := server.Serve(context.Background()); err != nil { t.Fatal(err) }
+	var response map[string]any
+	if err := json.Unmarshal(bytes.TrimSpace(output.Bytes()), &response); err != nil { t.Fatal(err) }
+	protocolError, ok := response["error"].(map[string]any)
+	if !ok || protocolError["code"] != float64(-32602) { t.Fatalf("expected JSON-RPC invalid params, got %#v", response) }
+}

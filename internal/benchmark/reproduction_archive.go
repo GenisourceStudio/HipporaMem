@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"io"
 	"time"
 	"os"
 	"path/filepath"
@@ -33,6 +34,97 @@ type ReproductionArchiveSnapshot struct {
 	SourceRegistrySHA256 string `json:"source_registry_sha256"`
 	IncludedReproductionIDs []string `json:"included_reproduction_ids"`
 	Records []ReproductionArchiveRecord `json:"records"`
+}
+
+
+// decodeStrictArchiveJSON rejects duplicate object keys, unknown struct fields,
+// and trailing JSON values. This keeps archive evidence interpretation unambiguous.
+func decodeStrictArchiveJSON(data []byte, target any) error {
+	if err := rejectDuplicateJSONKeys(data); err != nil {
+		return err
+	}
+	decoder := json.NewDecoder(strings.NewReader(string(data)))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(target); err != nil {
+		return err
+	}
+	var extra any
+	if err := decoder.Decode(&extra); err != io.EOF {
+		if err == nil {
+			return fmt.Errorf("multiple JSON values")
+		}
+		return err
+	}
+	return nil
+}
+
+func rejectDuplicateJSONKeys(data []byte) error {
+	decoder := json.NewDecoder(strings.NewReader(string(data)))
+	if err := consumeArchiveJSONValue(decoder); err != nil {
+		return err
+	}
+	if _, err := decoder.Token(); err != io.EOF {
+		if err == nil {
+			return fmt.Errorf("multiple JSON values")
+		}
+		return err
+	}
+	return nil
+}
+
+func consumeArchiveJSONValue(decoder *json.Decoder) error {
+	token, err := decoder.Token()
+	if err != nil {
+		return err
+	}
+	delim, ok := token.(json.Delim)
+	if !ok {
+		return nil
+	}
+	switch delim {
+	case '{':
+		seen := make(map[string]struct{})
+		for decoder.More() {
+			keyToken, err := decoder.Token()
+			if err != nil {
+				return err
+			}
+			key, ok := keyToken.(string)
+			if !ok {
+				return fmt.Errorf("JSON object key is not a string")
+			}
+			if _, exists := seen[key]; exists {
+				return fmt.Errorf("duplicate JSON object key %q", key)
+			}
+			seen[key] = struct{}{}
+			if err := consumeArchiveJSONValue(decoder); err != nil {
+				return err
+			}
+		}
+		closing, err := decoder.Token()
+		if err != nil {
+			return err
+		}
+		if closing != json.Delim('}') {
+			return fmt.Errorf("invalid JSON object terminator")
+		}
+	case '[':
+		for decoder.More() {
+			if err := consumeArchiveJSONValue(decoder); err != nil {
+				return err
+			}
+		}
+		closing, err := decoder.Token()
+		if err != nil {
+			return err
+		}
+		if closing != json.Delim(']') {
+			return fmt.Errorf("invalid JSON array terminator")
+		}
+	default:
+		return fmt.Errorf("unexpected JSON delimiter %q", delim)
+	}
+	return nil
 }
 
 type ReproductionArchiveResult struct {
@@ -105,8 +197,8 @@ func writeImmutableFile(path string,data []byte)error{
 		if !os.IsExist(err){return err}
 		existing,e:=os.ReadFile(path);if e!=nil{return e}
 		var oldSnapshot,newSnapshot ReproductionArchiveSnapshot
-		if e:=json.Unmarshal(existing,&oldSnapshot);e!=nil{return fmt.Errorf("decode existing immutable snapshot: %w",e)}
-		if e:=json.Unmarshal(data,&newSnapshot);e!=nil{return e}
+		if e:=decodeStrictArchiveJSON(existing,&oldSnapshot);e!=nil{return fmt.Errorf("decode existing immutable snapshot: %w",e)}
+		if e:=decodeStrictArchiveJSON(data,&newSnapshot);e!=nil{return e}
 		oldSnapshot.CreatedAt=time.Time{};newSnapshot.CreatedAt=time.Time{}
 		oldBytes,_:=json.Marshal(oldSnapshot);newBytes,_:=json.Marshal(newSnapshot)
 		if string(oldBytes)!=string(newBytes){return fmt.Errorf("immutable snapshot already exists with different content")}
@@ -160,7 +252,7 @@ func loadReproductionArchive(path string) ([]ReproductionArchiveRecord, error) {
 			continue
 		}
 		var record ReproductionArchiveRecord
-		if err := json.Unmarshal([]byte(raw), &record); err != nil {
+		if err := decodeStrictArchiveJSON([]byte(raw), &record); err != nil {
 			return nil, fmt.Errorf("decode archive manifest line %d: %w", line, err)
 		}
 		if record.SchemaVersion != ReproductionArchiveSchemaVersion ||
@@ -313,7 +405,7 @@ func verifyReproductionArchiveSnapshots(archiveDir string, records []Reproductio
 		data, err := os.ReadFile(filepath.Join(dir, entry.Name()))
 		if err != nil { return err }
 		var snap ReproductionArchiveSnapshot
-		if err := json.Unmarshal(data, &snap); err != nil {
+		if err := decodeStrictArchiveJSON(data, &snap); err != nil {
 			return fmt.Errorf("decode archive snapshot %s: %w", entry.Name(), err)
 		}
 		if snap.SchemaVersion != ReproductionArchiveSnapshotSchemaVersion ||

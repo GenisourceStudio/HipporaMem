@@ -59,6 +59,7 @@ The legacy cmd/hippora command does not gain a Core listener and does not start 
 ## Validation coverage
 
 - Core Runtime composition tests cover Memory Create/Get, FTS5 Recall, rejection after Close, and explicit lack of Agent Sync.
+- HTTP integration tests cover registry validation before database opening, missing/invalid Bearer token rejection, valid-token authentication, personal-scope writes, and cross-agent scope isolation (a project-scoped credential cannot recall personal memories).
 - Config tests cover disabled-by-default behavior, independent listener settings, relative path resolution, and home expansion for the registry.
-- CI is the final compilation, test, and vet acceptance gate.
+- CI is the final compilation, test, vet, and Race Detector acceptance gate.
 - This stage does not claim live end-to-end Pi Agent integration.

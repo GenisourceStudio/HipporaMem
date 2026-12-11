@@ -703,10 +703,10 @@ func TestVerifyReproductionRestoreRejectsAmbiguousJSON(t *testing.T) {
 		mutate func([]byte) []byte
 	}{
 		{name: "manifest duplicate key", mutate: func(data []byte) []byte {
-			return append([]byte(strings.TrimSpace(string(data))[:len(strings.TrimSpace(string(data)))-1]), []byte(`,\"schema_version\":\"duplicate\"}`)...)
+			return append([]byte(strings.TrimSpace(string(data))[:len(strings.TrimSpace(string(data)))-1]), []byte(`,"schema_version":"duplicate"}`)...)
 		}},
 		{name: "manifest unknown field", mutate: func(data []byte) []byte {
-			return append([]byte(strings.TrimSpace(string(data))[:len(strings.TrimSpace(string(data)))-1]), []byte(`,\"unexpected_field\":true}`)...)
+			return append([]byte(strings.TrimSpace(string(data))[:len(strings.TrimSpace(string(data)))-1]), []byte(`,"unexpected_field":true}`)...)
 		}},
 		{name: "manifest trailing value", mutate: func(data []byte) []byte {
 			return append(data, []byte(` {}`)...)
@@ -729,7 +729,7 @@ func TestVerifyReproductionRestoreRejectsAmbiguousJSON(t *testing.T) {
 		reportPath := filepath.Join(restoreDir, record.ReproductionID+".json")
 		reportData, err := os.ReadFile(reportPath)
 		if err != nil { t.Fatal(err) }
-		ambiguous := append([]byte(strings.TrimSpace(string(reportData))[:len(strings.TrimSpace(string(reportData)))-1]), []byte(`,\"reason_code\":\"OVERRIDE\"}`)...)
+		ambiguous := append([]byte(strings.TrimSpace(string(reportData))[:len(strings.TrimSpace(string(reportData)))-1]), []byte(`,"reason_code":"OVERRIDE"}`)...)
 		if err := os.WriteFile(reportPath, ambiguous, 0o600); err != nil { t.Fatal(err) }
 
 		manifestPath := filepath.Join(restoreDir, "restore-manifest.json")

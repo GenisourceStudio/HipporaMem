@@ -359,19 +359,24 @@ func TestCoreMCPServeReturnsJSONRPCParseAndInvalidRequestErrors(t *testing.T) {
 		`{"jsonrpc":"2.0","id":1,"method":`,
 		`{"jsonrpc":"1.0","id":2,"method":"ping"}`,
 		`{"jsonrpc":"2.0","id":3}`,
+		`[]`,
+		`"scalar"`,
+		`42`,
+		`{"jsonrpc":2,"id":4,"method":"ping"}`,
 		`{"jsonrpc":"2.0","method":"notifications/initialized"}`,
-	},"\n")+"\n"
+	}, "\n") + "\n"
 	var output bytes.Buffer
 	server:=NewCore(&coreAPIFake{},authorizer,token,strings.NewReader(input),&output)
 	if err:=server.Serve(context.Background());err!=nil { t.Fatalf("Serve: %v",err) }
 	lines:=strings.Split(strings.TrimSpace(output.String()),"\n")
-	if len(lines)!=3 { t.Fatalf("responses=%d, want parse + two invalid request responses: %s",len(lines),output.String()) }
-	wantCodes:=[]float64{-32700,-32600,-32600}
+	if len(lines)!=7 { t.Fatalf("responses=%d, want parse + six invalid request responses: %s",len(lines),output.String()) }
+	wantCodes:=[]float64{-32700,-32600,-32600,-32600,-32600,-32600,-32600}
 	for i,line:=range lines {
 		var response map[string]any
 		if err:=json.Unmarshal([]byte(line),&response);err!=nil { t.Fatalf("invalid response JSON: %v",err) }
 		protocolError,ok:=response["error"].(map[string]any)
 		if !ok || protocolError["code"]!=wantCodes[i] { t.Errorf("response %d error=%#v, want code %v",i+1,response["error"],wantCodes[i]) }
+		if i==6 && response["id"]!=float64(4) { t.Errorf("invalid typed request must preserve valid id 4, got %v",response["id"]) }
 	}
 }
 

@@ -65,12 +65,30 @@ func (s *CoreServer) Serve(ctx context.Context) error {
 			s.write(rpcResponse{JSONRPC:"2.0",ID:json.RawMessage("null"),Error:&rpcError{Code:-32700,Message:"parse error"}})
 			continue
 		}
-		if err:=json.Unmarshal(line,&req);err!=nil {
+		// Separate JSON syntax errors from valid JSON values that violate the
+		// JSON-RPC request-object contract.
+		var value any
+		if err := json.Unmarshal(line, &value); err != nil {
 			s.write(rpcResponse{JSONRPC:"2.0",ID:json.RawMessage("null"),Error:&rpcError{Code:-32700,Message:"parse error"}})
 			continue
 		}
-
+		if _, ok := value.(map[string]any); !ok {
+			s.write(rpcResponse{JSONRPC:"2.0",ID:json.RawMessage("null"),Error:&rpcError{Code:-32600,Message:"invalid request"}})
+			continue
+		}
+		var rawFields map[string]json.RawMessage
+		if err := json.Unmarshal(line, &rawFields); err != nil {
+			s.write(rpcResponse{JSONRPC:"2.0",ID:json.RawMessage("null"),Error:&rpcError{Code:-32600,Message:"invalid request"}})
+			continue
+		}
 		responseID := json.RawMessage("null")
+		if candidate := rawFields["id"]; validRPCRequestID(candidate) {
+			responseID = candidate
+		}
+		if err := json.Unmarshal(line, &req); err != nil {
+			s.write(rpcResponse{JSONRPC:"2.0",ID:responseID,Error:&rpcError{Code:-32600,Message:"invalid request"}})
+			continue
+		}
 		if validRPCRequestID(req.ID) {
 			responseID = req.ID
 		}

@@ -384,3 +384,40 @@ func TestCoreMCPServeAuthenticationFailureIsSanitized(t *testing.T) {
 	text:=content[0].(map[string]any)["text"].(string)
 	if strings.Contains(text,"invalid-token") || !strings.Contains(text,"authentication failed") { t.Fatalf("authentication error not sanitized: %q",text) }
 }
+
+
+func TestCoreMCPAdvertisesOnlyToolsAndRejectsUnsupportedCapabilities(t *testing.T) {
+	registryDir := filepath.Join(t.TempDir(), "private")
+	if err := os.Mkdir(registryDir, 0700); err != nil { t.Fatal(err) }
+	registry := filepath.Join(registryDir, "agents.json")
+	personal := domain.Scope{Type: domain.ScopePersonal}
+	token, err := httpapi.ProvisionCredential(registry, "capability-test-agent", []domain.Scope{personal}, []domain.Scope{personal})
+	if err != nil { t.Fatal(err) }
+	authorizer, err := httpapi.LoadFileAuthorizer(registry)
+	if err != nil { t.Fatal(err) }
+	input := strings.Join([]string{
+		`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}`,
+		`{"jsonrpc":"2.0","id":2,"method":"resources/list"}`,
+		`{"jsonrpc":"2.0","id":3,"method":"resources/read","params":{"uri":"hippora://memory/example"}}`,
+		`{"jsonrpc":"2.0","id":4,"method":"prompts/list"}`,
+	}, "\n") + "\n"
+	var output bytes.Buffer
+	server := NewCore(&coreAPIFake{}, authorizer, token, strings.NewReader(input), &output)
+	if err := server.Serve(context.Background()); err != nil { t.Fatal(err) }
+	lines := strings.Split(strings.TrimSpace(output.String()), "\n")
+	if len(lines) != 4 { t.Fatalf("responses=%d, want 4: %s", len(lines), output.String()) }
+	var initialize map[string]any
+	if err := json.Unmarshal([]byte(lines[0]), &initialize); err != nil { t.Fatal(err) }
+	result := initialize["result"].(map[string]any)
+	capabilities := result["capabilities"].(map[string]any)
+	if len(capabilities) != 1 { t.Fatalf("advertised capabilities=%#v, want tools only", capabilities) }
+	if _, ok := capabilities["tools"]; !ok { t.Fatalf("tools capability missing: %#v", capabilities) }
+	for i, line := range lines[1:] {
+		var response map[string]any
+		if err := json.Unmarshal([]byte(line), &response); err != nil { t.Fatal(err) }
+		protocolError, ok := response["error"].(map[string]any)
+		if !ok || protocolError["code"] != float64(-32601) {
+			t.Errorf("unsupported method response %d = %#v, want method-not-found (-32601)", i+2, response)
+		}
+	}
+}

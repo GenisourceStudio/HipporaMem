@@ -15,7 +15,6 @@ import (
 
 	"hippora/internal/config"
 	"hippora/internal/coreruntime"
-	"hippora/internal/httpapi"
 )
 
 func main() {
@@ -27,29 +26,18 @@ func main() {
 
 	cfg, usedPath, err := config.Load(*configPath)
 	if err != nil { logger.Error("load config", "err", err); os.Exit(1) }
-	if !cfg.CoreServer.Enabled {
-		logger.Error("Core HTTP runtime is disabled; set core_server.enabled: true explicitly")
-		os.Exit(1)
-	}
-	if cfg.CoreServer.Addr == "" || cfg.CoreServer.DBPath == "" {
-		logger.Error("Core HTTP runtime requires core_server.addr and core_server.db_path")
-		os.Exit(1)
-	}
-	if cfg.CoreServer.CredentialRegistryPath == "" {
-		logger.Error("Core HTTP runtime requires core_server.credential_registry")
+	if err := coreruntime.ValidateHTTPConfig(cfg.CoreServer.Enabled, cfg.CoreServer.Addr, cfg.CoreServer.DBPath, cfg.CoreServer.CredentialRegistryPath); err != nil {
+		logger.Error("invalid Core HTTP configuration", "err", err)
 		os.Exit(1)
 	}
 
-	// Validate credentials before opening storage or binding a network socket.
-	authorizer, err := httpapi.LoadFileAuthorizer(cfg.CoreServer.CredentialRegistryPath)
-	if err != nil { logger.Error("load Core credential registry", "err", err); os.Exit(1) }
-
-	ctx := context.Background()
-	runtime, err := coreruntime.Open(ctx, cfg.CoreServer.DBPath)
-	if err != nil { logger.Error("open Core runtime", "err", err); os.Exit(1) }
-	defer func() { if err := runtime.Close(); err != nil { logger.Error("close Core runtime", "err", err) } }()
-
-	handler := httpapi.NewCore(runtime, authorizer, logger)
+	// OpenHTTP validates credentials before opening storage or binding a socket.
+	handler, closeRuntime, err := coreruntime.OpenHTTP(context.Background(), cfg.CoreServer.DBPath, cfg.CoreServer.CredentialRegistryPath, logger)
+	if err != nil {
+		logger.Error("open authenticated Core HTTP runtime", "err", err)
+		os.Exit(1)
+	}
+	defer func() { if err := closeRuntime(); err != nil { logger.Error("close Core runtime", "err", err) } }()
 	server := &http.Server{
 		Addr: cfg.CoreServer.Addr,
 		Handler: handler,

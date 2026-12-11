@@ -325,3 +325,16 @@ Archive Manifest records now require a non-empty `reason_code` in addition to th
 - The rule preserves the report-to-manifest identity check: a valid reason code must still match the archived Reproduction Report.
 
 This is schema and internal-consistency validation. It does not authenticate who created or modified the archive.
+
+
+## Stage 5.6.40 — Archive JSON Strict Parsing Integrity
+
+Archive Manifest and Registry Snapshot files now use strict JSON parsing:
+
+- Duplicate keys within a JSON object are rejected instead of relying on decoder overwrite behavior.
+- Fields not declared by the corresponding Go schema are rejected.
+- Additional JSON values after the single expected document are rejected.
+- Strict parsing applies to each Manifest JSONL record and to Snapshot objects, including their nested Manifest Records.
+- Regression tests cover duplicate keys and unknown fields in both Manifest and Snapshot inputs, as well as trailing JSON values.
+
+This tightens archive input parsing without changing the Archive schema version or lifecycle. These parsing and consistency checks do not provide digital signatures, source-actor authentication, or protection against a malicious administrator.

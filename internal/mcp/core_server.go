@@ -69,20 +69,46 @@ func (s *CoreServer) Serve(ctx context.Context) error {
 			s.write(rpcResponse{JSONRPC:"2.0",ID:json.RawMessage("null"),Error:&rpcError{Code:-32700,Message:"parse error"}})
 			continue
 		}
-		if len(req.ID)==0 {
-			if req.JSONRPC == "2.0" && req.Method == "notifications/initialized" && s.initializeReceived {
+
+		responseID := json.RawMessage("null")
+		if validRPCRequestID(req.ID) {
+			responseID = req.ID
+		}
+		if req.JSONRPC != "2.0" || strings.TrimSpace(req.Method) == "" {
+			s.write(rpcResponse{JSONRPC:"2.0",ID:responseID,Error:&rpcError{Code:-32600,Message:"invalid request"}})
+			continue
+		}
+		if len(req.ID) == 0 {
+			if req.Method == "notifications/initialized" && s.initializeReceived {
 				s.initialized = true
 			}
 			continue
 		}
-		if req.JSONRPC!="2.0" || strings.TrimSpace(req.Method)=="" {
-			s.write(rpcResponse{JSONRPC:"2.0",ID:req.ID,Error:&rpcError{Code:-32600,Message:"invalid request"}})
+		if !validRPCRequestID(req.ID) {
+			s.write(rpcResponse{JSONRPC:"2.0",ID:json.RawMessage("null"),Error:&rpcError{Code:-32600,Message:"invalid request"}})
 			continue
 		}
 		if req.Method != "ping" && req.Method != "initialize" && !s.initializeReceived {
 			s.preInitializationRequestSeen = true
 		}
 		s.handle(ctx,req)
+	}
+}
+
+// validRPCRequestID accepts the JSON-RPC 2.0 request ID types: string, number, or null.
+func validRPCRequestID(raw json.RawMessage) bool {
+	if len(raw) == 0 {
+		return false
+	}
+	var value any
+	if err := json.Unmarshal(raw, &value); err != nil {
+		return false
+	}
+	switch value.(type) {
+	case nil, string, float64:
+		return true
+	default:
+		return false
 	}
 }
 

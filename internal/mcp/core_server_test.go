@@ -603,3 +603,72 @@ func TestCoreMCPStdioRejectsInvalidUTF8AsParseError(t *testing.T) {
 	protocolError, ok := parseResponse["error"].(map[string]any)
 	if !ok || protocolError["code"] != float64(-32700) { t.Fatalf("invalid UTF-8 response=%#v", parseResponse) }
 }
+
+
+func TestCoreMCPValidatesJSONRPCEnvelopeAndNotificationBoundary(t *testing.T) {
+	token, authorizer := coreMCPTransportCredentials(t)
+	input := strings.Join([]string{
+		`{"jsonrpc":"1.0","method":"notifications/initialized"}`,
+		`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}`,
+		`{"jsonrpc":"2.0","method":"notifications/unknown"}`,
+		`{"jsonrpc":"2.0","method":"notifications/initialized"}`,
+		`{"jsonrpc":"2.0","id":[],"method":"ping"}`,
+		`{"jsonrpc":"2.0","id":{},"method":"ping"}`,
+		`{"jsonrpc":"2.0"}`,
+		`{"jsonrpc":"2.0","id":2,"method":"tools/list"}`,
+	}, "\n") + "\n"
+	var output bytes.Buffer
+	server := NewCore(&coreAPIFake{}, authorizer, token, strings.NewReader(input), &output)
+	if err := server.Serve(context.Background()); err != nil {
+		t.Fatalf("Serve: %v", err)
+	}
+	lines := strings.Split(strings.TrimSpace(output.String()), "\n")
+	if len(lines) != 6 {
+		t.Fatalf("responses=%d, want 6 (invalid version, initialize, two invalid IDs, missing method, tools/list): %s", len(lines), output.String())
+	}
+	wantIDs := []any{nil, float64(1), nil, nil, nil, float64(2)}
+	for i, line := range lines {
+		var response map[string]any
+		if err := json.Unmarshal([]byte(line), &response); err != nil {
+			t.Fatalf("response %d invalid JSON: %v", i+1, err)
+		}
+		if response["id"] != wantIDs[i] {
+			t.Errorf("response %d id=%v, want %v", i+1, response["id"], wantIDs[i])
+		}
+		if i == 0 || (i >= 2 && i <= 4) {
+			protocolError, ok := response["error"].(map[string]any)
+			if !ok || protocolError["code"] != float64(-32600) {
+				t.Errorf("response %d error=%#v, want invalid request", i+1, response["error"])
+			}
+		}
+	}
+	var toolsResponse map[string]any
+	if err := json.Unmarshal([]byte(lines[len(lines)-1]), &toolsResponse); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := toolsResponse["result"].(map[string]any); !ok {
+		t.Fatalf("valid initialized notification must unlock tools/list: %#v", toolsResponse)
+	}
+}
+
+func TestCoreMCPValidatesJSONRPCRequestIDTypes(t *testing.T) {
+	cases := []struct {
+		name string
+		id string
+		valid bool
+	}{
+		{name: "string", id: `"request-1"`, valid: true},
+		{name: "number", id: "42", valid: true},
+		{name: "null", id: "null", valid: true},
+		{name: "array", id: "[]", valid: false},
+		{name: "object", id: "{}", valid: false},
+		{name: "boolean", id: "true", valid: false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := validRPCRequestID(json.RawMessage(tc.id)); got != tc.valid {
+				t.Fatalf("validRPCRequestID(%s)=%v, want %v", tc.id, got, tc.valid)
+			}
+		})
+	}
+}

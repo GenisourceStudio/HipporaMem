@@ -24,6 +24,15 @@ type Config struct {
 	Embedding EmbeddingConfig `yaml:"embedding"`
 	// Summary controls background distillation triggers (SoMem dual-threshold).
 	Summary SummaryConfig `yaml:"summary"`
+	CoreServer CoreServerConfig `yaml:"core_server"`
+}
+
+// CoreServerConfig controls the explicitly opt-in, standalone Core HTTP runtime.
+type CoreServerConfig struct {
+	Enabled bool `yaml:"enabled"`
+	Addr string `yaml:"addr"`
+	DBPath string `yaml:"db_path"`
+	CredentialRegistryPath string `yaml:"credential_registry"`
 }
 
 // SummaryConfig configures when pending turns are distilled into summaries.
@@ -70,6 +79,11 @@ type LLMConfig struct {
 
 // defaultDBPath keeps every local Agent on the same database regardless of
 // the process working directory.
+func userHomeDir() string {
+	if home, err := os.UserHomeDir(); err == nil && home != "" { return home }
+	return "."
+}
+
 func defaultDBPath() string {
 	if home, err := os.UserHomeDir(); err == nil && home != "" {
 		return filepath.Join(home, ".hippora", "hippora.db")
@@ -82,6 +96,7 @@ func defaultDBPath() string {
 func Default() Config {
 	return Config{
 		Server: ServerConfig{Addr: "127.0.0.1:8787"},
+		CoreServer: CoreServerConfig{Enabled: false, Addr: "127.0.0.1:8788", DBPath: filepath.Join(userHomeDir(), ".hippora", "core.db")},
 		Gateway: GatewayConfig{
 			BaseURL:  "http://127.0.0.1:3425",
 			Token:    "",
@@ -159,6 +174,22 @@ func Load(explicitPath string) (Config, string, error) {
 	if dbPath := strings.TrimSpace(cfg.Storage.DBPath); dbPath != "" &&
 		!filepath.IsAbs(dbPath) && !strings.HasPrefix(dbPath, "file:") {
 		cfg.Storage.DBPath = filepath.Clean(filepath.Join(filepath.Dir(path), dbPath))
+	}
+
+	if coreDBPath := strings.TrimSpace(cfg.CoreServer.DBPath); coreDBPath != "" &&
+		!filepath.IsAbs(coreDBPath) && !strings.HasPrefix(coreDBPath, "file:") {
+		cfg.CoreServer.DBPath = filepath.Clean(filepath.Join(filepath.Dir(path), coreDBPath))
+	}
+	if registryPath := strings.TrimSpace(cfg.CoreServer.CredentialRegistryPath); registryPath != "" {
+		if registryPath == "~" || strings.HasPrefix(registryPath, "~/") {
+			home, homeErr := os.UserHomeDir()
+			if homeErr != nil { return cfg, "", fmt.Errorf("resolve credential registry home: %w", homeErr) }
+			registryPath = filepath.Join(home, strings.TrimPrefix(registryPath, "~/"))
+		}
+		if !filepath.IsAbs(registryPath) {
+			registryPath = filepath.Join(filepath.Dir(path), registryPath)
+		}
+		cfg.CoreServer.CredentialRegistryPath = filepath.Clean(registryPath)
 	}
 
 	return cfg, path, nil

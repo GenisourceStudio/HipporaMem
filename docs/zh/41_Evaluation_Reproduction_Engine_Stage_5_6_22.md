@@ -352,3 +352,15 @@ Archive verification now parses each archived Reproduction Report with the same 
 Regression tests cover duplicate keys, unknown fields, and trailing JSON values in Reproduction Report payloads. This prevents ambiguous report interpretation during archive verification without changing the report or archive schema versions.
 
 These checks provide parsing and internal-consistency guarantees only; they do not provide digital signatures, source-actor authentication, or protection against a malicious administrator.
+
+
+## Stage 5.6.42 — Restore Evidence Strict Parsing
+
+Restore verification now applies strict JSON parsing to the Restore Manifest and every restored Reproduction Report. Archive inspection also uses strict parsing for Registry Snapshots, matching the archive verifier.
+
+- Duplicate object keys, unknown fields, and trailing JSON values are rejected in the Restore Manifest.
+- Restored Reproduction Reports reject duplicate keys, unknown fields, and trailing JSON values after their SHA-256 is verified.
+- Snapshot inspection no longer uses a permissive JSON decoder.
+- Regression tests cover ambiguous Restore Manifest inputs and a restored Report whose digest is updated to match its ambiguous bytes, ensuring parsing—not merely hash mismatch—rejects it.
+
+No Restore Manifest, Report, or Archive schema version changes. These checks establish strict parsing and internal consistency, not signatures or authenticity.

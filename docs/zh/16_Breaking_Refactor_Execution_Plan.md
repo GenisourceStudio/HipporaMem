@@ -130,8 +130,16 @@
 - Relation Repository、Consolidation 校验、Merge 重连和 Graph Expansion 共用策略定义；未知关系类型 fail closed。
 - 详见 docs/zh/77_Relation_Type_Policy_Stage_6_3_29.md。
 
+### Stage 6.3.30 — Vector ANN 评测基线与准入标准
+
+- 新增 SQLite Vector Route 精确检索 Go benchmark，覆盖 1k / 5k / 10k Memory，使用确定性 128 维 fixture，不访问真实模型服务。
+- 建立 ANN 对精确 ground truth 的 Recall@K / MRR / NDCG 评测要求，并将 Scope / lifecycle 零泄漏、模型命名空间、revision 一致性、历史索引重建和故障恢复列为准入条件。
+- 明确 sqlite-vec、SQLite Vec1、纯 Go HNSW、USearch 和 Qdrant 的候选边界；本阶段不引入 ANN 依赖、不宣称真实 Ollama 或生产性能验收。
+- 暂定 100k 向量下 ANN Query p95 至少改善 2 倍，同时 Recall@10 达到 0.95 且无 Scope / lifecycle 泄漏。
+- 详见 docs/zh/78_Vector_ANN_Evaluation_Stage_6_3_30.md。
+
 ### 下一步
 
-1. 完成 Vector ANN / 独立向量数据库评估、真实 Ollama 联调及大规模检索质量 / 性能基准。
+1. 在目标 Mac 执行 exact benchmark 并完成真实 Ollama 联调；比较 ANN 候选方案，按本阶段准入门槛决定是否实现 ANN / 独立向量数据库。
 2. 实现独立 Extension Contract / Registry 和首个可选扩展。
 3. 单独完成 HTTP Runtime Cutover；MCP 旧入口仅可在兼容窗口结束、客户端和旧能力迁移验收通过、并经独立 Breaking Change 阶段批准后删除。

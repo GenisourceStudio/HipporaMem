@@ -129,8 +129,16 @@ Both policies are minimal runnable baselines. Complex multi-Agent routing, Polic
 - Relation Repository, Consolidation validation, Merge rewiring, and Graph Expansion share the policy definition; unknown relation types fail closed.
 - See docs/en/77_Relation_Type_Policy_Stage_6_3_29.md.
 
+### Stage 6.3.30 — Vector ANN Evaluation Baseline and Acceptance Gate
+
+- Adds an exact SQLite Vector Route Go benchmark for 1k / 5k / 10k Memories using a deterministic 128-dimensional fixture without contacting a real model service.
+- Defines Recall@K / MRR / NDCG evaluation against exact ground truth; Scope / lifecycle isolation, model namespaces, revision consistency, historical rebuild, and failure recovery are mandatory admission gates.
+- Records the candidate boundaries for sqlite-vec, SQLite Vec1, pure-Go HNSW, USearch, and Qdrant. This stage adds no ANN dependency and makes no live Ollama or production-performance claim.
+- Provisional gate: at 100k vectors, ANN Query p95 must improve by at least 2x, while Recall@10 is at least 0.95 and Scope / lifecycle leakage remains zero.
+- See docs/en/78_Vector_ANN_Evaluation_Stage_6_3_30.md.
+
 ### Next
 
-1. Evaluate Vector ANN / dedicated vector databases; complete live Ollama integration and large-scale retrieval quality / performance benchmarks.
+1. Run the exact benchmark on target Mac hardware and complete live Ollama integration; compare ANN candidates and decide whether to implement ANN / a dedicated vector database against this stage's acceptance gates.
 2. Implement the independent Extension Contract / Registry and the first optional Extension.
 3. Complete HTTP Runtime Cutover separately. Remove the legacy MCP entry point only after the compatibility window, client / legacy-capability migration acceptance, and a separately approved breaking-change stage.

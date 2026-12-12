@@ -65,6 +65,13 @@ Both policies are minimal runnable baselines. Complex multi-Agent routing, Polic
 - Conflicts fail closed; MCP stdout remains protocol-clean and no Core database is created or migrated.
 - See `docs/en/69_Core_Legacy_SQLite_Storage_Isolation_Stage_6_3_21.md`.
 
+### Stage 6.3.22 — Core MCP Configuration and Credential Loading Hardening
+
+- Credential Registry reads require a private directory / file, no-follow file opening, bounded size, and strict structural validation; duplicate subjects are rejected.
+- Core MCP accepts tokens only through `HIPPORA_AGENT_TOKEN`, rejecting whitespace tokens and command-line token arguments.
+- The Credential Registry is loaded as a process-start snapshot; restart after rotation / revocation.
+- See `docs/en/70_Core_MCP_Credential_Loading_Hardening_Stage_6_3_22.md`.
+
 ### Next
 
 1. Accept the latest HEAD complete CI result.

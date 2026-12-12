@@ -352,10 +352,8 @@ func TestCoreMCPSubprocessExitsCleanlyOnSIGTERMWhileStdinIsBlocked(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
-	stdout, err := cmd.StdoutPipe()
-	if err != nil {
-		t.Fatal(err)
-	}
+	var stdout bytes.Buffer
+	cmd.Stdout = &stdout
 	stderr, err := cmd.StderrPipe()
 	if err != nil {
 		t.Fatal(err)
@@ -396,16 +394,6 @@ func TestCoreMCPSubprocessExitsCleanlyOnSIGTERMWhileStdinIsBlocked(t *testing.T)
 		t.Fatal("timed out waiting for Core MCP startup")
 	}
 
-	type stdoutResult struct {
-		data []byte
-		err  error
-	}
-	stdoutRead := make(chan stdoutResult, 1)
-	go func() {
-		data, err := io.ReadAll(stdout)
-		stdoutRead <- stdoutResult{data: data, err: err}
-	}()
-
 	// Keep the parent pipe open: only SIGTERM and the server's cancellation
 	// path can unblock the child's outstanding stdin read.
 	if err := cmd.Process.Signal(syscall.SIGTERM); err != nil {
@@ -424,16 +412,10 @@ func TestCoreMCPSubprocessExitsCleanlyOnSIGTERMWhileStdinIsBlocked(t *testing.T)
 		t.Fatal("Core MCP did not stop after SIGTERM")
 	}
 
-	var protocolOutput []byte
-	select {
-	case result := <-stdoutRead:
-		if result.err != nil {
-			t.Fatalf("read child stdout: %v", result.err)
-		}
-		protocolOutput = result.data
-	case <-time.After(5 * time.Second):
-		t.Fatal("timed out collecting child stdout after shutdown")
-	}
+	// exec.Cmd drains a non-file stdout writer and Wait joins that copy
+	// goroutine, so inspecting the buffer after Wait avoids racing StdoutPipe
+	// closure with a concurrent Read.
+	protocolOutput := stdout.Bytes()
 	if len(protocolOutput) != 0 {
 		t.Fatalf("signal shutdown with no in-flight request must not emit protocol output: %q", protocolOutput)
 	}
@@ -445,5 +427,42 @@ func TestCoreMCPSubprocessExitsCleanlyOnSIGTERMWhileStdinIsBlocked(t *testing.T)
 	}
 	if err := db.Close(); err != nil {
 		t.Fatal(err)
+	}
+}
+
+
+func TestRunCoreMCPRejectsWhitespaceTokenBeforeOpeningRuntime(t *testing.T) {
+	configPath, _ := coreMCPProcessFixture(t)
+	for _, token := range []string{" ", "\t", "token with space", "token\n"} {
+		t.Run(strings.ReplaceAll(strings.TrimSpace(token), " ", "_"), func(t *testing.T) {
+			t.Setenv("HIPPORA_AGENT_TOKEN", token)
+			var stdout, stderr bytes.Buffer
+			err := run([]string{"--config", configPath}, strings.NewReader(""), &stdout, &stderr)
+			if err == nil || !strings.Contains(err.Error(), "without whitespace") {
+				t.Fatalf("run error = %v, want invalid token format", err)
+			}
+			if stdout.Len() != 0 {
+				t.Fatalf("invalid token must not write to protocol stdout: %q", stdout.String())
+			}
+			if _, statErr := os.Stat(filepath.Join(filepath.Dir(configPath), "core.db")); !os.IsNotExist(statErr) {
+				t.Fatalf("Core database should not be opened for invalid token, stat error = %v", statErr)
+			}
+		})
+	}
+}
+
+func TestRunCoreMCPDoesNotAcceptAgentTokenCommandLineFlag(t *testing.T) {
+	configPath, _ := coreMCPProcessFixture(t)
+	t.Setenv("HIPPORA_AGENT_TOKEN", "valid-token-is-still-required")
+	var stdout, stderr bytes.Buffer
+	err := run([]string{"--config", configPath, "--token", "must-not-be-accepted"}, strings.NewReader(""), &stdout, &stderr)
+	if err == nil || !strings.Contains(err.Error(), "parse arguments") {
+		t.Fatalf("run error = %v, want unknown token flag rejection", err)
+	}
+	if stdout.Len() != 0 {
+		t.Fatalf("invalid command line must not write protocol output: %q", stdout.String())
+	}
+	if _, statErr := os.Stat(filepath.Join(filepath.Dir(configPath), "core.db")); !os.IsNotExist(statErr) {
+		t.Fatalf("Core database should not be opened after invalid arguments, stat error = %v", statErr)
 	}
 }

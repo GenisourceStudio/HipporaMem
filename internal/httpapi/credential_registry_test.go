@@ -72,3 +72,34 @@ func TestProvisionCredentialRejectsInsecureDirectoryAndSymlink(t *testing.T) {
 		t.Fatal("expected symlink registry path to be rejected")
 	}
 }
+
+
+func TestCredentialRegistryRewriteKeepsPrivateMode(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "private")
+	if err := os.Mkdir(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "agents.json")
+	scope := []domain.Scope{{Type: domain.ScopePersonal}}
+	first, err := ProvisionCredential(path, "agent-one", scope, scope)
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := RotateCredential(path, "agent-one")
+	if err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Mode().Perm() != 0600 {
+		t.Fatalf("registry mode after rotation = %o, want 600", info.Mode().Perm())
+	}
+	if first == second {
+		t.Fatal("rotation must issue a different opaque token")
+	}
+	if _, err := LoadFileAuthorizer(path); err != nil {
+		t.Fatalf("rotated registry is not loadable: %v", err)
+	}
+}

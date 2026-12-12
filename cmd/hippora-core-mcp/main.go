@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 
 	"hippora/internal/config"
@@ -64,6 +65,11 @@ func runContext(ctx context.Context, args []string, stdin io.Reader, stdout, std
 	if token == "" {
 		err := errors.New("HIPPORA_AGENT_TOKEN is required; pass credentials through the environment, never command-line arguments")
 		logger.Error("missing Agent token", "error", err)
+		return err
+	}
+	if strings.TrimSpace(token) != token || strings.ContainsAny(token, " \t\r\n") {
+		err := errors.New("HIPPORA_AGENT_TOKEN must be an opaque token without whitespace")
+		logger.Error("invalid Agent token format", "error", err)
 		return err
 	}
 	authorizer, err := httpapi.LoadFileAuthorizer(cfg.CoreServer.CredentialRegistryPath)

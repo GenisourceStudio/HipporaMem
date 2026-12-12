@@ -66,6 +66,13 @@
 - 冲突时 fail closed，MCP stdout 不输出非协议内容，且不创建或迁移 Core 数据库。
 - 详见 `docs/zh/69_Core_Legacy_SQLite_Storage_Isolation_Stage_6_3_21.md`。
 
+### Stage 6.3.22 — Core MCP 配置与凭据加载加固
+
+- Credential Registry 统一使用受限目录 / 文件、无符号链接跟随读取、大小上限和严格结构校验；重复 Subject 被拒绝。
+- Core MCP 仅通过 `HIPPORA_AGENT_TOKEN` 环境注入 Token，拒绝空白 Token 和命令行 Token 参数。
+- Credential Registry 在进程启动时加载快照；轮换 / 撤销后重启进程生效。
+- 详见 `docs/zh/70_Core_MCP_Credential_Loading_Hardening_Stage_6_3_22.md`。
+
 ### 下一步
 
 1. 验收最新 HEAD 的完整 CI。

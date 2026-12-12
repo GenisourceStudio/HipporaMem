@@ -92,12 +92,7 @@ func newFileCredential(subject string, readable, writable []domain.Scope) (strin
 }
 
 func readCredentialRegistry(path string) (fileCredentialRegistry, error) {
-	if _, err := LoadFileAuthorizer(path); err != nil { return fileCredentialRegistry{}, err }
-	data, err := os.ReadFile(path)
-	if err != nil { return fileCredentialRegistry{}, fmt.Errorf("read credential registry: %w", err) }
-	var registry fileCredentialRegistry
-	if err := json.Unmarshal(data, &registry); err != nil { return fileCredentialRegistry{}, fmt.Errorf("decode credential registry: %w", err) }
-	return registry, nil
+	return readCredentialRegistrySnapshot(path)
 }
 
 func writeCredentialRegistryFile(path string, registry fileCredentialRegistry, replace bool) error {

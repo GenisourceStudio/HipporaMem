@@ -155,8 +155,19 @@
 - CLI 不回填或修改 Memory / Vector 数据；CI 使用原生 API Stub，不代表真实 Ollama 性能已验收。
 - 详见 docs/zh/80_Live_Ollama_HNSW_Evaluation_Stage_6_3_32.md。
 
+### Stage 6.3.33 — 本机 Pi Workspace Bootstrap 与 Ollama 向量初始化
+
+- 新增 `cmd/hippora-bootstrap`：默认 `audit` 只读扫描；`sync` 显式执行 LLM Extraction、Core Memory 写入和 Ollama Vector 初始化；`status` 只读报告 Core / Scope / Vector 计数。
+- Pi Adapter 支持可选的精确 Workspace allowlist；Bootstrap Orchestrator 将 Workspace allowlist、批次大小和单条记录上限透传给 Adapter，未配置时保持原有 Discovery 行为。
+- CLI 仅处理显式选择的 Workspace，并使用 Project Development Policy 路由到指定 Project Scope；不会默认读取其他 Workspace，也不启用 Companion fallback。
+- Sync 在打开数据库前先完成只读审计与 Token 校验，之后按批次和 Checkpoint 追赶全部选中 Session，最后执行历史 Vector rebuild。
+- 默认 Core 路径为 `~/.hippora/core.db`，与旧版 Runtime DB 分离；不迁移、不复制、不修改旧版数据库。Raw Pi Session 正文不持久化，但选中的事件正文会发送到配置的 LLM Gateway 做抽取。
+- CI 覆盖 Workspace 隔离、Audit 输出隐私以及缺少 Token 时不创建数据库；未声称完成真实 FlowRig / Ollama 联调或本机 ANN 评测。
+- 详见 `docs/zh/81_Local_Pi_Workspace_Bootstrap_Stage_6_3_33.md`。
+
 ### 下一步
 
-1. 在目标 Mac 用真实 Ollama 运行 cmd/eval-vector-ann，覆盖单 / 多 Scope、Active-only / IncludeArchived 及 10k / 50k / 100k 规模；按 Stage 6.3.30 准入门槛决定默认路径是否切换。
-2. 实现独立 Extension Contract / Registry 和首个可选扩展。
-3. 单独完成 HTTP Runtime Cutover；MCP 旧入口仅可在兼容窗口结束、客户端和旧能力迁移验收通过、并经独立 Breaking Change 阶段批准后删除。
+1. 在目标 Mac 从 HipporaMem 仓库运行 `hippora-bootstrap -action audit`，确认 Workspace / Session 范围；再显式执行 `-action sync`，用 `-action status` 验证 Memory 与 Ollama Vector 数量。
+2. 用新 Core 数据库和真实 Ollama 运行 `cmd/eval-vector-ann`，覆盖单 / 多 Scope、Active-only / IncludeArchived 及 10k / 50k / 100k 规模；按 Stage 6.3.30 准入门槛决定默认路径是否切换。
+3. 实现独立 Extension Contract / Registry 和首个可选扩展。
+4. 单独完成 HTTP Runtime Cutover；MCP 旧入口仅可在兼容窗口结束、客户端和旧能力迁移验收通过、并经独立 Breaking Change 阶段批准后删除。

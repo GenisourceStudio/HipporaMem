@@ -154,8 +154,19 @@ Both policies are minimal runnable baselines. Complex multi-Agent routing, Polic
 - The CLI does not backfill or mutate Memory / Vector data. CI uses a native API stub and does not constitute live Ollama performance acceptance.
 - See docs/en/80_Live_Ollama_HNSW_Evaluation_Stage_6_3_32.md.
 
+### Stage 6.3.33 — Local Pi Workspace Bootstrap and Ollama Vector Initialization
+
+- Adds `cmd/hippora-bootstrap`: read-only `audit` by default, explicit `sync` for LLM extraction / Core Memory writes / Ollama Vector initialization, and read-only `status` for Core / Scope / Vector counts.
+- Pi Adapter supports an optional exact Workspace allowlist; Bootstrap passes the allowlist, batch size, and per-record size limit to the Adapter. Discovery behavior is unchanged when no allowlist is configured.
+- The CLI processes only explicitly selected workspaces through the Project Development Policy and the supplied Project Scope. It does not discover other workspaces by default and does not enable a Companion fallback.
+- Before opening the database, Sync completes a read-only audit and validates the token. It then catches up selected sessions in checkpointed batches and runs a historical Vector rebuild.
+- The default Core path is `~/.hippora/core.db`, isolated from the legacy Runtime database. There is no migration, copy, or modification of legacy data. Raw Pi Session bodies are not persisted; eligible selected event text is sent to the configured LLM Gateway for extraction.
+- CI covers workspace isolation, audit-output privacy, and database non-creation when the token is missing. No live FlowRig / Ollama integration or local ANN evaluation is claimed.
+- See `docs/en/81_Local_Pi_Workspace_Bootstrap_Stage_6_3_33.md`.
+
 ### Next
 
-1. Run cmd/eval-vector-ann with live Ollama on target Mac hardware across one / multiple Scopes, Active-only / IncludeArchived, and 10k / 50k / 100k corpora; decide on default-path adoption against the Stage 6.3.30 gates.
-2. Implement the independent Extension Contract / Registry and the first optional Extension.
-3. Complete HTTP Runtime Cutover separately. Remove the legacy MCP entry point only after the compatibility window, client / legacy-capability migration acceptance, and a separately approved breaking-change stage.
+1. From the HipporaMem repository on the target Mac, run `hippora-bootstrap -action audit` to confirm the Workspace / Session scope; explicitly run `-action sync`, then verify Memory and Ollama Vector counts with `-action status`.
+2. Run `cmd/eval-vector-ann` with live Ollama against the new Core database across one / multiple Scopes, Active-only / IncludeArchived, and 10k / 50k / 100k corpora; decide on default-path adoption against the Stage 6.3.30 gates.
+3. Implement the independent Extension Contract / Registry and the first optional Extension.
+4. Complete HTTP Runtime Cutover separately. Remove the legacy MCP entry point only after the compatibility window, client / legacy-capability migration acceptance, and a separately approved breaking-change stage.

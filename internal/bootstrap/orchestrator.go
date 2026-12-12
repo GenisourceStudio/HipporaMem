@@ -40,6 +40,9 @@ import (
 type Config struct {
 	DatabasePath string
 	PiSessionDir string
+	PiWorkspacePaths []string
+	PiBatchSize int
+	PiMaxRecordBytes int
 
 	LLMBaseURL string
 	LLMToken string
@@ -122,7 +125,12 @@ func Open(ctx context.Context,config Config)(*Orchestrator,error) {
 	extractor,err:=llmcore.NewMemoryExtractor(client,config.ExtractionMaxTokens)
 	if err!=nil { return nil,fmt.Errorf("create Memory Extractor: %w",err) }
 
-	piAdapter,err:=piadapter.New(piadapter.Options{SessionDir:config.PiSessionDir})
+	piAdapter,err:=piadapter.New(piadapter.Options{
+		SessionDir:config.PiSessionDir,
+		WorkspacePaths:config.PiWorkspacePaths,
+		MaxRecords:config.PiBatchSize,
+		MaxRecordBytes:config.PiMaxRecordBytes,
+	})
 	if err!=nil { return nil,fmt.Errorf("create Pi Agent Adapter: %w",err) }
 
 	var memories *coreapp.MemoryService

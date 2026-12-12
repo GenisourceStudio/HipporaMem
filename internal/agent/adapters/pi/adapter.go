@@ -28,12 +28,16 @@ type Options struct {
 	SessionDir string
 	MaxRecords int
 	MaxRecordBytes int
+	// WorkspacePaths is an optional exact allowlist for session header CWDs.
+	// An empty list preserves the adapter's unrestricted discovery behavior.
+	WorkspacePaths []string
 }
 
 type Adapter struct {
 	sessionDir string
 	maxRecords int
 	maxRecordBytes int
+	workspacePaths map[string]struct{}
 }
 
 type sessionHeader struct {
@@ -83,7 +87,18 @@ func New(opts Options) (*Adapter,error) {
 	if err!=nil { return nil,fmt.Errorf("resolve Pi session directory: %w",err) }
 	if opts.MaxRecords<=0 { opts.MaxRecords=256 }
 	if opts.MaxRecordBytes<=0 { opts.MaxRecordBytes=4<<20 }
-	return &Adapter{sessionDir:absolute,maxRecords:opts.MaxRecords,maxRecordBytes:opts.MaxRecordBytes},nil
+	var workspacePaths map[string]struct{}
+	if len(opts.WorkspacePaths)>0 {
+		workspacePaths=make(map[string]struct{},len(opts.WorkspacePaths))
+		for _,value:=range opts.WorkspacePaths {
+			value=strings.TrimSpace(value)
+			if value=="" || !filepath.IsAbs(value) {
+				return nil,fmt.Errorf("Pi workspace allowlist path %q must be absolute",value)
+			}
+			workspacePaths[filepath.Clean(value)]=struct{}{}
+		}
+	}
+	return &Adapter{sessionDir:absolute,maxRecords:opts.MaxRecords,maxRecordBytes:opts.MaxRecordBytes,workspacePaths:workspacePaths},nil
 }
 
 func (a *Adapter) Name() string { return "pi" }
@@ -116,6 +131,11 @@ func (a *Adapter) Discover(ctx context.Context) ([]contract.SessionRef,error) {
 		}
 		if closeErr!=nil { return fmt.Errorf("close Pi session header %s: %w",absolute,closeErr) }
 		if header.Type!="session" || header.ID=="" { return fmt.Errorf("invalid Pi session header in %s",absolute) }
+		if len(a.workspacePaths)>0 {
+			workspace:=strings.TrimSpace(header.CWD)
+			if !filepath.IsAbs(workspace) { return nil }
+			if _,allowed:=a.workspacePaths[filepath.Clean(workspace)]; !allowed { return nil }
+		}
 		sessions=append(sessions,contract.SessionRef{
 			AgentID:AgentID,SessionID:header.ID,SourceID:absolute,
 			Metadata:map[string]string{"workspace_path":header.CWD,"source_format":"pi"},

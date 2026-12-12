@@ -4,9 +4,9 @@
 // adapter in changes retrieval quality without touching the pipeline
 // (docs 07 §6.3, docs 18 §10).
 //
-// Default model is nomic-embed-text (768-d). Both Ollama's native
-// /api/embeddings and its OpenAI-compatible /v1/embeddings are supported; the
-// OpenAI-compatible endpoint is used because it reports usage and is stable.
+// Default model is nomic-embed-text. The adapter uses Ollama's native
+// POST /api/embed endpoint and resolves model tags to manifest digests before
+// vectors enter a persistent model namespace.
 package ollama
 
 import (
@@ -205,9 +205,11 @@ type embedRequest struct {
 }
 
 type embedResponse struct {
-	Data []struct {
-		Embedding []float64 `json:"embedding"`
-	} `json:"data"`
+	Model string `json:"model"`
+	Embeddings [][]float64 `json:"embeddings"`
+	TotalDuration int64 `json:"total_duration"`
+	LoadDuration int64 `json:"load_duration"`
+	PromptEvalCount int64 `json:"prompt_eval_count"`
 	Error *struct {
 		Message string `json:"message"`
 	} `json:"error"`
@@ -223,7 +225,7 @@ func (e *Embedder) Embed(ctx context.Context, text string) (storage.Vector, erro
 		return nil, fmt.Errorf("marshal embed request: %w", err)
 	}
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, e.baseURL+"/v1/embeddings", bytes.NewReader(body))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, e.baseURL+"/api/embed", bytes.NewReader(body))
 	if err != nil {
 		return nil, fmt.Errorf("build embed request: %w", err)
 	}
@@ -250,15 +252,18 @@ func (e *Embedder) Embed(ctx context.Context, text string) (storage.Vector, erro
 	if parsed.Error != nil {
 		return nil, fmt.Errorf("ollama error: %s", parsed.Error.Message)
 	}
-	if len(parsed.Data) == 0 || len(parsed.Data[0].Embedding) == 0 {
-		return nil, fmt.Errorf("ollama returned no embedding")
+	if parsed.Model != "" && normalizeModelName(parsed.Model) != normalizeModelName(e.model) {
+		return nil, fmt.Errorf("Ollama returned model %q for requested model %q", parsed.Model, e.model)
+	}
+	if len(parsed.Embeddings) != 1 || len(parsed.Embeddings[0]) == 0 {
+		return nil, fmt.Errorf("Ollama returned %d embeddings for a single input", len(parsed.Embeddings))
 	}
 
 	if err := e.verifyModelIdentity(ctx); err != nil {
 		return nil, err
 	}
 
-	vec := denseVector(parsed.Data[0].Embedding)
+	vec := denseVector(parsed.Embeddings[0])
 	e.mu.Lock()
 	if e.dimLen == 0 {
 		e.dimLen = len(vec)
@@ -296,6 +301,13 @@ func (e *Embedder) UnmarshalVector(data []byte) (storage.Vector, error) {
 
 // Dimension returns the number of coordinates in this dense vector.
 func (v denseVector) Dimension() int { return len(v) }
+
+// Float32Values exposes a lower-precision view for optional ANN indexes.
+func (v denseVector) Float32Values() []float32 {
+	values:=make([]float32,len(v))
+	for i,value:=range v { values[i]=float32(value) }
+	return values
+}
 
 // Similarity returns the cosine similarity to another dense vector from the
 // same Embedder. Vectors from other embedders are treated as orthogonal (0).

@@ -1,0 +1,180 @@
+package sqlitecore
+
+import (
+	"context"
+	"database/sql"
+	"fmt"
+)
+
+const schemaVersion = 4
+
+var schemaMigrations = []struct {
+	version int
+	statements []string
+}{
+	{version: 1, statements: []string{
+		`CREATE TABLE memories (
+			id TEXT PRIMARY KEY,
+			memory_type TEXT NOT NULL,
+			content TEXT NOT NULL,
+			scope_type TEXT NOT NULL CHECK (scope_type IN ('personal','project','agent_private')),
+			scope_id TEXT NOT NULL DEFAULT '',
+			importance REAL NOT NULL CHECK (importance >= 0 AND importance <= 1),
+			confidence REAL NOT NULL CHECK (confidence >= 0 AND confidence <= 1),
+			status TEXT NOT NULL CHECK (status IN ('active','archived','deleted')),
+			tags_json TEXT NOT NULL DEFAULT '[]',
+			entities_json TEXT NOT NULL DEFAULT '[]',
+			metadata_json TEXT NOT NULL DEFAULT '{}',
+			source_ref TEXT NOT NULL DEFAULT '',
+			access_count INTEGER NOT NULL DEFAULT 0 CHECK (access_count >= 0),
+			last_accessed_at TEXT,
+			created_at TEXT NOT NULL,
+			updated_at TEXT NOT NULL,
+			deleted_at TEXT
+		)`,
+		`CREATE INDEX idx_memories_scope ON memories(scope_type, scope_id, status)`,
+		`CREATE INDEX idx_memories_updated ON memories(updated_at DESC)`,
+		`CREATE TABLE memory_relations (
+			id TEXT PRIMARY KEY,
+			source_memory_id TEXT NOT NULL REFERENCES memories(id) ON DELETE RESTRICT,
+			target_memory_id TEXT NOT NULL REFERENCES memories(id) ON DELETE RESTRICT,
+			relation_type TEXT NOT NULL,
+			weight REAL NOT NULL CHECK (weight >= 0 AND weight <= 1),
+			metadata_json TEXT NOT NULL DEFAULT '{}',
+			created_at TEXT NOT NULL,
+			CHECK (source_memory_id <> target_memory_id),
+			UNIQUE(source_memory_id, target_memory_id, relation_type)
+		)`,
+		`CREATE INDEX idx_memory_relations_source ON memory_relations(source_memory_id, relation_type)`,
+		`CREATE INDEX idx_memory_relations_target ON memory_relations(target_memory_id, relation_type)`,
+		`CREATE TABLE memory_operations (
+			id TEXT PRIMARY KEY,
+			operation_type TEXT NOT NULL,
+			target_memory_id TEXT NOT NULL DEFAULT '',
+			idempotency_key TEXT NOT NULL UNIQUE,
+			status TEXT NOT NULL CHECK(status = 'applied'),
+			summary TEXT NOT NULL,
+			created_at TEXT NOT NULL
+		)`,
+		`CREATE INDEX idx_memory_operations_target ON memory_operations(target_memory_id, created_at)`,
+		`CREATE VIRTUAL TABLE memory_fts USING fts5(
+			memory_id UNINDEXED,
+			content,
+			tags,
+			entities,
+			tokenize='unicode61'
+		)`,
+		`CREATE TRIGGER memories_fts_insert AFTER INSERT ON memories
+		WHEN new.status <> 'deleted'
+		BEGIN
+			INSERT INTO memory_fts(memory_id, content, tags, entities)
+			VALUES(new.id, new.content, new.tags_json, new.entities_json);
+		END`,
+		`CREATE TRIGGER memories_fts_update AFTER UPDATE ON memories
+		BEGIN
+			DELETE FROM memory_fts WHERE memory_id = old.id;
+			INSERT INTO memory_fts(memory_id, content, tags, entities)
+			SELECT new.id, new.content, new.tags_json, new.entities_json
+			WHERE new.status <> 'deleted';
+		END`,
+		`CREATE TRIGGER memories_fts_delete AFTER DELETE ON memories
+		BEGIN
+			DELETE FROM memory_fts WHERE memory_id = old.id;
+		END`,
+	}},
+	{version: 2, statements: nil},
+	{version: 3, statements: []string{
+		`ALTER TABLE memory_operations ADD COLUMN plan_id TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE memory_operations ADD COLUMN result_status TEXT NOT NULL DEFAULT ''`,
+	}},
+	{version: 4, statements: []string{
+		"ALTER TABLE memories ADD COLUMN source_refs_json TEXT NOT NULL DEFAULT '[]'",
+		"UPDATE memories SET source_refs_json = CASE WHEN source_ref <> '' THEN json_array(source_ref) ELSE '[]' END",
+	}},
+}
+
+func migrate(ctx context.Context, db *sql.DB) error {
+	if _, err := db.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS core_schema_migrations (
+		version INTEGER PRIMARY KEY,
+		applied_at TEXT NOT NULL
+	)`); err != nil { return fmt.Errorf("create core migration table: %w", err) }
+	var current int
+	if err := db.QueryRowContext(ctx, "SELECT COALESCE(MAX(version),0) FROM core_schema_migrations").Scan(&current); err != nil {
+		return fmt.Errorf("read core schema version: %w", err)
+	}
+	if current > schemaVersion {
+		return fmt.Errorf("database Core schema version %d is newer than supported version %d", current, schemaVersion)
+	}
+	for _, migration := range schemaMigrations {
+		if migration.version <= current { continue }
+		tx, err := db.BeginTx(ctx, nil)
+		if err != nil { return fmt.Errorf("begin schema migration %d: %w", migration.version, err) }
+		if migration.version == 2 {
+			if err := ensureOperationColumns(ctx, tx); err != nil {
+				_ = tx.Rollback()
+				return fmt.Errorf("apply core schema migration %d: %w", migration.version, err)
+			}
+		} else if migration.version == 4 {
+			// Some focused migration fixtures intentionally contain only the
+			// Operation Ledger. Source lineage is applicable only when the
+			// canonical Memory table exists.
+			hasMemories, err := hasTable(ctx, tx, "memories")
+			if err != nil {
+				_ = tx.Rollback()
+				return fmt.Errorf("inspect Core memories for migration %d: %w", migration.version, err)
+			}
+			if hasMemories {
+				for _, statement := range migration.statements {
+					if _, err := tx.ExecContext(ctx, statement); err != nil {
+						_ = tx.Rollback()
+						return fmt.Errorf("apply core schema migration %d: %w", migration.version, err)
+					}
+				}
+			}
+		} else {
+			for _, statement := range migration.statements {
+				if _, err := tx.ExecContext(ctx, statement); err != nil {
+					_ = tx.Rollback()
+					return fmt.Errorf("apply core schema migration %d: %w", migration.version, err)
+				}
+			}
+		}
+		if _, err := tx.ExecContext(ctx, "INSERT INTO core_schema_migrations(version, applied_at) VALUES(?, strftime('%Y-%m-%dT%H:%M:%fZ','now'))", migration.version); err != nil {
+			_ = tx.Rollback()
+			return fmt.Errorf("record core schema migration %d: %w", migration.version, err)
+		}
+		if err := tx.Commit(); err != nil { return fmt.Errorf("commit core schema migration %d: %w", migration.version, err) }
+		current = migration.version
+	}
+	return nil
+}
+
+func ensureOperationColumns(ctx context.Context, tx *sql.Tx) error {
+	columns := map[string]bool{}
+	rows, err := tx.QueryContext(ctx, "PRAGMA table_info(memory_operations)")
+	if err != nil { return fmt.Errorf("inspect memory_operations columns: %w", err) }
+	for rows.Next() {
+		var cid, notNull, primaryKey int
+		var name, columnType string
+		var defaultValue any
+		if err := rows.Scan(&cid, &name, &columnType, &notNull, &defaultValue, &primaryKey); err != nil {
+			_ = rows.Close()
+			return fmt.Errorf("read memory_operations columns: %w", err)
+		}
+		columns[name] = true
+	}
+	if err := rows.Err(); err != nil { _ = rows.Close(); return fmt.Errorf("iterate memory_operations columns: %w", err) }
+	if err := rows.Close(); err != nil { return fmt.Errorf("close memory_operations column rows: %w", err) }
+
+	if !columns["result_object_id"] {
+		if _, err := tx.ExecContext(ctx, "ALTER TABLE memory_operations ADD COLUMN result_object_id TEXT NOT NULL DEFAULT 'legacy-unavailable' CHECK(length(result_object_id) > 0)"); err != nil {
+			return fmt.Errorf("add operation result_object_id: %w", err)
+		}
+	}
+	if !columns["fingerprint"] {
+		if _, err := tx.ExecContext(ctx, "ALTER TABLE memory_operations ADD COLUMN fingerprint TEXT NOT NULL DEFAULT 'legacy-unavailable' CHECK(length(fingerprint) > 0)"); err != nil {
+			return fmt.Errorf("add operation fingerprint: %w", err)
+		}
+	}
+	return nil
+}

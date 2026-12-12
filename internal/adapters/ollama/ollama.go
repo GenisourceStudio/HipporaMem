@@ -297,6 +297,13 @@ func (e *Embedder) UnmarshalVector(data []byte) (storage.Vector, error) {
 // Dimension returns the number of coordinates in this dense vector.
 func (v denseVector) Dimension() int { return len(v) }
 
+// Float32Values exposes a lower-precision view for optional ANN indexes.
+func (v denseVector) Float32Values() []float32 {
+	values:=make([]float32,len(v))
+	for i,value:=range v { values[i]=float32(value) }
+	return values
+}
+
 // Similarity returns the cosine similarity to another dense vector from the
 // same Embedder. Vectors from other embedders are treated as orthogonal (0).
 func (v denseVector) Similarity(other storage.Vector) float64 {

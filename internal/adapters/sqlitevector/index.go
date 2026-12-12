@@ -177,6 +177,27 @@ func (ix *Index) ListVectors(ctx context.Context,modelID string,scopes []domain.
 	return out,nil
 }
 
+func (ix *Index) ListCurrentVectorsByModel(ctx context.Context, modelID string) ([]ports.StoredVectorSnapshot, error) {
+	if ix == nil || ix.db == nil { return nil, errors.New("SQLite Vector Index is closed") }
+	if strings.TrimSpace(modelID) == "" { return nil, errors.New("embedding model ID is required") }
+	rows, err := ix.db.QueryContext(ctx, "SELECT v.memory_id,v.vector_payload,v.memory_updated_at,m.scope_type,m.scope_id,m.status FROM memory_vectors v INNER JOIN memories m ON m.id=v.memory_id AND m.updated_at=v.memory_updated_at WHERE v.embedding_model=? AND m.status IN (?,?) ORDER BY v.memory_id", modelID, string(domain.MemoryActive), string(domain.MemoryArchived))
+	if err != nil { return nil, fmt.Errorf("list current vectors for ANN rebuild: %w", err) }
+	defer rows.Close()
+	out := make([]ports.StoredVectorSnapshot, 0)
+	for rows.Next() {
+		var item ports.StoredVectorSnapshot
+		var id, scopeType, scopeID, status string
+		if err := rows.Scan(&id,&item.Payload,&item.MemoryUpdatedAt,&scopeType,&scopeID,&status); err != nil { return nil, fmt.Errorf("scan current vector snapshot: %w",err) }
+		item.MemoryID=domain.MemoryID(id)
+		item.Scope=domain.Scope{Type:domain.ScopeType(scopeType),ID:scopeID}
+		item.Status=domain.MemoryStatus(status)
+		if err:=item.Scope.Validate(); err!=nil { return nil,fmt.Errorf("invalid ANN snapshot Scope for %s: %w",id,err) }
+		out=append(out,item)
+	}
+	if err:=rows.Err(); err!=nil { return nil,fmt.Errorf("iterate current ANN snapshots: %w",err) }
+	return out,nil
+}
+
 func formatTime(value time.Time)string { return value.UTC().Format(time.RFC3339Nano) }
 
 func (ix *Index) Close()error {
@@ -185,3 +206,4 @@ func (ix *Index) Close()error {
 }
 
 var _ ports.VectorIndex = (*Index)(nil)
+var _ ports.VectorIndexSnapshot = (*Index)(nil)

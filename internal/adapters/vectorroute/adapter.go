@@ -122,6 +122,9 @@ func (a *Adapter) Search(ctx context.Context,request domain.MemorySearchRequest)
 	query,err:=a.embedder.Embed(ctx,request.Query)
 	if err!=nil { return nil,fmt.Errorf("embed vector search query: %w",err) }
 	if query==nil { return nil,errors.New("Embedder returned a nil query vector") }
+	if approximate,ok:=a.index.(ports.ApproximateVectorIndex); ok {
+		return a.searchApproximate(ctx,request,query,approximate)
+	}
 	vectors,err:=a.index.ListVectors(ctx,a.embedder.ID(),request.VisibleScopes,request.IncludeArchived)
 	if err!=nil { return nil,fmt.Errorf("list candidate vectors: %w",err) }
 
@@ -163,6 +166,32 @@ func (a *Adapter) Search(ctx context.Context,request domain.MemorySearchRequest)
 		}
 		if formatMemoryTime(memory.UpdatedAt)!=hit.updatedAt { continue }
 		if !memoryVisible(memory,request.VisibleScopes) || !memorySearchable(memory,request.IncludeArchived) { continue }
+		out=append(out,memory)
+	}
+	return out,nil
+}
+
+
+func (a *Adapter) searchApproximate(ctx context.Context, request domain.MemorySearchRequest, query ports.Vector, index ports.ApproximateVectorIndex) ([]domain.Memory,error) {
+	hits,err:=index.SearchNearest(ctx,a.embedder.ID(),query,request.VisibleScopes,request.IncludeArchived,request.Limit)
+	if err!=nil { return nil,fmt.Errorf("run approximate Vector search: %w",err) }
+	sort.Slice(hits,func(i,j int)bool {
+		if hits[i].Similarity!=hits[j].Similarity { return hits[i].Similarity>hits[j].Similarity }
+		return hits[i].MemoryID<hits[j].MemoryID
+	})
+	out:=make([]domain.Memory,0,len(hits))
+	seen:=make(map[domain.MemoryID]bool,len(hits))
+	for _,hit:=range hits {
+		if hit.MemoryID==""||seen[hit.MemoryID] { continue }
+		seen[hit.MemoryID]=true
+		if math.IsNaN(hit.Similarity)||math.IsInf(hit.Similarity,0)||hit.Similarity<a.minSimilarity { continue }
+		memory,err:=a.memories.GetMemory(ctx,hit.MemoryID)
+		if err!=nil {
+			if errors.Is(err,ports.ErrNotFound) { continue }
+			return nil,fmt.Errorf("load ANN-hit Memory %s: %w",hit.MemoryID,err)
+		}
+		if formatMemoryTime(memory.UpdatedAt)!=hit.MemoryUpdatedAt { continue }
+		if !memoryVisible(memory,request.VisibleScopes)||!memorySearchable(memory,request.IncludeArchived) { continue }
 		out=append(out,memory)
 	}
 	return out,nil

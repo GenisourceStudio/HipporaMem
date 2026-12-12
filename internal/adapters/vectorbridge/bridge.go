@@ -73,5 +73,13 @@ func (v vectorValue) Dimension()int {
 	return 0
 }
 
+// Float32Values forwards the optional dense coordinate view when supported.
+func (v vectorValue) Float32Values() []float32 {
+	if v.value==nil { return nil }
+	dense,ok:=v.value.(interface{ Float32Values() []float32 })
+	if !ok { return nil }
+	return append([]float32(nil),dense.Float32Values()...)
+}
+
 var _ ports.VectorEmbedder = (*Bridge)(nil)
 var _ ports.Vector = vectorValue{}

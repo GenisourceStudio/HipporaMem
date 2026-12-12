@@ -138,8 +138,16 @@
 - 暂定 100k 向量下 ANN Query p95 至少改善 2 倍，同时 Recall@10 达到 0.95 且无 Scope / lifecycle 泄漏。
 - 详见 docs/zh/78_Vector_ANN_Evaluation_Stage_6_3_30.md。
 
+### Stage 6.3.31 — 纯 Go HNSW ANN 原型
+
+- 新增可选纯 Go HNSW Adapter，SQLite Vector Index 继续保存可重建的持久化向量快照。
+- HNSW 图按 Model ID、Scope、Active / Archived 分区；ANN 候选由 Core 再次校验 canonical revision / Scope / lifecycle。
+- 启动只从 SQLite payload 重建，不重新调用 Embedding；读写锁保护图修改和搜索。
+- 增加 Exact / HNSW 对照 benchmark 与合成 Recall@10 测试，不切换默认路径，不声称真实 Ollama / M2 Pro HNSW 已验收。
+- 详见 docs/zh/79_Pure_Go_HNSW_Prototype_Stage_6_3_31.md。
+
 ### 下一步
 
-1. 在目标 Mac 执行 exact benchmark 并完成真实 Ollama 联调；比较 ANN 候选方案，按本阶段准入门槛决定是否实现 ANN / 独立向量数据库。
+1. 在目标 Mac 运行 Exact / HNSW 对照 benchmark，并完成真实 Ollama 的 Recall / 资源 / 重建评测；按准入门槛决定是否进入默认路径。
 2. 实现独立 Extension Contract / Registry 和首个可选扩展。
 3. 单独完成 HTTP Runtime Cutover；MCP 旧入口仅可在兼容窗口结束、客户端和旧能力迁移验收通过、并经独立 Breaking Change 阶段批准后删除。

@@ -14,6 +14,7 @@ import (
 
 	"hippora/internal/adapters/sqlitecore"
 	"hippora/internal/adapters/sqlitevector"
+	"hippora/internal/adapters/hnswvector"
 	"hippora/internal/adapters/vectorroute"
 	"hippora/internal/core/domain"
 	"hippora/internal/core/ports"
@@ -89,6 +90,12 @@ func (v annBenchmarkVector) Similarity(other ports.Vector) float64 {
 
 func (v annBenchmarkVector) Dimension() int {
 	return len(v)
+}
+
+func (v annBenchmarkVector) Float32Values() []float32 {
+	values:=make([]float32,len(v))
+	for i,value:=range v { values[i]=float32(value) }
+	return values
 }
 
 // BenchmarkSQLiteVectorRouteExactSearch measures the existing exact-search
@@ -183,6 +190,26 @@ func BenchmarkSQLiteVectorRouteExactSearch(b *testing.B) {
 					b.Fatalf("exact vector search: %v", err)
 				}
 			}
+		})
+	}
+}
+
+func BenchmarkHNSWVectorRouteSearch(b *testing.B) {
+	for _,count:=range []int{1000,5000,10000} {
+		b.Run(fmt.Sprintf("memories=%d",count),func(b *testing.B){
+			ctx:=context.Background();path:=filepath.Join(b.TempDir(),"hnsw-benchmark.db")
+			store,err:=sqlitecore.Open(ctx,path);if err!=nil{b.Fatal(err)}
+			base,err:=sqlitevector.Open(ctx,path);if err!=nil{_=store.Close();b.Fatal(err)}
+			b.Cleanup(func(){_=base.Close();_=store.Close()})
+			embedder:=annBenchmarkEmbedder{};scope:=domain.Scope{Type:domain.ScopeProject,ID:"ann-baseline-project"}
+			created:=time.Date(2026,1,1,0,0,0,0,time.UTC);memories:=make([]domain.Memory,count)
+			err=store.WithinTransaction(ctx,func(tx ports.Transaction)error{for i:=0;i<count;i++{m:=domain.Memory{ID:domain.MemoryID(fmt.Sprintf("ann-baseline-%08d",i)),Type:"fact",Content:fmt.Sprintf("Hippora memory retrieval benchmark record number %d about cognitive systems",i),Scope:scope,Importance:.7,Confidence:.95,Status:domain.MemoryActive,CreatedAt:created,UpdatedAt:created};if err:=tx.Memories().CreateMemory(ctx,m);err!=nil{return err};memories[i]=m};return nil});if err!=nil{b.Fatal(err)}
+			for _,m:=range memories{v,err:=embedder.Embed(ctx,m.Content);if err!=nil{b.Fatal(err)};payload,err:=embedder.MarshalVector(v);if err!=nil{b.Fatal(err)};ok,err:=base.PutIfCurrent(ctx,m,embedder.ID(),payload);if err!=nil||!ok{b.Fatalf("persist %s: %v %v",m.ID,ok,err)}}
+			ann,err:=hnswvector.Open(ctx,base,base,embedder,hnswvector.Options{M:16,LevelProbability:.25,EfSearch:128});if err!=nil{b.Fatal(err)}
+			route,err:=vectorroute.New(embedder,ann,store);if err!=nil{b.Fatal(err)}
+			request:=domain.MemorySearchRequest{Query:"Hippora cognitive memory retrieval benchmark",VisibleScopes:[]domain.Scope{scope},Limit:10}
+			b.ReportAllocs();b.ReportMetric(float64(count),"vectors/op");b.ResetTimer()
+			for i:=0;i<b.N;i++{if _,err:=route.Search(ctx,request);err!=nil{b.Fatal(err)}}
 		})
 	}
 }

@@ -137,8 +137,16 @@ Both policies are minimal runnable baselines. Complex multi-Agent routing, Polic
 - Provisional gate: at 100k vectors, ANN Query p95 must improve by at least 2x, while Recall@10 is at least 0.95 and Scope / lifecycle leakage remains zero.
 - See docs/en/78_Vector_ANN_Evaluation_Stage_6_3_30.md.
 
+### Stage 6.3.31 — Pure-Go HNSW ANN Prototype
+
+- Adds an optional pure-Go HNSW Adapter while retaining SQLite Vector Index as the durable source of rebuildable vector snapshots.
+- Partitions graphs by Model ID, Scope, and Active / Archived; Core rechecks canonical revision / Scope / lifecycle for ANN candidates.
+- Rebuilds graphs from SQLite payloads without re-embedding; read/write locks protect graph mutation and search.
+- Adds exact / HNSW comparison benchmarks and synthetic Recall@10 tests. The default path is unchanged; no live Ollama / M2 Pro HNSW acceptance is claimed.
+- See docs/en/79_Pure_Go_HNSW_Prototype_Stage_6_3_31.md.
+
 ### Next
 
-1. Run the exact benchmark on target Mac hardware and complete live Ollama integration; compare ANN candidates and decide whether to implement ANN / a dedicated vector database against this stage's acceptance gates.
+1. Run the Exact / HNSW comparison benchmark on target Mac hardware and complete live Ollama Recall / resource / rebuild evaluation; decide on default-path adoption against the acceptance gates.
 2. Implement the independent Extension Contract / Registry and the first optional Extension.
 3. Complete HTTP Runtime Cutover separately. Remove the legacy MCP entry point only after the compatibility window, client / legacy-capability migration acceptance, and a separately approved breaking-change stage.

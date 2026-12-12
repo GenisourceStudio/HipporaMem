@@ -18,6 +18,12 @@ type DimensionalVector interface {
 	Dimension() int
 }
 
+// Float32Vector exposes dense float32 coordinates for optional ANN indexes.
+type Float32Vector interface {
+	Vector
+	Float32Values() []float32
+}
+
 // VectorEmbedder produces and serializes vectors in one model namespace.
 // ID must be stable across processes and must change when model weights or
 // tokenization/configuration change.
@@ -32,6 +38,29 @@ type StoredVector struct {
 	MemoryID domain.MemoryID
 	Payload []byte
 	MemoryUpdatedAt string
+}
+
+type StoredVectorSnapshot struct {
+	MemoryID domain.MemoryID
+	Payload []byte
+	MemoryUpdatedAt string
+	Scope domain.Scope
+	Status domain.MemoryStatus
+}
+
+type VectorIndexSnapshot interface {
+	ListCurrentVectorsByModel(context.Context, string) ([]StoredVectorSnapshot, error)
+}
+
+type VectorSearchHit struct {
+	MemoryID domain.MemoryID
+	Similarity float64
+	MemoryUpdatedAt string
+}
+
+// ApproximateVectorIndex applies Scope and lifecycle filters during ANN recall.
+type ApproximateVectorIndex interface {
+	SearchNearest(context.Context, string, Vector, []domain.Scope, bool, int) ([]VectorSearchHit, error)
 }
 
 // VectorIndex is a rebuildable storage adapter. Implementations must only

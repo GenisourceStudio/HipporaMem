@@ -136,7 +136,10 @@ func Open(ctx context.Context,config Config)(*Orchestrator,error) {
 	runtime,err:=agentruntime.New(piAdapter,checkpoints,processor)
 	if err!=nil { return nil,fmt.Errorf("create Agent Runtime: %w",err) }
 
-	vectorRoutes:=make([]ports.MemorySearchRoute,0,1)
+	metadataRoutes,err:=coreapp.NewMetadataSearchRoutes(core)
+	if err!=nil { return nil,fmt.Errorf("create metadata Retrieval routes: %w",err) }
+	vectorRoutes:=make([]ports.MemorySearchRoute,0,len(metadataRoutes)+1)
+	vectorRoutes=append(vectorRoutes,metadataRoutes...)
 	if vectorAdapter!=nil { vectorRoutes=append(vectorRoutes,vectorAdapter) }
 	retrieval,err:=coreapp.NewRetrievalServiceWithRoutes(core,vectorRoutes)
 	if err!=nil { return nil,fmt.Errorf("create Core Retrieval Service: %w",err) }
@@ -248,8 +251,9 @@ func (o *Orchestrator) Search(ctx context.Context,input domain.MemorySearchReque
 	return o.core.SearchMemories(ctx,input)
 }
 
-// Recall invokes the configured multi-route Retrieval Service (FTS5 plus the
-// optional Vector route) and returns fused results with Context Assembly.
+// Recall invokes the configured multi-route Retrieval Service (FTS5,
+// built-in metadata routes, and the optional Vector route) and returns fused
+// results with Context Assembly.
 func (o *Orchestrator) Recall(ctx context.Context,input coreapp.RetrievalInput)(coreapp.RetrievalResult,error) {
 	if o==nil { return coreapp.RetrievalResult{},errors.New("Agent Orchestrator is nil") }
 	o.mu.RLock()

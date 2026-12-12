@@ -103,11 +103,18 @@
 - 未配置 Reranker 时保持原有确定性分数排序；不引入具体模型或网络依赖。
 - 测试覆盖重排顺序、TopK / Context 顺序、Route provenance 保留、非法排列和错误传播。
 
+### Stage 6.3.27 — Entity / Tag / Recency 检索 Route
+
+- 新增 Entity、Tag、Recency 三条检索 Route，复用 MemorySearchRoute 与 RRF 融合，不引入独立排序分数。
+- SQLite Facet Search 使用 JSON1 对实体 / 标签值做不区分大小写的子串匹配；Recency 按 LastAccessedAt 排序，未访问记录回退到 UpdatedAt。
+- Facet 查询在 SQL 层应用 Visible Scopes 与 Active / 可选 Archived 生命周期约束，并在 Core RRF 前再次执行 Scope / lifecycle 检查；Deleted Memory 始终排除。
+- 本地 Orchestrator 默认启用三条 Metadata Route；Vector Route 仍按配置可选。Route provenance 保留在 RetrievalItem.MatchedRoutes。
+- 测试覆盖 Entity / Tag 匹配、Recency 排序、Scope 隔离、Archived 开关、RRF 融合和 Route provenance。
+
 ### 下一步
 
-1. 实现 Entity / Tag / Recency 检索 Route，并定义与 RRF 的融合语义。
-2. 实现 Memory Merge，明确冲突检测、来源保留、关系重连和幂等边界。
-3. 定义 Relation Type Policy，约束关系类型、方向、权重与可遍历性。
-4. 完成 Vector ANN / 独立向量数据库评估、真实 Ollama 联调及大规模检索质量 / 性能基准。
-5. 实现独立 Extension Contract / Registry 和首个可选扩展。
-6. 单独完成 HTTP Runtime Cutover；MCP 旧入口仅可在兼容窗口结束、客户端和旧能力迁移验收通过、并经独立 Breaking Change 阶段批准后删除。
+1. 实现 Memory Merge，明确冲突检测、来源保留、关系重连和幂等边界。
+2. 定义 Relation Type Policy，约束关系类型、方向、权重与可遍历性。
+3. 完成 Vector ANN / 独立向量数据库评估、真实 Ollama 联调及大规模检索质量 / 性能基准。
+4. 实现独立 Extension Contract / Registry 和首个可选扩展。
+5. 单独完成 HTTP Runtime Cutover；MCP 旧入口仅可在兼容窗口结束、客户端和旧能力迁移验收通过、并经独立 Breaking Change 阶段批准后删除。

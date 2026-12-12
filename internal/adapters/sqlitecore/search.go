@@ -81,3 +81,83 @@ func buildFTSQuery(query string) string {
 	}
 	return strings.Join(quoted, " OR ")
 }
+
+
+// SearchMemoriesByEntity performs case-insensitive substring matching against
+// normalized entity values stored with each Memory.
+func (r *memoryRepository) SearchMemoriesByEntity(ctx context.Context, request domain.MemorySearchRequest) ([]domain.Memory, error) {
+	return r.searchMemoriesByFacet(ctx, request, "entities_json")
+}
+
+// SearchMemoriesByTag performs case-insensitive substring matching against
+// normalized tag values stored with each Memory.
+func (r *memoryRepository) SearchMemoriesByTag(ctx context.Context, request domain.MemorySearchRequest) ([]domain.Memory, error) {
+	return r.searchMemoriesByFacet(ctx, request, "tags_json")
+}
+
+func (r *memoryRepository) searchMemoriesByFacet(ctx context.Context, request domain.MemorySearchRequest, column string) ([]domain.Memory, error) {
+	query := strings.TrimSpace(request.Query)
+	if query == "" { return []domain.Memory{}, nil }
+	if column != "entities_json" && column != "tags_json" { return nil, fmt.Errorf("unsupported Memory facet column %q", column) }
+	scopeClause, scopeArgs, err := visibleScopeClause(request.VisibleScopes)
+	if err != nil { return nil, err }
+	if scopeClause == "" { return []domain.Memory{}, nil }
+	limit := request.Limit
+	if limit <= 0 { limit = 20 }
+	statusClause := "m.status = ?"
+	statusArgs := []any{string(domain.MemoryActive)}
+	if request.IncludeArchived {
+		statusClause = "m.status IN (?,?)"
+		statusArgs = []any{string(domain.MemoryActive), string(domain.MemoryArchived)}
+	}
+	querySQL := "SELECT DISTINCT m.id, m.memory_type, m.content, m.scope_type, m.scope_id, " +
+		"m.importance, m.confidence, m.status, m.tags_json, m.entities_json, m.metadata_json, " +
+		"m.source_ref, m.access_count, m.last_accessed_at, m.created_at, m.updated_at, m.deleted_at " +
+		"FROM memories m JOIN json_each(m." + column + ") facet " +
+		"WHERE instr(lower(CAST(facet.value AS TEXT)), lower(?)) > 0 AND (" + scopeClause + ") AND " + statusClause +
+		" ORDER BY m.importance DESC, m.updated_at DESC, m.id ASC LIMIT ?"
+	args := []any{query}
+	args = append(args, scopeArgs...)
+	args = append(args, statusArgs...)
+	args = append(args, limit)
+	return r.queryMemories(ctx, querySQL, args...)
+}
+
+// SearchRecentMemories returns recently accessed Memories, falling back to
+// UpdatedAt for Memories that have never been accessed.
+func (r *memoryRepository) SearchRecentMemories(ctx context.Context, request domain.MemorySearchRequest) ([]domain.Memory, error) {
+	scopeClause, scopeArgs, err := visibleScopeClause(request.VisibleScopes)
+	if err != nil { return nil, err }
+	if scopeClause == "" { return []domain.Memory{}, nil }
+	limit := request.Limit
+	if limit <= 0 { limit = 20 }
+	statusClause := "m.status = ?"
+	statusArgs := []any{string(domain.MemoryActive)}
+	if request.IncludeArchived {
+		statusClause = "m.status IN (?,?)"
+		statusArgs = []any{string(domain.MemoryActive), string(domain.MemoryArchived)}
+	}
+	querySQL := "SELECT m.id, m.memory_type, m.content, m.scope_type, m.scope_id, " +
+		"m.importance, m.confidence, m.status, m.tags_json, m.entities_json, m.metadata_json, " +
+		"m.source_ref, m.access_count, m.last_accessed_at, m.created_at, m.updated_at, m.deleted_at " +
+		"FROM memories m WHERE (" + scopeClause + ") AND " + statusClause +
+		" ORDER BY COALESCE(m.last_accessed_at, m.updated_at) DESC, m.updated_at DESC, m.id ASC LIMIT ?"
+	args := append([]any{}, scopeArgs...)
+	args = append(args, statusArgs...)
+	args = append(args, limit)
+	return r.queryMemories(ctx, querySQL, args...)
+}
+
+func (r *memoryRepository) queryMemories(ctx context.Context, query string, args ...any) ([]domain.Memory, error) {
+	rows, err := r.q.QueryContext(ctx, query, args...)
+	if err != nil { return nil, fmt.Errorf("search Core memories: %w", err) }
+	defer rows.Close()
+	out := make([]domain.Memory, 0)
+	for rows.Next() {
+		memory, err := scanMemory(rows)
+		if err != nil { return nil, err }
+		out = append(out, memory)
+	}
+	if err := rows.Err(); err != nil { return nil, fmt.Errorf("iterate Core memory search results: %w", err) }
+	return out, nil
+}

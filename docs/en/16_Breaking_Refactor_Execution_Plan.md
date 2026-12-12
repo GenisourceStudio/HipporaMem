@@ -102,10 +102,17 @@ Both policies are minimal runnable baselines. Complex multi-Agent routing, Polic
 - Without a configured reranker, the existing deterministic score ordering is unchanged. No concrete model or network dependency is introduced.
 - Tests cover ranking order, TopK / Context order, preservation of route provenance, invalid permutations, and error propagation.
 
+### Stage 6.3.27 — Entity / Tag / Recency Retrieval Routes
+
+- Adds Entity, Tag, and Recency routes through the common MemorySearchRoute contract and rank-based RRF; incomparable route-specific scores are not introduced.
+- SQLite facet search uses JSON1 for case-insensitive substring matching against entity / tag values. Recency sorts by LastAccessedAt and falls back to UpdatedAt for never-accessed Memories.
+- Facet queries enforce VisibleScopes and Active / optionally Archived lifecycle status in SQL; Core repeats Scope / lifecycle checks before fusion. Deleted Memories are always excluded.
+- The local Orchestrator enables all three metadata routes by default. The Vector Route remains configuration-gated. Route provenance is retained in RetrievalItem.MatchedRoutes.
+- Tests cover Entity / Tag matching, Recency ordering, Scope isolation, the Archived switch, RRF fusion, and route provenance.
+
 ### Next
 
-1. Implement Entity / Tag / Recency retrieval routes and define their RRF fusion semantics.
-2. Implement Memory Merge with explicit conflict detection, source preservation, relation rewiring, and idempotency boundaries.
+1. Implement Memory Merge with explicit conflict detection, source preservation, relation rewiring, and idempotency boundaries.
 3. Define Relation Type Policy for relation types, direction, weight, and traversability.
 4. Evaluate Vector ANN / dedicated vector databases; complete live Ollama integration and large-scale retrieval quality / performance benchmarks.
 5. Implement the independent Extension Contract / Registry and the first optional Extension.

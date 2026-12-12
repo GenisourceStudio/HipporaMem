@@ -120,8 +120,18 @@ func TestOrchestratorComposesPiToCorePipeline(t *testing.T) {
 	if len(recalled.Items)!=1 || recalled.Items[0].Memory.ID!=memories[0].ID {
 		t.Fatalf("unexpected multi-route Recall results: %+v",recalled.Items)
 	}
-	if len(recalled.Items[0].MatchedRoutes)!=2 || recalled.Items[0].MatchedRoutes[0]!="fts5" || recalled.Items[0].MatchedRoutes[1]!="vector" {
-		t.Fatalf("Recall should fuse FTS5 and Vector routes: %+v",recalled.Items[0].MatchedRoutes)
+	matchedRoutes := recalled.Items[0].MatchedRoutes
+	hasFTS5, hasVector := false, false
+	for _, route := range matchedRoutes {
+		switch route {
+		case "fts5":
+			hasFTS5 = true
+		case "vector":
+			hasVector = true
+		}
+	}
+	if !hasFTS5 || !hasVector {
+		t.Fatalf("Recall should fuse FTS5 and Vector routes (metadata routes may also match): %+v", matchedRoutes)
 	}
 	rebuild,err:=orchestrator.RebuildVectorIndex(context.Background(),10)
 	if err!=nil { t.Fatalf("idempotent vector rebuild: %v",err) }

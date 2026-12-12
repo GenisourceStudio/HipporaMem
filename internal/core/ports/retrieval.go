@@ -19,3 +19,12 @@ type MemorySearchRoute interface {
 type MemoryReranker interface {
 	Rerank(context.Context, string, []domain.Memory) ([]domain.MemoryID, error)
 }
+
+
+// MemoryFacetSearch exposes structured metadata and recency retrieval without
+// making the Core Application depend on a concrete database adapter.
+type MemoryFacetSearch interface {
+	SearchMemoriesByEntity(context.Context, domain.MemorySearchRequest) ([]domain.Memory, error)
+	SearchMemoriesByTag(context.Context, domain.MemorySearchRequest) ([]domain.Memory, error)
+	SearchRecentMemories(context.Context, domain.MemorySearchRequest) ([]domain.Memory, error)
+}

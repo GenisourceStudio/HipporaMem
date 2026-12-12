@@ -79,6 +79,13 @@ Both policies are minimal runnable baselines. Complex multi-Agent routing, Polic
 - A failed Registry refresh clears the active snapshot and fails closed; authorization recovers automatically when a valid Registry returns. Already-authorized in-flight calls are not interrupted.
 - See `docs/en/71_Core_MCP_Credential_Runtime_Refresh_Stage_6_3_23.md`.
 
+### Stage 6.3.24 — Core HTTP Credential Runtime Refresh and Revocation Semantics
+
+- Core HTTP validates the Registry at startup, then atomically refreshes its authorization snapshot every second; invalid startup credentials abort before Core SQLite is opened.
+- After token rotation, the old token is rejected after the next refresh, and the new token can be used directly without restarting the HTTP Runtime.
+- An invalid Registry clears the snapshot and fails closed; a valid Registry restores authorization automatically. Close cancels and joins the refresh loop before closing SQLite.
+- See `docs/en/72_Core_HTTP_Credential_Runtime_Refresh_Stage_6_3_24.md`.
+
 ### Next
 
 1. Accept the latest HEAD complete CI result.

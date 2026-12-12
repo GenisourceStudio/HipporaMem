@@ -80,6 +80,13 @@
 - Registry 刷新失败立即清空授权快照并 fail closed；恢复有效 Registry 后自动恢复。已通过授权的在途调用不会中断。
 - 详见 `docs/zh/71_Core_MCP_Credential_Runtime_Refresh_Stage_6_3_23.md`。
 
+### Stage 6.3.24 — Core HTTP 凭据运行时刷新与撤销语义
+
+- Core HTTP 启动时严格验证 Registry，之后每 1 秒原子刷新授权快照；启动验证失败时不会打开 Core SQLite。
+- Token 轮换后旧 Token 在下一次刷新后失效，新 Token 刷新后可直接用于 HTTP 请求，无需重启 HTTP Runtime。
+- Registry 无效时清空授权快照并 fail closed；恢复有效后自动恢复。Close 会取消并等待刷新循环退出，再关闭 SQLite。
+- 详见 `docs/zh/72_Core_HTTP_Credential_Runtime_Refresh_Stage_6_3_24.md`。
+
 ### 下一步
 
 1. 验收最新 HEAD 的完整 CI。

@@ -52,10 +52,17 @@
 - PR #29 保持 Open，未合并；本轮未修改 master。
 - 新 Core 尚未替换旧 HTTP/MCP Runtime；旧运行时和旧数据模型仍待后续切换/清理。
 
+### Stage 6.3.20 — MCP Runtime Cutover 与旧版兼容边界
+
+- `cmd/hippora-core-mcp` 是新 Core MCP 规范入口；`cmd/hippora-mcp` 保留为旧版兼容入口并在启动时向 stderr 输出弃用警告。
+- 明确旧版事件摄取 / LLM 抽取 / Worker 能力与新 Core Memory Tools 并非一对一替代；新旧数据库分离，无自动双写、代理、工具映射或数据迁移。
+- 旧命令的移除必须由独立 Breaking Change 阶段处理，并满足真实客户端迁移、旧能力承接、引用盘点和 CI 门槛。
+- 详见 `docs/zh/68_Core_MCP_Runtime_Cutover_Stage_6_3_20.md`。
+
 ### 下一步
 
 1. 验收最新 HEAD 的完整 CI。
 2. 在用户本机使用真实 Pi Session 目录完成只读联调；不复制或修改源 Session 文件。
 3. 复用并适配现有 LexVec/Ollama Embedding 与 SQLite Vector Index，为新 Core 实现独立 Vector Ports/Adapter；随后完成 Reranker、Memory Merge 与关系类型策略。
 4. 实现独立 Extension Contract / Registry 和首个可选扩展。
-5. 重接 HTTP / MCP 到新 Core Application API，随后清理旧 Runtime、旧 Schema 和遗留模块。
+5. 单独完成 HTTP Runtime Cutover；MCP 旧入口仅可在兼容窗口结束、客户端和旧能力迁移验收通过、并经独立 Breaking Change 阶段批准后删除。

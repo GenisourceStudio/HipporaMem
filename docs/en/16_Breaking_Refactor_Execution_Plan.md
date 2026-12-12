@@ -49,7 +49,14 @@ Both policies are minimal runnable baselines. Complex multi-Agent routing, Polic
 - GitHub Actions for commit `00bc41f` passed `go test ./...`, `go test -race ./...`, and `go vet ./...`, including Pi JSONL, static Policy Registry, two-domain E2E, and privacy-boundary tests.
 - Subsequent commits add static multi-domain routing, candidate-fingerprint idempotency, the Composition Root, and an HTTP Stub end-to-end test. CI for the latest HEAD is running and must pass before acceptance.
 - PR #29 remains open and unmerged; master has not been changed in this step.
-- The new Core has not replaced the old HTTP/MCP runtime. Old runtime and data-model cleanup remain future cutover work.
+- The new Core MCP is connected to the Core Application API through the separate `cmd/hippora-core-mcp` entry point. Stage 6.3.20 marks `cmd/hippora-mcp` deprecated while retaining it for a compatibility window. The MCP tool contracts and SQLite databases remain separate; there is no automatic tool mapping or legacy-schema migration. HTTP runtime cutover remains incomplete.
+
+### Stage 6.3.20 — MCP Runtime Cutover and Legacy Compatibility Boundary
+
+- `cmd/hippora-core-mcp` is the canonical new Core MCP entry point; `cmd/hippora-mcp` remains available as a legacy compatibility entry point and emits a deprecation warning to stderr at startup.
+- Legacy event ingestion / LLM extraction / Worker capabilities are not one-to-one replacements for the new Core Memory tools. The databases remain separate; there is no automatic dual-write, proxy, tool mapping, or data migration.
+- Removing the legacy command requires a separate breaking-change stage with real-client migration, replacement plans for required legacy capabilities, reference inventory, and CI acceptance.
+- See `docs/en/68_Core_MCP_Runtime_Cutover_Stage_6_3_20.md`.
 
 ### Next
 
@@ -57,4 +64,4 @@ Both policies are minimal runnable baselines. Complex multi-Agent routing, Polic
 2. Perform read-only verification on the user's real local Pi Session directory; do not copy or modify source Session files.
 3. Reuse and adapt the existing LexVec/Ollama Embedders and SQLite Vector Index behind new Core Vector Ports/Adapters; then implement Reranking, Memory Merge, and relation-type policy.
 4. Implement the independent Extension Contract / Registry and the first optional Extension.
-5. Rebind HTTP / MCP to the new Core Application API, then remove the old Runtime, old Schema, and legacy modules.
+5. Complete HTTP Runtime Cutover separately. Remove the legacy MCP entry point only after the compatibility window, client / legacy-capability migration acceptance, and a separately approved breaking-change stage.

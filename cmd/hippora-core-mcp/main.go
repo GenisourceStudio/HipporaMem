@@ -13,6 +13,7 @@ import (
 	"os/signal"
 	"strings"
 	"syscall"
+	"time"
 
 	"hippora/internal/config"
 	"hippora/internal/coreruntime"
@@ -38,6 +39,11 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 // runContext owns the complete runtime lifecycle while allowing OS signals to
 // cancel startup and stdio serving without terminating the process mid-cleanup.
 func runContext(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer) (runErr error) {
+	const credentialRegistryRefreshInterval = time.Second
+
+	runtimeCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+
 	flags := flag.NewFlagSet("hippora-core-mcp", flag.ContinueOnError)
 	flags.SetOutput(stderr)
 	configPath := flags.String("config", "", "path to config file (default: HIPPORA_CONFIG or ~/.hippora/config.yaml)")
@@ -72,13 +78,13 @@ func runContext(ctx context.Context, args []string, stdin io.Reader, stdout, std
 		logger.Error("invalid Agent token format", "error", err)
 		return err
 	}
-	authorizer, err := httpapi.LoadFileAuthorizer(cfg.CoreServer.CredentialRegistryPath)
+	authorizer, err := httpapi.NewReloadingFileAuthorizer(cfg.CoreServer.CredentialRegistryPath)
 	if err != nil {
 		err = fmt.Errorf("load Agent credential registry: %w", err)
 		logger.Error("load Agent credential registry", "error", err)
 		return err
 	}
-	runtime, err := coreruntime.Open(ctx, cfg.CoreServer.DBPath)
+	runtime, err := coreruntime.Open(runtimeCtx, cfg.CoreServer.DBPath)
 	if err != nil {
 		err = fmt.Errorf("open Core runtime: %w", err)
 		logger.Error("open Core runtime", "error", err)
@@ -95,9 +101,22 @@ func runContext(ctx context.Context, args []string, stdin io.Reader, stdout, std
 		}
 	}()
 
+	go func() {
+		err := authorizer.Run(runtimeCtx, credentialRegistryRefreshInterval, func(refreshErr error) {
+			if refreshErr != nil {
+				logger.Warn("credential registry refresh failed; MCP authentication is disabled until a valid registry is loaded", "error", refreshErr)
+				return
+			}
+			logger.Info("credential registry refreshed; MCP authentication is available")
+		})
+		if err != nil {
+			logger.Error("credential registry refresh loop stopped", "error", err)
+		}
+	}()
+
 	logger.Info("Core MCP ready on stdio", "config", usedPath)
 	server := mcp.NewCore(runtime, authorizer, token, stdin, stdout)
-	if err := server.Serve(ctx); err != nil {
+	if err := server.Serve(runtimeCtx); err != nil {
 		if ctx.Err() != nil && errors.Is(err, ctx.Err()) {
 			return nil
 		}

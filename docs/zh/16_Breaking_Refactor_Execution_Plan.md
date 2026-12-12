@@ -73,6 +73,13 @@
 - Credential Registry 在进程启动时加载快照；轮换 / 撤销后重启进程生效。
 - 详见 `docs/zh/70_Core_MCP_Credential_Loading_Hardening_Stage_6_3_22.md`。
 
+### Stage 6.3.23 — Core MCP 凭据运行时刷新与撤销语义
+
+- Core MCP 进程启动时固定 `HIPPORA_AGENT_TOKEN`，运行期间每 1 秒原子刷新 Credential Registry 授权快照。
+- Registry 轮换 / 撤销后，旧 Token 最迟在下一次刷新后失效；更新后的 Token 需要宿主更新环境并重启对应 Agent MCP 子进程。
+- Registry 刷新失败立即清空授权快照并 fail closed；恢复有效 Registry 后自动恢复。已通过授权的在途调用不会中断。
+- 详见 `docs/zh/71_Core_MCP_Credential_Runtime_Refresh_Stage_6_3_23.md`。
+
 ### 下一步
 
 1. 验收最新 HEAD 的完整 CI。

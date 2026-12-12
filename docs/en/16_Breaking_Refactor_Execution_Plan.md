@@ -72,6 +72,13 @@ Both policies are minimal runnable baselines. Complex multi-Agent routing, Polic
 - The Credential Registry is loaded as a process-start snapshot; restart after rotation / revocation.
 - See `docs/en/70_Core_MCP_Credential_Loading_Hardening_Stage_6_3_22.md`.
 
+### Stage 6.3.23 — Core MCP Credential Runtime Refresh and Revocation Semantics
+
+- Core MCP keeps `HIPPORA_AGENT_TOKEN` fixed per process and atomically refreshes the Credential Registry authorization snapshot every second.
+- After Registry rotation / revocation, the old Token is rejected after the next refresh; the host must update the environment and restart that Agent MCP child process to adopt the new Token.
+- A failed Registry refresh clears the active snapshot and fails closed; authorization recovers automatically when a valid Registry returns. Already-authorized in-flight calls are not interrupted.
+- See `docs/en/71_Core_MCP_Credential_Runtime_Refresh_Stage_6_3_23.md`.
+
 ### Next
 
 1. Accept the latest HEAD complete CI result.

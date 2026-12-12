@@ -3,6 +3,7 @@ package main
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"encoding/json"
 	"io"
 	"os"
@@ -464,5 +465,124 @@ func TestRunCoreMCPDoesNotAcceptAgentTokenCommandLineFlag(t *testing.T) {
 	}
 	if _, statErr := os.Stat(filepath.Join(filepath.Dir(configPath), "core.db")); !os.IsNotExist(statErr) {
 		t.Fatalf("Core database should not be opened after invalid arguments, stat error = %v", statErr)
+	}
+}
+
+func TestRunCoreMCPRevokesRotatedTokenWithoutRestart(t *testing.T) {
+	configPath, token := coreMCPProcessFixture(t)
+	registryPath := filepath.Join(filepath.Dir(configPath), "private", "agents.json")
+	t.Setenv("HIPPORA_AGENT_TOKEN", token)
+
+	inputReader, inputWriter := io.Pipe()
+	outputReader, outputWriter := io.Pipe()
+	defer inputWriter.Close()
+	var stderr bytes.Buffer
+	done := make(chan error, 1)
+	go func() {
+		err := runContext(context.Background(), []string{"--config", configPath}, inputReader, outputWriter, &stderr)
+		_ = outputWriter.Close()
+		done <- err
+	}()
+
+	responses := make(chan string, 8)
+	readErrors := make(chan error, 1)
+	go func() {
+		scanner := bufio.NewScanner(outputReader)
+		for scanner.Scan() {
+			responses <- scanner.Text()
+		}
+		readErrors <- scanner.Err()
+		close(responses)
+	}()
+
+	initial := strings.Join([]string{
+		`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"refresh-test","version":"1"}}}`,
+		`{"jsonrpc":"2.0","method":"notifications/initialized"}`,
+		`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"hippora_core_recall","arguments":{"query":"refresh before rotation"}}}`,
+		"",
+	}, "\n")
+	if _, err := io.WriteString(inputWriter, initial); err != nil {
+		t.Fatalf("write initial MCP requests: %v", err)
+	}
+
+	var firstToolResponse struct {
+		Result struct {
+			IsError bool `json:"isError"`
+		} `json:"result"`
+	}
+	for i := 0; i < 2; i++ {
+		select {
+		case line, ok := <-responses:
+			if !ok {
+				t.Fatalf("MCP process closed stdout before initial response %d", i+1)
+			}
+			if i == 1 {
+				if err := json.Unmarshal([]byte(line), &firstToolResponse); err != nil {
+					t.Fatalf("decode initial tool response: %v; response=%s", err, line)
+				}
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatalf("timed out waiting for initial MCP response %d", i+1)
+		}
+	}
+	if firstToolResponse.Result.IsError {
+		t.Fatal("initial credential was rejected before rotation")
+	}
+
+	rotatedToken, err := httpapi.RotateCredential(registryPath, "process-lifecycle-agent")
+	if err != nil {
+		t.Fatalf("rotate Agent token: %v", err)
+	}
+	if rotatedToken == token {
+		t.Fatal("rotation returned the original token")
+	}
+
+	// The MCP process retains the old startup token. Wait longer than the
+	// configured one-second refresh interval, then verify the same process
+	// rejects the old token without being restarted.
+	time.Sleep(1200 * time.Millisecond)
+	secondCall := `{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"hippora_core_recall","arguments":{"query":"refresh after rotation"}}}` + "\n"
+	if _, err := io.WriteString(inputWriter, secondCall); err != nil {
+		t.Fatalf("write post-rotation MCP request: %v", err)
+	}
+	_ = inputWriter.Close()
+
+	var secondToolResponse struct {
+		ID int `json:"id"`
+		Result struct {
+			IsError bool `json:"isError"`
+			Content []struct {
+				Text string `json:"text"`
+			} `json:"content"`
+		} `json:"result"`
+	}
+	select {
+	case line, ok := <-responses:
+		if !ok {
+			t.Fatal("MCP process closed stdout before post-rotation response")
+		}
+		if err := json.Unmarshal([]byte(line), &secondToolResponse); err != nil {
+			t.Fatalf("decode post-rotation response: %v; response=%s", err, line)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("timed out waiting for post-rotation MCP response")
+	}
+	if secondToolResponse.ID != 3 || !secondToolResponse.Result.IsError {
+		t.Fatalf("post-rotation response=%+v, want tool error for revoked startup token", secondToolResponse)
+	}
+	if len(secondToolResponse.Result.Content) == 0 || !strings.Contains(secondToolResponse.Result.Content[0].Text, "authentication failed") {
+		t.Fatalf("post-rotation response did not contain sanitized authentication error: %+v", secondToolResponse)
+	}
+
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("MCP process returned error after EOF: %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("MCP process did not stop after stdin EOF")
+	}
+	if readErr := <-readErrors; readErr != nil {
+		t.Fatalf("read MCP stdout: %v", readErr)
 	}
 }

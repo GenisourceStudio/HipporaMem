@@ -86,10 +86,17 @@ Both policies are minimal runnable baselines. Complex multi-Agent routing, Polic
 - An invalid Registry clears the snapshot and fails closed; a valid Registry restores authorization automatically. Close cancels and joins the refresh loop before closing SQLite.
 - See `docs/en/72_Core_HTTP_Credential_Runtime_Refresh_Stage_6_3_24.md`.
 
+### Stage 6.3.25 — Local Read-only Pi Session Audit Entry Point
+
+- Added `cmd/hippora-pi-audit`, defaulting to `~/.pi/agent/sessions` with explicit directory and batch-size options.
+- Uses only Pi Adapter Discovery / Read / Normalize; does not start Core, SQLite, Checkpoint Store, or an LLM and makes no network requests.
+- Emits aggregate counts only; Session IDs, absolute paths, workspace paths, and message bodies are never printed. Underlying errors are suppressed to protect local data.
+- CI uses synthetic temporary JSONL fixtures to verify batched reads, event normalization, and unchanged source files. Real-directory acceptance must still run on the user's Mac.
+- See `docs/en/73_Pi_Session_Local_Readonly_Audit_Stage_6_3_25.md`.
+
 ### Next
 
-1. Accept the latest HEAD complete CI result.
-2. Perform read-only verification on the user's real local Pi Session directory; do not copy or modify source Session files.
+1. Run the read-only Pi Session audit on the user's Mac and confirm discovery, incremental reads, and event normalization against the real directory; do not copy or modify source Session files.
 3. Reuse and adapt the existing LexVec/Ollama Embedders and SQLite Vector Index behind new Core Vector Ports/Adapters; then implement Reranking, Memory Merge, and relation-type policy.
 4. Implement the independent Extension Contract / Registry and the first optional Extension.
 5. Complete HTTP Runtime Cutover separately. Remove the legacy MCP entry point only after the compatibility window, client / legacy-capability migration acceptance, and a separately approved breaking-change stage.

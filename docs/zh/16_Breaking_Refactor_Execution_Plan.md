@@ -87,10 +87,17 @@
 - Registry 无效时清空授权快照并 fail closed；恢复有效后自动恢复。Close 会取消并等待刷新循环退出，再关闭 SQLite。
 - 详见 `docs/zh/72_Core_HTTP_Credential_Runtime_Refresh_Stage_6_3_24.md`。
 
+### Stage 6.3.25 — Pi Session 本机只读审计入口
+
+- 新增 `cmd/hippora-pi-audit`，默认读取 `~/.pi/agent/sessions`，支持显式指定 Session 目录和批次大小。
+- 仅调用 Pi Adapter 的 Discovery / Read / Normalize；不启动 Core、SQLite、Checkpoint Store 或 LLM，不发起网络请求。
+- 只输出聚合计数，不输出 Session ID、绝对路径、Workspace Path 或消息正文；底层错误详情被抑制以保护本机隐私。
+- CI 使用临时合成 JSONL 验证跨批次读取、事件解析和源文件未被修改。真实目录验收仍须在用户 Mac 本机执行。
+- 详见 `docs/zh/73_Pi_Session_Local_Readonly_Audit_Stage_6_3_25.md`。
+
 ### 下一步
 
-1. 验收最新 HEAD 的完整 CI。
-2. 在用户本机使用真实 Pi Session 目录完成只读联调；不复制或修改源 Session 文件。
+1. 在用户 Mac 本机运行 Pi Session 只读审计入口，确认真实目录发现、增量读取和事件解析；不复制或修改源 Session 文件。
 3. 复用并适配现有 LexVec/Ollama Embedding 与 SQLite Vector Index，为新 Core 实现独立 Vector Ports/Adapter；随后完成 Reranker、Memory Merge 与关系类型策略。
 4. 实现独立 Extension Contract / Registry 和首个可选扩展。
 5. 单独完成 HTTP Runtime Cutover；MCP 旧入口仅可在兼容窗口结束、客户端和旧能力迁移验收通过、并经独立 Breaking Change 阶段批准后删除。

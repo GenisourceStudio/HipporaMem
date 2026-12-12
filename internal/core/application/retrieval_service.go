@@ -22,6 +22,7 @@ type TokenEstimator func(string) int
 type RetrievalService struct {
 	store ports.CoreStorage
 	routes []ports.MemorySearchRoute
+	reranker ports.MemoryReranker
 	estimateTokens TokenEstimator
 }
 
@@ -80,10 +81,21 @@ func NewRetrievalServiceWithRoutes(
 	optionalRoutes []ports.MemorySearchRoute,
 	estimators ...TokenEstimator,
 )(*RetrievalService,error) {
+	return NewRetrievalServiceWithRoutesAndReranker(store,optionalRoutes,nil,estimators...)
+}
+
+// NewRetrievalServiceWithRoutesAndReranker installs an optional reranker after
+// route fusion and graph expansion. A configured reranker must return an exact
+// permutation of the supplied candidate IDs; it cannot add or drop Memories.
+func NewRetrievalServiceWithRoutesAndReranker(
+	store ports.CoreStorage,
+	optionalRoutes []ports.MemorySearchRoute,
+	reranker ports.MemoryReranker,
+	estimators ...TokenEstimator,
+)(*RetrievalService,error) {
 	if store==nil { return nil,errors.New("Core storage is not configured") }
 	estimator:=TokenEstimator(approximateTokens)
 	if len(estimators)>0 && estimators[0]!=nil { estimator=estimators[0] }
-
 	routes:=make([]ports.MemorySearchRoute,0,len(optionalRoutes)+1)
 	routes=append(routes,fts5SearchRoute{store:store})
 	seen:=map[string]bool{"fts5":true}
@@ -95,7 +107,7 @@ func NewRetrievalServiceWithRoutes(
 		seen[name]=true
 		routes=append(routes,route)
 	}
-	return &RetrievalService{store:store,routes:routes,estimateTokens:estimator},nil
+	return &RetrievalService{store:store,routes:routes,reranker:reranker,estimateTokens:estimator},nil
 }
 
 func (s *RetrievalService) Search(ctx context.Context,input RetrievalInput)(RetrievalResult,error) {
@@ -126,7 +138,9 @@ func (s *RetrievalService) Search(ctx context.Context,input RetrievalInput)(Retr
 	if neighbors<=0 { neighbors=5 }
 	if neighbors>50 { neighbors=50 }
 
-	direct,err:=s.recallAndFuse(ctx,input,topK,candidateLimit,rrfConstant)
+	directLimit:=topK
+	if s.reranker!=nil { directLimit=candidateLimit }
+	direct,err:=s.recallAndFuse(ctx,input,directLimit,candidateLimit,rrfConstant)
 	if err!=nil { return RetrievalResult{},err }
 
 	items:=make(map[domain.MemoryID]RetrievalItem,topK*2)
@@ -180,7 +194,11 @@ func (s *RetrievalService) Search(ctx context.Context,input RetrievalInput)(Retr
 
 	result:=make([]RetrievalItem,0,len(items))
 	for _,item:=range items { result=append(result,item) }
-	sort.Slice(result,func(i,j int)bool{
+	if s.reranker!=nil && len(result)>0 {
+		result,err=s.applyReranker(ctx,input.Query,result)
+		if err!=nil { return RetrievalResult{},err }
+	} else {
+		sort.Slice(result,func(i,j int)bool{
 		if result[i].Score!=result[j].Score { return result[i].Score>result[j].Score }
 		if result[i].Memory.Importance!=result[j].Memory.Importance {
 			return result[i].Memory.Importance>result[j].Memory.Importance
@@ -189,7 +207,8 @@ func (s *RetrievalService) Search(ctx context.Context,input RetrievalInput)(Retr
 			return result[i].Memory.UpdatedAt.After(result[j].Memory.UpdatedAt)
 		}
 		return result[i].Memory.ID<result[j].Memory.ID
-	})
+		})
+	}
 	if len(result)>topK { result=result[:topK] }
 	bundle:=s.assembleContext(result,input.TokenBudget)
 	return RetrievalResult{Items:result,Context:bundle},nil
@@ -244,6 +263,30 @@ func (s *RetrievalService) recallAndFuse(
 	})
 	if len(result)>topK { result=result[:topK] }
 	return result,nil
+}
+
+func (s *RetrievalService) applyReranker(ctx context.Context,query string,items []RetrievalItem)([]RetrievalItem,error) {
+	candidates:=make([]domain.Memory,len(items))
+	byID:=make(map[domain.MemoryID]RetrievalItem,len(items))
+	for index,item:=range items {
+		candidates[index]=item.Memory
+		byID[item.Memory.ID]=item
+	}
+	orderedIDs,err:=s.reranker.Rerank(ctx,query,candidates)
+	if err!=nil { return nil,fmt.Errorf("rerank retrieval candidates: %w",err) }
+	if len(orderedIDs)!=len(items) {
+		return nil,fmt.Errorf("reranker returned %d IDs for %d candidates",len(orderedIDs),len(items))
+	}
+	seen:=make(map[domain.MemoryID]bool,len(items))
+	ordered:=make([]RetrievalItem,0,len(items))
+	for _,id:=range orderedIDs {
+		item,ok:=byID[id]
+		if !ok { return nil,fmt.Errorf("reranker returned unknown candidate ID %q",id) }
+		if seen[id] { return nil,fmt.Errorf("reranker returned duplicate candidate ID %q",id) }
+		seen[id]=true
+		ordered=append(ordered,item)
+	}
+	return ordered,nil
 }
 
 func memorySearchable(memory domain.Memory,includeArchived bool)bool {

@@ -11,9 +11,9 @@
 - **Online sync and rebuild**: Derived vectors update after the Core Memory transaction commits. Index failures do not roll back canonical Memory and can be retried using the same idempotency key. `RebuildVectorIndex` backfills active/archived Memories using stable ID pagination; current vectors are skipped, and stale snapshots cannot overwrite newer revisions.
 - **Composition Root**: FTS5-only by default. Vector is enabled explicitly with `EmbeddingProvider=lexvec` or `EmbeddingProvider=ollama`, then fused by RRF. Ollama resolves its model manifest digest during startup.
 
-Vector ANN / a dedicated vector database, Reranker, Entity/Tag/Recency Routes, Memory Merge, and relation-type policy remain open. Live Ollama service validation and large-scale retrieval-quality/performance benchmarks have not been completed; automated Vector Route validation uses a fake Embedder, SQLite, and CI.
+Vector ANN / a dedicated vector database, Entity/Tag/Recency Routes, Memory Merge, and relation-type policy remain open. Stage 6.3.26 adds the optional Reranker Port and ranking integration; a concrete model adapter and live quality evaluation remain future work. Live Ollama service validation and large-scale retrieval-quality/performance benchmarks have not been completed; automated Vector Route validation uses a fake Embedder, SQLite, and CI.
 
-### Stage 3 — Agent Adapter: foundation and first Core integration implemented (real local verification incomplete)
+### Stage 3 — Agent Adapter: foundation and first Core integration implemented (Pi Session read-only audit passed; full production pipeline remains incomplete)
 
 - **Adapter Contract**: Defines SessionRef, Cursor, RawRecord, ReadBatch, SessionEvent, SourceLocator, AgentAdapter, CheckpointStore, and EventProcessor.
 - **Agent Runtime**: Supports Discovery and incremental per-session/per-record sync. The cursor advances only after all events from a RawRecord succeed. Stable EventIDs make replay safe when Core processing succeeds but checkpoint saving fails.
@@ -27,7 +27,7 @@ Vector ANN / a dedicated vector database, Reranker, Entity/Tag/Recency Routes, M
 - **Privacy Boundary**: workspace_path is used only for Project Scope and routing; it is not sent to the LLM or persisted in Memory Metadata. Pi SourceLocators use an opaque agent://pi/session/... URI; the real local file path is used only by the Adapter for read-only access and is not written to Memory SourceRef. Provider free-form Metadata is not persisted by default. Raw Session text is not written to Core.
 - **Synthetic E2E**: Pi JSONL → Runtime → Policy → Extractor → Core Memory Service → SQLite → FTS Retrieval, validating Project / Companion policies, Scope, idempotent replay, and read-only source files. The Composition Root also has an HTTP Stub end-to-end test.
 
-Boundary: E2E tests use synthetic Pi JSONL fixtures and Fake/Stub Extractors. Read-only verification against real local Session files has not been performed; HTTP/MCP runtime cutover is also incomplete. This is not yet a full production integration.
+Boundary: E2E tests use synthetic Pi JSONL fixtures and Fake/Stub Extractors. The user has completed a read-only audit of the real `~/.pi/agent/sessions` directory on Mac (13 sessions, 2,771 raw records, 2,147 normalized events). This validates Discovery / Read / Normalize only, not live LLM extraction, Core writes, or the complete Retrieval pipeline. HTTP/MCP runtime cutover is also incomplete.
 
 ### Stage 4 — Domain Policy: minimal policies, static Registry, and Router implemented
 
@@ -91,12 +91,22 @@ Both policies are minimal runnable baselines. Complex multi-Agent routing, Polic
 - Added `cmd/hippora-pi-audit`, defaulting to `~/.pi/agent/sessions` with explicit directory and batch-size options.
 - Uses only Pi Adapter Discovery / Read / Normalize; does not start Core, SQLite, Checkpoint Store, or an LLM and makes no network requests.
 - Emits aggregate counts only; Session IDs, absolute paths, workspace paths, and message bodies are never printed. Underlying errors are suppressed to protect local data.
-- CI uses synthetic temporary JSONL fixtures to verify batched reads, event normalization, and unchanged source files. Real-directory acceptance must still run on the user's Mac.
+- CI uses synthetic temporary JSONL fixtures to verify batched reads, event normalization, and unchanged source files. The user has completed the real-directory read-only audit on Mac: 13 sessions, 2,771 records, and 2,147 normalized events. This does not validate live extraction or Core writes.
 - See `docs/en/73_Pi_Session_Local_Readonly_Audit_Stage_6_3_25.md`.
+
+### Stage 6.3.26 — Optional Reranker Port and Retrieval Ranking Integration
+
+- Adds the Core `ports.MemoryReranker` contract. It receives the query and candidate Memories already checked against Scope / lifecycle visibility, and returns an ordered list of candidate Memory IDs.
+- Reranking runs after multi-route RRF and bounded graph expansion, before final TopK truncation and Context Bundle assembly. When enabled, CandidateLimit bounds the direct recall pool.
+- The output must be a complete permutation of candidate IDs with no duplicates. Unknown, duplicate, or omitted IDs and model errors fail explicitly; the service does not silently fall back or alter the candidate set.
+- Without a configured reranker, the existing deterministic score ordering is unchanged. No concrete model or network dependency is introduced.
+- Tests cover ranking order, TopK / Context order, preservation of route provenance, invalid permutations, and error propagation.
 
 ### Next
 
-1. Run the read-only Pi Session audit on the user's Mac and confirm discovery, incremental reads, and event normalization against the real directory; do not copy or modify source Session files.
-3. Reuse and adapt the existing LexVec/Ollama Embedders and SQLite Vector Index behind new Core Vector Ports/Adapters; then implement Reranking, Memory Merge, and relation-type policy.
-4. Implement the independent Extension Contract / Registry and the first optional Extension.
-5. Complete HTTP Runtime Cutover separately. Remove the legacy MCP entry point only after the compatibility window, client / legacy-capability migration acceptance, and a separately approved breaking-change stage.
+1. Implement Entity / Tag / Recency retrieval routes and define their RRF fusion semantics.
+2. Implement Memory Merge with explicit conflict detection, source preservation, relation rewiring, and idempotency boundaries.
+3. Define Relation Type Policy for relation types, direction, weight, and traversability.
+4. Evaluate Vector ANN / dedicated vector databases; complete live Ollama integration and large-scale retrieval quality / performance benchmarks.
+5. Implement the independent Extension Contract / Registry and the first optional Extension.
+6. Complete HTTP Runtime Cutover separately. Remove the legacy MCP entry point only after the compatibility window, client / legacy-capability migration acceptance, and a separately approved breaking-change stage.

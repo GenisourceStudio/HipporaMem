@@ -11,9 +11,9 @@
 - **在线同步与重建**：Memory 事务提交后更新派生向量索引；失败不会回滚规范 Memory，可通过相同幂等请求重试。`RebuildVectorIndex` 使用稳定 ID 游标回填历史 active/archived Memories，版本匹配向量跳过，旧版本不能覆盖新版本。
 - **Composition Root**：默认 FTS5-only；显式配置 `EmbeddingProvider=lexvec` 或 `EmbeddingProvider=ollama` 才启用 Vector Route，并由 RRF 融合。Ollama 在启动阶段解析模型 Manifest Digest。
 
-仍未完成 Vector ANN / 独立向量数据库、Reranker、Entity/Tag/Recency Route、Memory Merge 和关系类型策略。当前没有完成真实 Ollama 服务联调或大规模召回质量/性能基准；Vector Route 的自动化验证以 fake Embedder、SQLite 和 CI 为主。
+仍未完成 Vector ANN / 独立向量数据库、Entity/Tag/Recency Route、Memory Merge 和关系类型策略。Stage 6.3.26 已建立可选 Reranker Port 与排序集成；具体模型 Adapter 和线上质量评估仍待后续阶段。当前没有完成真实 Ollama 服务联调或大规模召回质量/性能基准；Vector Route 的自动化验证以 fake Embedder、SQLite 和 CI 为主。
 
-### Stage 3 — Agent Adapter：基础链路和 Core 首次接入已实现（真实本机联调未完成）
+### Stage 3 — Agent Adapter：基础链路和 Core 首次接入已实现（Pi Session 只读审计已通过，完整生产链路仍未完成）
 
 - **Adapter Contract**：定义 SessionRef、Cursor、RawRecord、ReadBatch、SessionEvent、SourceLocator、AgentAdapter、CheckpointStore、EventProcessor。
 - **Agent Runtime**：支持 Discovery、逐 Session / RawRecord 增量同步；单条 RawRecord 的所有事件成功后才推进 Cursor；Core 写入成功但 Checkpoint 保存失败时可通过稳定 EventID 安全重放。
@@ -27,7 +27,7 @@
 - **隐私边界**：workspace_path 只用于 Project Policy Scope 与路由匹配，不发送给 LLM、不写入 Memory Metadata；Pi SourceLocator 使用 agent://pi/session/... 不透明 URI，真实本机文件路径只用于 Adapter 只读读取，不写入 Memory SourceRef；Provider 自由格式 Metadata 默认不持久化；Raw Session 文本不写入 Core。
 - **合成 E2E**：Pi JSONL → Runtime → Policy → Extractor → Core Memory Service → SQLite → FTS Retrieval；验证 Project / Companion 两种策略、Scope、幂等重放和源文件只读。Composition Root 另有 HTTP Stub 端到端测试。
 
-边界说明：E2E 使用合成 Pi JSONL Fixture 和 Fake/Stub Extractor。尚未在用户本机真实 Session 文件上做只读联调；也尚未完成 HTTP/MCP Runtime Cutover，因此不能宣称已完成完整生产集成。
+边界说明：E2E 使用合成 Pi JSONL Fixture 和 Fake/Stub Extractor。用户已在 Mac 本机对真实 `~/.pi/agent/sessions` 完成只读审计（13 个 Session、2,771 条原始记录、2,147 个规范化事件）；该审计仅验证 Discovery / Read / Normalize，不代表真实 LLM 抽取、Core 写入和 Retrieval 全链路已验收。HTTP/MCP Runtime Cutover 仍未完成。
 
 ### Stage 4 — Domain Policy：最小策略、静态 Registry 和 Router 已实现
 
@@ -92,12 +92,22 @@
 - 新增 `cmd/hippora-pi-audit`，默认读取 `~/.pi/agent/sessions`，支持显式指定 Session 目录和批次大小。
 - 仅调用 Pi Adapter 的 Discovery / Read / Normalize；不启动 Core、SQLite、Checkpoint Store 或 LLM，不发起网络请求。
 - 只输出聚合计数，不输出 Session ID、绝对路径、Workspace Path 或消息正文；底层错误详情被抑制以保护本机隐私。
-- CI 使用临时合成 JSONL 验证跨批次读取、事件解析和源文件未被修改。真实目录验收仍须在用户 Mac 本机执行。
+- CI 使用临时合成 JSONL 验证跨批次读取、事件解析和源文件未被修改；用户已在 Mac 本机完成真实目录只读审计，结果为 13 个 Session、2,771 条记录、2,147 个规范化事件。该结果不代表 LLM 抽取或 Core 写入链路已验收。
 - 详见 `docs/zh/73_Pi_Session_Local_Readonly_Audit_Stage_6_3_25.md`。
+
+### Stage 6.3.26 — 可选 Reranker Port 与检索排序集成
+
+- 新增 Core `ports.MemoryReranker`，输入 Query 和已通过 Scope / lifecycle 检查的候选 Memory，返回候选 Memory ID 排序。
+- Reranker 在多路 RRF 与有界 Graph Expansion 后执行，并在最终 TopK 截断和 Context Bundle 组装前生效；启用时使用 CandidateLimit 作为直接召回池上限。
+- 返回结果必须是候选 ID 的完整、无重复排列；未知 ID、重复 ID、遗漏 ID 和模型错误均显式失败，不静默回退或改变候选集合。
+- 未配置 Reranker 时保持原有确定性分数排序；不引入具体模型或网络依赖。
+- 测试覆盖重排顺序、TopK / Context 顺序、Route provenance 保留、非法排列和错误传播。
 
 ### 下一步
 
-1. 在用户 Mac 本机运行 Pi Session 只读审计入口，确认真实目录发现、增量读取和事件解析；不复制或修改源 Session 文件。
-3. 复用并适配现有 LexVec/Ollama Embedding 与 SQLite Vector Index，为新 Core 实现独立 Vector Ports/Adapter；随后完成 Reranker、Memory Merge 与关系类型策略。
-4. 实现独立 Extension Contract / Registry 和首个可选扩展。
-5. 单独完成 HTTP Runtime Cutover；MCP 旧入口仅可在兼容窗口结束、客户端和旧能力迁移验收通过、并经独立 Breaking Change 阶段批准后删除。
+1. 实现 Entity / Tag / Recency 检索 Route，并定义与 RRF 的融合语义。
+2. 实现 Memory Merge，明确冲突检测、来源保留、关系重连和幂等边界。
+3. 定义 Relation Type Policy，约束关系类型、方向、权重与可遍历性。
+4. 完成 Vector ANN / 独立向量数据库评估、真实 Ollama 联调及大规模检索质量 / 性能基准。
+5. 实现独立 Extension Contract / Registry 和首个可选扩展。
+6. 单独完成 HTTP Runtime Cutover；MCP 旧入口仅可在兼容窗口结束、客户端和旧能力迁移验收通过、并经独立 Breaking Change 阶段批准后删除。

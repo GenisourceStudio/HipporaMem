@@ -13,3 +13,9 @@ type MemorySearchRoute interface {
 	Name() string
 	Search(context.Context,domain.MemorySearchRequest) ([]domain.Memory,error)
 }
+
+// MemoryReranker reorders an already-authorized candidate set. Implementations
+// must return every supplied Memory ID exactly once and must not synthesize IDs.
+type MemoryReranker interface {
+	Rerank(context.Context, string, []domain.Memory) ([]domain.MemoryID, error)
+}

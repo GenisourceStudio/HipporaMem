@@ -318,3 +318,65 @@ func TestRetrievalRejectsDuplicateRouteNames(t *testing.T) {
 		t.Fatal("duplicate retrieval route names must be rejected")
 	}
 }
+
+type fixtureMemoryReranker struct {
+	ordered []domain.MemoryID
+	err error
+	query string
+	candidateIDs []domain.MemoryID
+}
+
+func (r *fixtureMemoryReranker) Rerank(_ context.Context,query string,candidates []domain.Memory)([]domain.MemoryID,error) {
+	r.query=query
+	r.candidateIDs=make([]domain.MemoryID,0,len(candidates))
+	for _,candidate:=range candidates { r.candidateIDs=append(r.candidateIDs,candidate.ID) }
+	if r.err!=nil { return nil,r.err }
+	return append([]domain.MemoryID(nil),r.ordered...),nil
+}
+
+func TestRetrievalRerankerReordersCandidatesAndPreservesProvenance(t *testing.T) {
+	store:=openRetrievalStore(t)
+	scope:=domain.Scope{Type:domain.ScopeProject,ID:"project-rerank"}
+	first:=seedCoreMemory(t,store,"rerank-first","rerankmarker first candidate",scope,domain.MemoryActive)
+	second:=seedCoreMemory(t,store,"rerank-second","rerankmarker second candidate",scope,domain.MemoryActive)
+	reranker:=&fixtureMemoryReranker{ordered:[]domain.MemoryID{second.ID,first.ID}}
+	service,err:=application.NewRetrievalServiceWithRoutesAndReranker(store,nil,reranker)
+	if err!=nil { t.Fatal(err) }
+	result,err:=service.Search(context.Background(),application.RetrievalInput{Query:"rerankmarker",VisibleScopes:[]domain.Scope{scope},TopK:1})
+	if err!=nil { t.Fatalf("search with reranker: %v",err) }
+	if reranker.query!="rerankmarker" { t.Fatalf("reranker query = %q",reranker.query) }
+	if len(reranker.candidateIDs)!=2 { t.Fatalf("reranker saw %d candidates, want 2",len(reranker.candidateIDs)) }
+	if len(result.Items)!=1 || result.Items[0].Memory.ID!=second.ID { t.Fatalf("reranker order was not applied before TopK: %+v",result.Items) }
+	if len(result.Items[0].MatchedRoutes)==0 || result.Items[0].MatchedRoutes[0]!="fts5" { t.Fatalf("reranking lost route provenance: %+v",result.Items[0]) }
+	if len(result.Context.MemoryIDs)!=1 || result.Context.MemoryIDs[0]!=second.ID { t.Fatalf("context bundle did not follow reranked order: %+v",result.Context) }
+}
+
+func TestRetrievalRerankerMustReturnExactCandidatePermutation(t *testing.T) {
+	tests:=map[string][]domain.MemoryID{
+		"unknown-id":{"unknown"},
+		"duplicate-id":{"rerank-permutation-a","rerank-permutation-a"},
+		"missing-id":{"rerank-permutation-a"},
+	}
+	for name,ordered:=range tests {
+		t.Run(name,func(t *testing.T) {
+			store:=openRetrievalStore(t)
+			scope:=domain.Scope{Type:domain.ScopeProject,ID:"project-rerank-validation"}
+			seedCoreMemory(t,store,"rerank-permutation-a","rerankvalidation first",scope,domain.MemoryActive)
+			seedCoreMemory(t,store,"rerank-permutation-b","rerankvalidation second",scope,domain.MemoryActive)
+			service,err:=application.NewRetrievalServiceWithRoutesAndReranker(store,nil,&fixtureMemoryReranker{ordered:ordered})
+			if err!=nil { t.Fatal(err) }
+			_,err=service.Search(context.Background(),application.RetrievalInput{Query:"rerankvalidation",VisibleScopes:[]domain.Scope{scope},TopK:10})
+			if err==nil { t.Fatal("invalid reranker permutation should be rejected") }
+		})
+	}
+}
+
+func TestRetrievalRerankerFailureIsSurfaced(t *testing.T) {
+	store:=openRetrievalStore(t)
+	scope:=domain.Scope{Type:domain.ScopeProject,ID:"project-rerank-error"}
+	seedCoreMemory(t,store,"rerank-error","rerankerror candidate",scope,domain.MemoryActive)
+	service,err:=application.NewRetrievalServiceWithRoutesAndReranker(store,nil,&fixtureMemoryReranker{err:errors.New("model unavailable")})
+	if err!=nil { t.Fatal(err) }
+	_,err=service.Search(context.Background(),application.RetrievalInput{Query:"rerankerror",VisibleScopes:[]domain.Scope{scope},TopK:10})
+	if err==nil || !strings.Contains(err.Error(),"model unavailable") { t.Fatalf("reranker failure should be surfaced, got %v",err) }
+}

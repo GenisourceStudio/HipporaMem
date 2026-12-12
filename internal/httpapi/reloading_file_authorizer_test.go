@@ -216,10 +216,27 @@ func TestReloadingFileAuthorizerCoalescesErrorsAndReportsRecovery(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(path, recovered, 0600); err != nil {
+	// Publish the recovered registry atomically. Writing directly to path
+	// truncates the file before writing and lets the refresh ticker observe a
+	// transient empty file (EOF), which is not a valid recovery operation.
+	replacementFile, err := os.CreateTemp(filepath.Dir(path), ".agents-recovery-*")
+	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Chmod(path, 0600); err != nil {
+	replacementName := replacementFile.Name()
+	defer os.Remove(replacementName)
+	if _, err := replacementFile.Write(recovered); err != nil {
+		replacementFile.Close()
+		t.Fatal(err)
+	}
+	if err := replacementFile.Chmod(0600); err != nil {
+		replacementFile.Close()
+		t.Fatal(err)
+	}
+	if err := replacementFile.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(replacementName, path); err != nil {
 		t.Fatal(err)
 	}
 

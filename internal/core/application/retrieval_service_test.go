@@ -380,3 +380,63 @@ func TestRetrievalRerankerFailureIsSurfaced(t *testing.T) {
 	_,err=service.Search(context.Background(),application.RetrievalInput{Query:"rerankerror",VisibleScopes:[]domain.Scope{scope},TopK:10})
 	if err==nil || !strings.Contains(err.Error(),"model unavailable") { t.Fatalf("reranker failure should be surfaced, got %v",err) }
 }
+
+
+func TestRetrievalFollowsSupersedesOnlyFromOldMemoryToReplacement(t *testing.T) {
+	store := openRetrievalStore(t)
+	ctx := context.Background()
+	scope := domain.Scope{Type: domain.ScopeProject, ID: "supersedes-policy"}
+	replacement := seedCoreMemory(t, store, "replacement", "replacementfactmarker current statement", scope, domain.MemoryActive)
+	old := seedCoreMemory(t, store, "superseded", "legacyarchivemarker prior statement", scope, domain.MemoryActive)
+	if err := store.CreateRelation(ctx, domain.MemoryRelation{
+		ID: "replacement-supersedes-old", From: replacement.ID, To: old.ID,
+		Type: domain.RelationSupersedes, Weight: .9,
+	}); err != nil { t.Fatal(err) }
+	service, err := application.NewRetrievalServiceWithRoutes(store, nil)
+	if err != nil { t.Fatal(err) }
+	fromOld, err := service.Search(ctx, application.RetrievalInput{
+		Query: "legacyarchivemarker", VisibleScopes: []domain.Scope{scope}, TopK: 10, MaxGraphDepth: 1,
+	})
+	if err != nil { t.Fatal(err) }
+	foundReplacement := false
+	for _, item := range fromOld.Items {
+		if item.Memory.ID == replacement.ID && item.Depth == 1 {
+			foundReplacement = true
+			if len(item.RelationIDs) != 1 || item.RelationIDs[0] != "replacement-supersedes-old" {
+				t.Fatalf("supersedes provenance lost: %+v", item)
+			}
+		}
+	}
+	if !foundReplacement { t.Fatalf("old Memory should discover its replacement: %+v", fromOld.Items) }
+
+	fromReplacement, err := service.Search(ctx, application.RetrievalInput{
+		Query: "replacementfactmarker", VisibleScopes: []domain.Scope{scope}, TopK: 10, MaxGraphDepth: 1,
+	})
+	if err != nil { t.Fatal(err) }
+	for _, item := range fromReplacement.Items {
+		if item.Memory.ID == old.ID && item.Depth > 0 {
+			t.Fatalf("replacement should not traverse into superseded Memory: %+v", fromReplacement.Items)
+		}
+	}
+}
+
+func TestRetrievalDoesNotTraverseDuplicateRelations(t *testing.T) {
+	store := openRetrievalStore(t)
+	ctx := context.Background()
+	scope := domain.Scope{Type: domain.ScopeProject, ID: "duplicate-policy"}
+	seedCoreMemory(t, store, "duplicate-root", "unique anchor for duplicate policy", scope, domain.MemoryActive)
+	duplicate := seedCoreMemory(t, store, "duplicate-target", "duplicate body must not be expanded", scope, domain.MemoryActive)
+	if err := store.CreateRelation(ctx, domain.MemoryRelation{
+		ID: "duplicate-edge", From: "duplicate-root", To: duplicate.ID,
+		Type: domain.RelationDuplicates, Weight: .95,
+	}); err != nil { t.Fatal(err) }
+	service, err := application.NewRetrievalServiceWithRoutes(store, nil)
+	if err != nil { t.Fatal(err) }
+	result, err := service.Search(ctx, application.RetrievalInput{
+		Query: "unique anchor", VisibleScopes: []domain.Scope{scope}, TopK: 10, MaxGraphDepth: 1,
+	})
+	if err != nil { t.Fatal(err) }
+	for _, item := range result.Items {
+		if item.Memory.ID == duplicate.ID { t.Fatalf("duplicates relation was traversed: %+v", result.Items) }
+	}
+}

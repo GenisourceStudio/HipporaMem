@@ -40,6 +40,9 @@ func (s *RelationService) Create(ctx context.Context, input CreateRelationInput)
 	if s.newID == nil { return RelationResult{}, errors.New("Core ID generator is not configured") }
 	if s.now == nil { return RelationResult{}, errors.New("Core clock is not configured") }
 	if input.IdempotencyKey == "" { return RelationResult{}, errors.New("idempotency key is required") }
+	fromID, toID, err := domain.NormalizeRelationEndpoints(input.Type, input.From, input.To)
+	if err != nil { return RelationResult{}, fmt.Errorf("normalize relation endpoints: %w", err) }
+	input.From, input.To = fromID, toID
 	fingerprint, err := requestFingerprint(struct {
 		From domain.MemoryID
 		To domain.MemoryID

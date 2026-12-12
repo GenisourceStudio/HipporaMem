@@ -11,7 +11,7 @@
 - **Online sync and rebuild**: Derived vectors update after the Core Memory transaction commits. Index failures do not roll back canonical Memory and can be retried using the same idempotency key. `RebuildVectorIndex` backfills active/archived Memories using stable ID pagination; current vectors are skipped, and stale snapshots cannot overwrite newer revisions.
 - **Composition Root**: FTS5-only by default. Vector is enabled explicitly with `EmbeddingProvider=lexvec` or `EmbeddingProvider=ollama`, then fused by RRF. Ollama resolves its model manifest digest during startup.
 
-Vector ANN / a dedicated vector database and relation-type policy remain open. Stage 6.3.27 completes Entity/Tag/Recency Routes, and Stage 6.3.28 completes source-aware Memory Merge. Stage 6.3.26 adds the optional Reranker Port and ranking integration; a concrete model adapter and live quality evaluation remain future work. Live Ollama service validation and large-scale retrieval-quality/performance benchmarks have not been completed; automated Vector Route validation uses a fake Embedder, SQLite, and CI.
+Vector ANN / a dedicated vector database remain open. Stage 6.3.27 completes Entity/Tag/Recency Routes, Stage 6.3.28 completes source-aware Memory Merge, and Stage 6.3.29 completes Relation Type Policy. Stage 6.3.26 adds the optional Reranker Port and ranking integration; a concrete model adapter and live quality evaluation remain future work. Live Ollama service validation and large-scale retrieval-quality/performance benchmarks have not been completed; automated Vector Route validation uses a fake Embedder, SQLite, and CI.
 
 ### Stage 3 — Agent Adapter: foundation and first Core integration implemented (Pi Session read-only audit passed; full production pipeline remains incomplete)
 
@@ -120,9 +120,17 @@ Both policies are minimal runnable baselines. Complex multi-Agent routing, Polic
 - Semantic fact conflicts remain the Planner's responsibility through the explicit Conflict action; Core detects revision, Scope / lifecycle, and deterministic graph-rewrite conflicts only.
 - See docs/en/76_Memory_Merge_Stage_6_3_28.md.
 
+### Stage 6.3.29 — Relation Type Policy
+
+- Adds a static Relation Type Policy registry that centrally defines direction, graph traversal mode, legal weight range, and recommended default weight for all seven relation types.
+- supports / contradicts / refines / derived_from / related_to discover neighbors both ways; supersedes preserves From → To replacement semantics but allows reverse discovery from To to From only; duplicates is excluded from Graph Expansion.
+- Every type keeps the [0,1] weight range. Zero-weight relations are stored but do not participate in graph traversal. Recommended defaults never overwrite explicit values.
+- Symmetric types normalize endpoints by Memory ID lexical order. Directed relations preserve From / To. Relation Service canonicalizes symmetric endpoints before its idempotency fingerprint.
+- Relation Repository, Consolidation validation, Merge rewiring, and Graph Expansion share the policy definition; unknown relation types fail closed.
+- See docs/en/77_Relation_Type_Policy_Stage_6_3_29.md.
+
 ### Next
 
-1. Define Relation Type Policy for relation types, direction, weight, and traversability.
-2. Evaluate Vector ANN / dedicated vector databases; complete live Ollama integration and large-scale retrieval quality / performance benchmarks.
-3. Implement the independent Extension Contract / Registry and the first optional Extension.
-4. Complete HTTP Runtime Cutover separately. Remove the legacy MCP entry point only after the compatibility window, client / legacy-capability migration acceptance, and a separately approved breaking-change stage.
+1. Evaluate Vector ANN / dedicated vector databases; complete live Ollama integration and large-scale retrieval quality / performance benchmarks.
+2. Implement the independent Extension Contract / Registry and the first optional Extension.
+3. Complete HTTP Runtime Cutover separately. Remove the legacy MCP entry point only after the compatibility window, client / legacy-capability migration acceptance, and a separately approved breaking-change stage.

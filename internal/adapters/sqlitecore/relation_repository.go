@@ -12,6 +12,9 @@ import (
 type relationRepository struct { q sqlExecutor }
 
 func (r *relationRepository) CreateRelation(ctx context.Context, relation domain.MemoryRelation) error {
+	normalized, err := relation.Canonicalized()
+	if err != nil { return fmt.Errorf("normalize memory relation: %w", err) }
+	relation = normalized
 	if err := relation.Validate(); err != nil { return fmt.Errorf("validate relation: %w", err) }
 	metadata, err := marshalStringMap(relation.Metadata)
 	if err != nil { return fmt.Errorf("encode relation metadata: %w", err) }

@@ -97,3 +97,30 @@ func TestListMemoriesForVectorIndexUsesStableIDPagesAndExcludesDeleted(t *testin
 	if err!=nil { t.Fatal(err) }
 	if len(third)!=0 { t.Fatalf("deleted Memory must not be backfilled: %+v",third) }
 }
+
+
+func TestRelationRepositoryCanonicalizesSymmetricEdgesButPreservesDirectedEdges(t *testing.T) {
+	store := openTestStore(t)
+	ctx := context.Background()
+	for _, id := range []string{"a-node", "z-node"} {
+		if err := store.CreateMemory(ctx, memory(id, id)); err != nil { t.Fatal(err) }
+	}
+	if err := store.CreateRelation(ctx, domain.MemoryRelation{
+		ID: "symmetric-edge", From: "z-node", To: "a-node",
+		Type: domain.RelationRelatedTo, Weight: .5,
+	}); err != nil { t.Fatal(err) }
+	symmetric, err := store.GetRelation(ctx, "symmetric-edge")
+	if err != nil { t.Fatal(err) }
+	if symmetric.From != "a-node" || symmetric.To != "z-node" {
+		t.Fatalf("symmetric relation endpoints = %s -> %s", symmetric.From, symmetric.To)
+	}
+	if err := store.CreateRelation(ctx, domain.MemoryRelation{
+		ID: "directed-edge", From: "z-node", To: "a-node",
+		Type: domain.RelationSupports, Weight: .8,
+	}); err != nil { t.Fatal(err) }
+	directed, err := store.GetRelation(ctx, "directed-edge")
+	if err != nil { t.Fatal(err) }
+	if directed.From != "z-node" || directed.To != "a-node" {
+		t.Fatalf("directed relation endpoints changed: %s -> %s", directed.From, directed.To)
+	}
+}

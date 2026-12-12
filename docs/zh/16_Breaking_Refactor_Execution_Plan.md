@@ -11,7 +11,7 @@
 - **在线同步与重建**：Memory 事务提交后更新派生向量索引；失败不会回滚规范 Memory，可通过相同幂等请求重试。`RebuildVectorIndex` 使用稳定 ID 游标回填历史 active/archived Memories，版本匹配向量跳过，旧版本不能覆盖新版本。
 - **Composition Root**：默认 FTS5-only；显式配置 `EmbeddingProvider=lexvec` 或 `EmbeddingProvider=ollama` 才启用 Vector Route，并由 RRF 融合。Ollama 在启动阶段解析模型 Manifest Digest。
 
-仍未完成 Vector ANN / 独立向量数据库和关系类型策略。Stage 6.3.27 已完成 Entity/Tag/Recency Route；Stage 6.3.28 已完成 Source-aware Memory Merge。Stage 6.3.26 已建立可选 Reranker Port 与排序集成；具体模型 Adapter 和线上质量评估仍待后续阶段。当前没有完成真实 Ollama 服务联调或大规模召回质量/性能基准；Vector Route 的自动化验证以 fake Embedder、SQLite 和 CI 为主。
+仍未完成 Vector ANN / 独立向量数据库。Stage 6.3.27 已完成 Entity/Tag/Recency Route；Stage 6.3.28 已完成 Source-aware Memory Merge；Stage 6.3.29 已完成 Relation Type Policy。Stage 6.3.26 已建立可选 Reranker Port 与排序集成；具体模型 Adapter 和线上质量评估仍待后续阶段。当前没有完成真实 Ollama 服务联调或大规模召回质量/性能基准；Vector Route 的自动化验证以 fake Embedder、SQLite 和 CI 为主。
 
 ### Stage 3 — Agent Adapter：基础链路和 Core 首次接入已实现（Pi Session 只读审计已通过，完整生产链路仍未完成）
 
@@ -121,9 +121,17 @@
 - 语义事实冲突仍由上游 Planner 显式发出 Conflict 动作；Core 只检测 revision、Scope / lifecycle 与关系重连的确定性冲突。
 - 详见 docs/zh/76_Memory_Merge_Stage_6_3_28.md。
 
+### Stage 6.3.29 — Relation Type Policy
+
+- 新增静态 Relation Type Policy Registry，集中定义七种关系类型的方向、图遍历模式、合法权重范围和建议默认权重。
+- supports / contradicts / refines / derived_from / related_to 按策略双向查找邻居；supersedes 保留 From → To 的替代语义，但只允许从 To 反向发现 From；duplicates 不参与 Graph Expansion。
+- 所有类型 Weight 合法范围为 [0,1]，0 表示仅保存、不参与图遍历。默认权重仅作建议，不覆盖显式值。
+- 对称关系按 Memory ID 字典序规范化端点；有向关系保留 From / To。Relation Service 在幂等指纹计算前规范化对称端点。
+- Relation Repository、Consolidation 校验、Merge 重连和 Graph Expansion 共用策略定义；未知关系类型 fail closed。
+- 详见 docs/zh/77_Relation_Type_Policy_Stage_6_3_29.md。
+
 ### 下一步
 
-1. 定义 Relation Type Policy，约束关系类型、方向、权重与可遍历性。
-2. 完成 Vector ANN / 独立向量数据库评估、真实 Ollama 联调及大规模检索质量 / 性能基准。
-3. 实现独立 Extension Contract / Registry 和首个可选扩展。
-4. 单独完成 HTTP Runtime Cutover；MCP 旧入口仅可在兼容窗口结束、客户端和旧能力迁移验收通过、并经独立 Breaking Change 阶段批准后删除。
+1. 完成 Vector ANN / 独立向量数据库评估、真实 Ollama 联调及大规模检索质量 / 性能基准。
+2. 实现独立 Extension Contract / Registry 和首个可选扩展。
+3. 单独完成 HTTP Runtime Cutover；MCP 旧入口仅可在兼容窗口结束、客户端和旧能力迁移验收通过、并经独立 Breaking Change 阶段批准后删除。

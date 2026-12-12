@@ -165,10 +165,8 @@ func (s *RetrievalService) Search(ctx context.Context,input RetrievalInput)(Retr
 			relations=append(relations,outgoing...)
 			relations=append(relations,incoming...)
 			for _,relation:=range relations {
-				if relation.Weight<=0 { continue }
-				neighborID:=relation.To
-				if relation.From!=parent.ID { neighborID=relation.From }
-				if visited[neighborID] { continue }
+				neighborID, traversable := domain.RelationTraversalNeighbor(relation, parent.ID)
+				if !traversable || visited[neighborID] { continue }
 
 				memory,err:=s.store.GetMemory(ctx,neighborID)
 				if err!=nil {

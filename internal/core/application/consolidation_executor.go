@@ -259,6 +259,9 @@ func planMergedRelations(relations []domain.MemoryRelation, mergedIDs []domain.M
 		if _, ok := merged[relation.From]; ok { relation.From = survivorID }
 		if _, ok := merged[relation.To]; ok { relation.To = survivorID }
 		if relation.From == relation.To { continue }
+		canonical, err := relation.Canonicalized()
+		if err != nil { return nil, fmt.Sprintf("relation %s cannot be normalized after endpoint rewiring: %v", relation.ID, err) }
+		relation = canonical
 		if err := relation.Validate(); err != nil { return nil, fmt.Sprintf("relation %s is invalid after endpoint rewiring: %v", relation.ID, err) }
 		key := mergedRelationKey{from: relation.From, to: relation.To, typeName: relation.Type}
 		existing, found := byKey[key]

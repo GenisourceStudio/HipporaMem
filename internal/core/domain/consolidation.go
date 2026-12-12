@@ -3,7 +3,6 @@ package domain
 import (
 	"errors"
 	"fmt"
-	"math"
 	"time"
 )
 
@@ -82,12 +81,8 @@ func (r ConsolidationRequest) Validate() error {
 	}
 	for _, relation := range r.Relations {
 		if _, exists := targets[relation.TargetID]; !exists { return fmt.Errorf("relation target %q is not revision-pinned", relation.TargetID) }
-		switch relation.Type {
-		case RelationSupports, RelationContradicts, RelationSupersedes, RelationRefines, RelationDuplicates, RelationDerivedFrom, RelationRelatedTo:
-		default: return fmt.Errorf("unsupported consolidation relation type %q", relation.Type)
-		}
-		if math.IsNaN(relation.Weight) || math.IsInf(relation.Weight, 0) || relation.Weight < 0 || relation.Weight > 1 {
-			return errors.New("consolidation relation weight must be within [0,1]")
+		if err := ValidateRelationWeight(relation.Type, relation.Weight); err != nil {
+			return fmt.Errorf("invalid consolidation relation: %w", err)
 		}
 	}
 	if r.Proposed != nil {

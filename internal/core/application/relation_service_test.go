@@ -92,3 +92,54 @@ func TestRelationServiceRejectsMissingOrDeletedEndpoints(t *testing.T) {
 	})
 	if !errors.Is(err, ports.ErrNotFound) { t.Fatalf("deleted endpoint error = %v, want ErrNotFound", err) }
 }
+
+
+func TestRelationServiceCanonicalizesSymmetricEndpointsBeforeIdempotency(t *testing.T) {
+	ctx := context.Background()
+	store, err := sqlitecore.Open(ctx, filepath.Join(t.TempDir(), "symmetric-relations.db"))
+	if err != nil { t.Fatal(err) }
+	defer store.Close()
+	for _, id := range []string{"a-memory", "z-memory"} {
+		if err := store.CreateMemory(ctx, domain.Memory{
+			ID: domain.MemoryID(id), Type: "fact", Content: id,
+			Scope: domain.Scope{Type: domain.ScopePersonal},
+			Importance: .5, Confidence: .8, Status: domain.MemoryActive,
+		}); err != nil { t.Fatal(err) }
+	}
+	var next atomic.Uint64
+	service := application.NewRelationService(store, func() (string, error) {
+		return fmt.Sprintf("symmetric-%d", next.Add(1)), nil
+	})
+	first, err := service.Create(ctx, application.CreateRelationInput{
+		From: "z-memory", To: "a-memory", Type: domain.RelationRelatedTo,
+		Weight: .5, IdempotencyKey: "symmetric/relation",
+	})
+	if err != nil { t.Fatal(err) }
+	if first.Relation.From != "a-memory" || first.Relation.To != "z-memory" {
+		t.Fatalf("symmetric endpoints = %s -> %s", first.Relation.From, first.Relation.To)
+	}
+	replay, err := service.Create(ctx, application.CreateRelationInput{
+		From: "a-memory", To: "z-memory", Type: domain.RelationRelatedTo,
+		Weight: .5, IdempotencyKey: "symmetric/relation",
+	})
+	if err != nil { t.Fatal(err) }
+	if !replay.Duplicate || replay.Relation.ID != first.Relation.ID {
+		t.Fatalf("reversed symmetric request did not replay: %+v", replay)
+	}
+}
+
+func TestRelationServiceRejectsUnknownRelationTypeBeforePersistence(t *testing.T) {
+	ctx := context.Background()
+	store, err := sqlitecore.Open(ctx, filepath.Join(t.TempDir(), "unknown-relation.db"))
+	if err != nil { t.Fatal(err) }
+	defer store.Close()
+	service := application.NewRelationService(store, nil)
+	_, err = service.Create(ctx, application.CreateRelationInput{
+		From: "one", To: "two", Type: "unregistered",
+		Weight: .5, IdempotencyKey: "unknown/relation",
+	})
+	if err == nil { t.Fatal("unknown relation type must be rejected") }
+	if _, lookupErr := store.FindOperationByIdempotencyKey(ctx, "unknown/relation"); !errors.Is(lookupErr, ports.ErrNotFound) {
+		t.Fatalf("unknown relation was persisted: %v", lookupErr)
+	}
+}

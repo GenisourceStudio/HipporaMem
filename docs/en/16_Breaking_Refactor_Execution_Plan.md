@@ -145,8 +145,17 @@ Both policies are minimal runnable baselines. Complex multi-Agent routing, Polic
 - Adds exact / HNSW comparison benchmarks and synthetic Recall@10 tests. The default path is unchanged; no live Ollama / M2 Pro HNSW acceptance is claimed.
 - See docs/en/79_Pure_Go_HNSW_Prototype_Stage_6_3_31.md.
 
+### Stage 6.3.32 — Live Ollama + HNSW Retrieval Evaluation
+
+- Moves the Ollama Embedding Adapter to the official native `POST /api/embed` endpoint while retaining Manifest Digest verification and rejecting mismatched response models or multi-vector responses for one input.
+- Adds `SearchWithVector` to Vector Route so Exact / HNSW share one Query Embedding and Embedding / index latency are measured separately.
+- Adds read-only SQLite Vector Index opening and vector counts; adds `cmd/eval-vector-ann` to rebuild HNSW from an existing database and compare it with Exact retrieval.
+- Reports labeled MRR / Recall@K / NDCG, HNSW against Exact ground truth, query latency distributions, HNSW rebuild time, Go Heap, and MaxRSS.
+- The CLI does not backfill or mutate Memory / Vector data. CI uses a native API stub and does not constitute live Ollama performance acceptance.
+- See docs/en/80_Live_Ollama_HNSW_Evaluation_Stage_6_3_32.md.
+
 ### Next
 
-1. Run the Exact / HNSW comparison benchmark on target Mac hardware and complete live Ollama Recall / resource / rebuild evaluation; decide on default-path adoption against the acceptance gates.
+1. Run cmd/eval-vector-ann with live Ollama on target Mac hardware across one / multiple Scopes, Active-only / IncludeArchived, and 10k / 50k / 100k corpora; decide on default-path adoption against the Stage 6.3.30 gates.
 2. Implement the independent Extension Contract / Registry and the first optional Extension.
 3. Complete HTTP Runtime Cutover separately. Remove the legacy MCP entry point only after the compatibility window, client / legacy-capability migration acceptance, and a separately approved breaking-change stage.

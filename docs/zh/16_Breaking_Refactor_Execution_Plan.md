@@ -146,8 +146,17 @@
 - 增加 Exact / HNSW 对照 benchmark 与合成 Recall@10 测试，不切换默认路径，不声称真实 Ollama / M2 Pro HNSW 已验收。
 - 详见 docs/zh/79_Pure_Go_HNSW_Prototype_Stage_6_3_31.md。
 
+### Stage 6.3.32 — 真实 Ollama + HNSW 检索评测
+
+- Ollama Embedding Adapter 改用官方原生 `POST /api/embed`，继续验证模型 Manifest Digest，并拒绝响应模型名不符或单输入多向量响应。
+- Vector Route 新增 `SearchWithVector`，允许 Exact / HNSW 共用同一 Query Embedding，分别计量 Embedding 和索引查询时延。
+- SQLite Vector Index 新增只读打开与向量计数能力；新增 `cmd/eval-vector-ann`，从现有数据库恢复 HNSW 并对比 Exact / HNSW。
+- 评测报告覆盖人工标注 MRR / Recall@K / NDCG、HNSW 对 Exact ground truth 的 Recall/MRR/NDCG、Query 延迟分布、HNSW rebuild 时间、Go Heap 与 MaxRSS。
+- CLI 不回填或修改 Memory / Vector 数据；CI 使用原生 API Stub，不代表真实 Ollama 性能已验收。
+- 详见 docs/zh/80_Live_Ollama_HNSW_Evaluation_Stage_6_3_32.md。
+
 ### 下一步
 
-1. 在目标 Mac 运行 Exact / HNSW 对照 benchmark，并完成真实 Ollama 的 Recall / 资源 / 重建评测；按准入门槛决定是否进入默认路径。
+1. 在目标 Mac 用真实 Ollama 运行 cmd/eval-vector-ann，覆盖单 / 多 Scope、Active-only / IncludeArchived 及 10k / 50k / 100k 规模；按 Stage 6.3.30 准入门槛决定默认路径是否切换。
 2. 实现独立 Extension Contract / Registry 和首个可选扩展。
 3. 单独完成 HTTP Runtime Cutover；MCP 旧入口仅可在兼容窗口结束、客户端和旧能力迁移验收通过、并经独立 Breaking Change 阶段批准后删除。

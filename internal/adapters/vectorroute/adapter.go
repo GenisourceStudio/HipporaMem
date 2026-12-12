@@ -112,65 +112,102 @@ func (a *Adapter) DeleteMemory(ctx context.Context,id domain.MemoryID)error {
 // Search embeds the query, performs exact index recall, then reloads canonical
 // Memory rows and rechecks revision, Scope, and lifecycle before returning.
 // Core's RRF layer subsequently rechecks those constraints once more.
-func (a *Adapter) Search(ctx context.Context,request domain.MemorySearchRequest)([]domain.Memory,error) {
-	if a==nil || a.embedder==nil || a.index==nil || a.memories==nil {
-		return nil,errors.New("Vector adapter is not configured")
+// Search embeds the query, then delegates to SearchWithVector. SearchWithVector
+// lets controlled evaluations compare Exact and ANN indexes using the same
+// query vector, excluding provider inference variance from index latency.
+func (a *Adapter) Search(ctx context.Context, request domain.MemorySearchRequest) ([]domain.Memory, error) {
+	if a == nil || a.embedder == nil || a.index == nil || a.memories == nil {
+		return nil, errors.New("Vector adapter is not configured")
 	}
-	if strings.TrimSpace(request.Query)=="" || len(request.VisibleScopes)==0 {
-		return []domain.Memory{},nil
+	if strings.TrimSpace(request.Query) == "" || len(request.VisibleScopes) == 0 {
+		return []domain.Memory{}, nil
 	}
-	query,err:=a.embedder.Embed(ctx,request.Query)
-	if err!=nil { return nil,fmt.Errorf("embed vector search query: %w",err) }
-	if query==nil { return nil,errors.New("Embedder returned a nil query vector") }
-	if approximate,ok:=a.index.(ports.ApproximateVectorIndex); ok {
-		return a.searchApproximate(ctx,request,query,approximate)
+	query, err := a.embedder.Embed(ctx, request.Query)
+	if err != nil {
+		return nil, fmt.Errorf("embed vector search query: %w", err)
 	}
-	vectors,err:=a.index.ListVectors(ctx,a.embedder.ID(),request.VisibleScopes,request.IncludeArchived)
-	if err!=nil { return nil,fmt.Errorf("list candidate vectors: %w",err) }
+	return a.SearchWithVector(ctx, request, query)
+}
+
+// SearchWithVector executes Exact or ANN vector retrieval with a caller-supplied
+// query vector. Canonical revision, Scope, and lifecycle checks are unchanged.
+func (a *Adapter) SearchWithVector(ctx context.Context, request domain.MemorySearchRequest, query ports.Vector) ([]domain.Memory, error) {
+	if a == nil || a.embedder == nil || a.index == nil || a.memories == nil {
+		return nil, errors.New("Vector adapter is not configured")
+	}
+	if strings.TrimSpace(request.Query) == "" || len(request.VisibleScopes) == 0 {
+		return []domain.Memory{}, nil
+	}
+	if query == nil {
+		return nil, errors.New("query vector is required")
+	}
+	if approximate, ok := a.index.(ports.ApproximateVectorIndex); ok {
+		return a.searchApproximate(ctx, request, query, approximate)
+	}
+	vectors, err := a.index.ListVectors(ctx, a.embedder.ID(), request.VisibleScopes, request.IncludeArchived)
+	if err != nil {
+		return nil, fmt.Errorf("list candidate vectors: %w", err)
+	}
 
 	type scored struct {
 		id domain.MemoryID
 		score float64
 		updatedAt string
 	}
-	results:=make([]scored,0,len(vectors))
-	seen:=make(map[domain.MemoryID]bool,len(vectors))
-	for _,stored:=range vectors {
-		if seen[stored.MemoryID] { continue }
-		seen[stored.MemoryID]=true
-		vector,err:=a.embedder.UnmarshalVector(stored.Payload)
-		if err!=nil { return nil,fmt.Errorf("decode vector for Memory %s: %w",stored.MemoryID,err) }
-		if vector==nil { return nil,fmt.Errorf("stored vector for Memory %s decoded to nil",stored.MemoryID) }
-		if queryDim,ok:=query.(ports.DimensionalVector);ok {
-			if storedDim,ok:=vector.(ports.DimensionalVector);ok && storedDim.Dimension()!=queryDim.Dimension() {
-				return nil,fmt.Errorf("vector dimension mismatch for Memory %s: stored=%d query=%d",stored.MemoryID,storedDim.Dimension(),queryDim.Dimension())
+	results := make([]scored, 0, len(vectors))
+	seen := make(map[domain.MemoryID]bool, len(vectors))
+	for _, stored := range vectors {
+		if seen[stored.MemoryID] {
+			continue
+		}
+		seen[stored.MemoryID] = true
+		vector, err := a.embedder.UnmarshalVector(stored.Payload)
+		if err != nil {
+			return nil, fmt.Errorf("decode vector for Memory %s: %w", stored.MemoryID, err)
+		}
+		if vector == nil {
+			return nil, fmt.Errorf("stored vector for Memory %s decoded to nil", stored.MemoryID)
+		}
+		if queryDim, ok := query.(ports.DimensionalVector); ok {
+			if storedDim, ok := vector.(ports.DimensionalVector); ok && storedDim.Dimension() != queryDim.Dimension() {
+				return nil, fmt.Errorf("vector dimension mismatch for Memory %s: stored=%d query=%d", stored.MemoryID, storedDim.Dimension(), queryDim.Dimension())
 			}
 		}
-		score:=query.Similarity(vector)
-		if math.IsNaN(score) || math.IsInf(score,0) { continue }
-		if score<a.minSimilarity { continue }
-		results=append(results,scored{id:stored.MemoryID,score:score,updatedAt:stored.MemoryUpdatedAt})
-	}
-	sort.Slice(results,func(i,j int)bool{
-		if results[i].score!=results[j].score { return results[i].score>results[j].score }
-		return results[i].id<results[j].id
-	})
-	if request.Limit>0 && len(results)>request.Limit { results=results[:request.Limit] }
-
-	out:=make([]domain.Memory,0,len(results))
-	for _,hit:=range results {
-		memory,err:=a.memories.GetMemory(ctx,hit.id)
-		if err!=nil {
-			if errors.Is(err,ports.ErrNotFound) { continue }
-			return nil,fmt.Errorf("load vector-hit Memory %s: %w",hit.id,err)
+		score := query.Similarity(vector)
+		if math.IsNaN(score) || math.IsInf(score, 0) || score < a.minSimilarity {
+			continue
 		}
-		if formatMemoryTime(memory.UpdatedAt)!=hit.updatedAt { continue }
-		if !memoryVisible(memory,request.VisibleScopes) || !memorySearchable(memory,request.IncludeArchived) { continue }
-		out=append(out,memory)
+		results = append(results, scored{id: stored.MemoryID, score: score, updatedAt: stored.MemoryUpdatedAt})
 	}
-	return out,nil
-}
+	sort.Slice(results, func(i, j int) bool {
+		if results[i].score != results[j].score {
+			return results[i].score > results[j].score
+		}
+		return results[i].id < results[j].id
+	})
+	if request.Limit > 0 && len(results) > request.Limit {
+		results = results[:request.Limit]
+	}
 
+	out := make([]domain.Memory, 0, len(results))
+	for _, hit := range results {
+		memory, err := a.memories.GetMemory(ctx, hit.id)
+		if err != nil {
+			if errors.Is(err, ports.ErrNotFound) {
+				continue
+			}
+			return nil, fmt.Errorf("load vector-hit Memory %s: %w", hit.id, err)
+		}
+		if formatMemoryTime(memory.UpdatedAt) != hit.updatedAt {
+			continue
+		}
+		if !memoryVisible(memory, request.VisibleScopes) || !memorySearchable(memory, request.IncludeArchived) {
+			continue
+		}
+		out = append(out, memory)
+	}
+	return out, nil
+}
 
 func (a *Adapter) searchApproximate(ctx context.Context, request domain.MemorySearchRequest, query ports.Vector, index ports.ApproximateVectorIndex) ([]domain.Memory,error) {
 	hits,err:=index.SearchNearest(ctx,a.embedder.ID(),query,request.VisibleScopes,request.IncludeArchived,request.Limit)

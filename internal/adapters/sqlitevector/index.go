@@ -8,6 +8,8 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"net/url"
+	"os"
 	"strings"
 	"time"
 
@@ -38,6 +40,69 @@ func Open(ctx context.Context,databasePath string)(*Index,error) {
 	index:=&Index{db:db}
 	if err:=index.migrate(ctx);err!=nil { _=db.Close();return nil,err }
 	return index,nil
+}
+
+
+ // OpenReadOnly opens an existing Vector Index without migrations, WAL changes,
+ // or writes. It is intended for evaluation and inspection against a stable DB.
+func OpenReadOnly(ctx context.Context, databasePath string) (*Index, error) {
+	path := strings.TrimSpace(databasePath)
+	if path == "" || path == ":memory:" || strings.HasPrefix(path, "file:") {
+		return nil, errors.New("read-only SQLite Vector Index requires an existing file-backed Core database path")
+	}
+	absolute, err := filepath.Abs(path)
+	if err != nil {
+		return nil, fmt.Errorf("resolve Core database path: %w", err)
+	}
+	info, err := os.Stat(absolute)
+	if err != nil {
+		return nil, fmt.Errorf("stat Core database: %w", err)
+	}
+	if !info.Mode().IsRegular() {
+		return nil, errors.New("Core database path must be an existing regular file")
+	}
+	fileURL := url.URL{Scheme: "file", Path: absolute}
+	query := url.Values{}
+	query.Set("mode", "ro")
+	query.Add("_pragma", "foreign_keys(1)")
+	query.Add("_pragma", "busy_timeout(5000)")
+	fileURL.RawQuery = query.Encode()
+
+	db, err := sql.Open("sqlite", fileURL.String())
+	if err != nil {
+		return nil, fmt.Errorf("open SQLite Vector Index read-only: %w", err)
+	}
+	db.SetMaxOpenConns(4)
+	db.SetMaxIdleConns(4)
+	if err := db.PingContext(ctx); err != nil {
+		_ = db.Close()
+		return nil, fmt.Errorf("ping SQLite Vector Index read-only: %w", err)
+	}
+	if err := requireCoreSchema(ctx, db); err != nil {
+		_ = db.Close()
+		return nil, err
+	}
+	for _, table := range []string{"vector_index_schema_migrations", "memory_vectors"} {
+		var count int
+		if err := db.QueryRowContext(ctx, "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name=?", table).Scan(&count); err != nil {
+			_ = db.Close()
+			return nil, fmt.Errorf("inspect Vector Index table %q: %w", table, err)
+		}
+		if count == 0 {
+			_ = db.Close()
+			return nil, fmt.Errorf("SQLite Vector Index is not initialized; missing table %q", table)
+		}
+	}
+	var version int
+	if err := db.QueryRowContext(ctx, "SELECT COALESCE(MAX(version),0) FROM vector_index_schema_migrations").Scan(&version); err != nil {
+		_ = db.Close()
+		return nil, fmt.Errorf("read Vector Index schema version: %w", err)
+	}
+	if version != 1 {
+		_ = db.Close()
+		return nil, fmt.Errorf("unsupported read-only Vector Index schema version %d (want 1)", version)
+	}
+	return &Index{db: db}, nil
 }
 
 func requireCoreSchema(ctx context.Context,db *sql.DB)error {
@@ -196,6 +261,46 @@ func (ix *Index) ListCurrentVectorsByModel(ctx context.Context, modelID string) 
 	}
 	if err:=rows.Err(); err!=nil { return nil,fmt.Errorf("iterate current ANN snapshots: %w",err) }
 	return out,nil
+}
+
+
+func (ix *Index) CountCurrentVectorsByModel(ctx context.Context, modelID string) (int, error) {
+	if ix == nil || ix.db == nil { return 0, errors.New("SQLite Vector Index is closed") }
+	if strings.TrimSpace(modelID) == "" { return 0, errors.New("embedding model ID is required") }
+	var count int
+	err := ix.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM memory_vectors v INNER JOIN memories m ON m.id=v.memory_id AND m.updated_at=v.memory_updated_at WHERE v.embedding_model=? AND m.status IN (?,?)", modelID, string(domain.MemoryActive), string(domain.MemoryArchived)).Scan(&count)
+	if err != nil { return 0, fmt.Errorf("count current vectors for model %q: %w", modelID, err) }
+	return count, nil
+}
+
+func (ix *Index) CountVectors(ctx context.Context, modelID string, scopes []domain.Scope, includeArchived bool) (int, error) {
+	if ix == nil || ix.db == nil { return 0, errors.New("SQLite Vector Index is closed") }
+	if strings.TrimSpace(modelID) == "" { return 0, errors.New("embedding model ID is required") }
+	if len(scopes) == 0 { return 0, nil }
+	clauses := make([]string, 0, len(scopes))
+	args := []any{modelID}
+	seen := make(map[string]bool)
+	for _, scope := range scopes {
+		if err := scope.Validate(); err != nil { return 0, fmt.Errorf("invalid count Scope: %w", err) }
+		key := string(scope.Type) + "\x00" + scope.ID
+		if seen[key] { continue }
+		seen[key] = true
+		clauses = append(clauses, "(m.scope_type=? AND m.scope_id=?)")
+		args = append(args, string(scope.Type), scope.ID)
+	}
+	status := "m.status=?"
+	if includeArchived {
+		status = "m.status IN (?,?)"
+		args = append(args, string(domain.MemoryActive), string(domain.MemoryArchived))
+	} else {
+		args = append(args, string(domain.MemoryActive))
+	}
+	query := "SELECT COUNT(*) FROM memory_vectors v INNER JOIN memories m ON m.id=v.memory_id AND m.updated_at=v.memory_updated_at WHERE v.embedding_model=? AND (" + strings.Join(clauses, " OR ") + ") AND " + status
+	var count int
+	if err := ix.db.QueryRowContext(ctx, query, args...).Scan(&count); err != nil {
+		return 0, fmt.Errorf("count visible vectors: %w", err)
+	}
+	return count, nil
 }
 
 func formatTime(value time.Time)string { return value.UTC().Format(time.RFC3339Nano) }

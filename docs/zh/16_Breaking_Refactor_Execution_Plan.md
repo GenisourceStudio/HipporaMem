@@ -59,6 +59,13 @@
 - 旧命令的移除必须由独立 Breaking Change 阶段处理，并满足真实客户端迁移、旧能力承接、引用盘点和 CI 门槛。
 - 详见 `docs/zh/68_Core_MCP_Runtime_Cutover_Stage_6_3_20.md`。
 
+### Stage 6.3.21 — Core / Legacy SQLite 存储隔离启动保护
+
+- 新增 `config.ValidateCoreDatabaseIsolation`，Core HTTP / MCP 入口在打开 Core SQLite 前检查 `storage.db_path` 与 `core_server.db_path` 是否为同一个文件。
+- 校验覆盖规范化路径、符号链接、硬链接、SQLite `file:` URI 别名；内存数据库不误报。
+- 冲突时 fail closed，MCP stdout 不输出非协议内容，且不创建或迁移 Core 数据库。
+- 详见 `docs/zh/69_Core_Legacy_SQLite_Storage_Isolation_Stage_6_3_21.md`。
+
 ### 下一步
 
 1. 验收最新 HEAD 的完整 CI。

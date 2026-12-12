@@ -55,6 +55,11 @@ func runContext(ctx context.Context, args []string, stdin io.Reader, stdout, std
 		logger.Error("invalid Core MCP configuration", "error", err)
 		return err
 	}
+	if err := config.ValidateCoreDatabaseIsolation(cfg.Storage.DBPath, cfg.CoreServer.DBPath); err != nil {
+		err = fmt.Errorf("invalid Core MCP storage configuration: %w", err)
+		logger.Error("Core MCP storage isolation check failed", "error", err)
+		return err
+	}
 	token := os.Getenv("HIPPORA_AGENT_TOKEN")
 	if token == "" {
 		err := errors.New("HIPPORA_AGENT_TOKEN is required; pass credentials through the environment, never command-line arguments")

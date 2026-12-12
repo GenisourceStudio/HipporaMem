@@ -27,7 +27,7 @@ type Config struct {
 	CoreServer CoreServerConfig `yaml:"core_server"`
 }
 
-// CoreServerConfig controls the explicitly opt-in, standalone Core HTTP runtime.
+// CoreServerConfig controls the explicitly opt-in, standalone Core HTTP and MCP runtimes.
 type CoreServerConfig struct {
 	Enabled bool `yaml:"enabled"`
 	Addr string `yaml:"addr"`

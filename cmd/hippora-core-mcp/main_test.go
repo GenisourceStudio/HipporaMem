@@ -38,6 +38,35 @@ func coreMCPProcessFixture(t *testing.T) (string, string) {
 	return configPath, token
 }
 
+func TestRunCoreMCPRejectsLegacyDatabaseReuseBeforeOpeningRuntime(t *testing.T) {
+	configPath, token := coreMCPProcessFixture(t)
+	dir := filepath.Dir(configPath)
+	config := `storage:
+  db_path: "./core.db"
+core_server:
+  enabled: true
+  addr: "127.0.0.1:8788"
+  db_path: "./core.db"
+  credential_registry: "./private/agents.json"
+`
+	if err := os.WriteFile(configPath, []byte(config), 0600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HIPPORA_AGENT_TOKEN", token)
+	var stdout, stderr bytes.Buffer
+
+	err := run([]string{"--config", configPath}, strings.NewReader(""), &stdout, &stderr)
+	if err == nil || !strings.Contains(err.Error(), "same SQLite file") {
+		t.Fatalf("run error = %v, want database isolation error", err)
+	}
+	if stdout.Len() != 0 {
+		t.Fatalf("storage validation must not write to protocol stdout: %q", stdout.String())
+	}
+	if _, statErr := os.Stat(filepath.Join(dir, "core.db")); !os.IsNotExist(statErr) {
+		t.Fatalf("Core database must not be opened before isolation validation, stat error = %v", statErr)
+	}
+}
+
 func TestRunCoreMCPExitsCleanlyOnStdioEOFAndClosesRuntime(t *testing.T) {
 	configPath, token := coreMCPProcessFixture(t)
 	t.Setenv("HIPPORA_AGENT_TOKEN", token)

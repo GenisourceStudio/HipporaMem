@@ -30,6 +30,10 @@ func main() {
 		logger.Error("invalid Core HTTP configuration", "err", err)
 		os.Exit(1)
 	}
+	if err := config.ValidateCoreDatabaseIsolation(cfg.Storage.DBPath, cfg.CoreServer.DBPath); err != nil {
+		logger.Error("Core HTTP storage isolation check failed", "err", err)
+		os.Exit(1)
+	}
 
 	// OpenHTTP validates credentials before opening storage or binding a socket.
 	handler, closeRuntime, err := coreruntime.OpenHTTP(context.Background(), cfg.CoreServer.DBPath, cfg.CoreServer.CredentialRegistryPath, logger)

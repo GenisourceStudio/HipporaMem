@@ -58,6 +58,13 @@ Both policies are minimal runnable baselines. Complex multi-Agent routing, Polic
 - Removing the legacy command requires a separate breaking-change stage with real-client migration, replacement plans for required legacy capabilities, reference inventory, and CI acceptance.
 - See `docs/en/68_Core_MCP_Runtime_Cutover_Stage_6_3_20.md`.
 
+### Stage 6.3.21 — Core / Legacy SQLite Storage Isolation Guard
+
+- Adds `config.ValidateCoreDatabaseIsolation`; Core HTTP / MCP entry points reject `storage.db_path` and `core_server.db_path` when they identify the same file, before opening Core SQLite.
+- The check covers normalized paths, symlinks, hard links, and SQLite `file:` URI aliases while avoiding false positives for in-memory databases.
+- Conflicts fail closed; MCP stdout remains protocol-clean and no Core database is created or migrated.
+- See `docs/en/69_Core_Legacy_SQLite_Storage_Isolation_Stage_6_3_21.md`.
+
 ### Next
 
 1. Accept the latest HEAD complete CI result.

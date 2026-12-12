@@ -13,6 +13,7 @@ type MemoryCandidate struct {
 	Tags []string
 	Entities []string
 	Metadata map[string]string
+	SourceRefs []string
 }
 
 func (c MemoryCandidate) Validate() error {

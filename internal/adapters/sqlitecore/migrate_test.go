@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-func TestMigrationV1ToV3AddsOperationColumns(t *testing.T) {
+func TestMigrationV1ToV4AddsOperationColumns(t *testing.T) {
 	for _, alreadyHasColumns := range []bool{false, true} {
 		name := "legacy-v1"
 		if alreadyHasColumns { name = "intermediate-v1-with-columns" }
@@ -70,7 +70,7 @@ func TestMigrationV1ToV3AddsOperationColumns(t *testing.T) {
 			}
 			var version int
 			if err := db.QueryRow("SELECT MAX(version) FROM core_schema_migrations").Scan(&version); err != nil { t.Fatal(err) }
-			if version != 3 { t.Fatalf("schema version = %d, want 3", version) }
+			if version != 4 { t.Fatalf("schema version = %d, want 4", version) }
 
 			var fingerprint, resultID string
 			if err := db.QueryRow("SELECT fingerprint,result_object_id FROM memory_operations WHERE id='old-op'").Scan(&fingerprint,&resultID); err != nil {
@@ -87,9 +87,40 @@ func TestMigrationV1ToV3AddsOperationColumns(t *testing.T) {
 	}
 }
 
+func TestMigrationV3ToV4BackfillsSourceRefs(t *testing.T) {
+	ctx := context.Background()
+	db, err := sql.Open("sqlite", filepath.Join(t.TempDir(), "source-refs.db"))
+	if err != nil { t.Fatal(err) }
+	defer db.Close()
+	if _, err := db.Exec(`CREATE TABLE core_schema_migrations (
+		version INTEGER PRIMARY KEY,
+		applied_at TEXT NOT NULL
+	)`); err != nil { t.Fatal(err) }
+	if _, err := db.Exec(`CREATE TABLE memories (
+		id TEXT PRIMARY KEY,
+		source_ref TEXT NOT NULL DEFAULT ''
+	)`); err != nil { t.Fatal(err) }
+	if _, err := db.Exec("INSERT INTO core_schema_migrations(version,applied_at) VALUES(3,'2026-01-01T00:00:00Z')"); err != nil { t.Fatal(err) }
+	if _, err := db.Exec("INSERT INTO memories(id,source_ref) VALUES('with-source','source://legacy'),('without-source','')"); err != nil { t.Fatal(err) }
+
+	if err := migrate(ctx, db); err != nil { t.Fatalf("migrate v3 to v4: %v", err) }
+	if err := migrate(ctx, db); err != nil { t.Fatalf("repeat v4 migration: %v", err) }
+	for id, want := range map[string]string{
+		"with-source": `["source://legacy"]`,
+		"without-source": "[]",
+	} {
+		var got string
+		if err := db.QueryRow("SELECT source_refs_json FROM memories WHERE id=?", id).Scan(&got); err != nil { t.Fatal(err) }
+		if got != want { t.Errorf("memory %s source_refs_json = %q, want %q", id, got, want) }
+	}
+	if exists, err := sqliteColumnExists(ctx, db, "memories", "source_refs_json"); err != nil || !exists {
+		t.Fatalf("source_refs_json column exists=%v err=%v", exists, err)
+	}
+}
+
 func sqliteColumnExists(ctx context.Context, db *sql.DB, table, column string) (bool, error) {
-	if table != "memory_operations" { return false, nil }
-	rows, err := db.QueryContext(ctx, "PRAGMA table_info(memory_operations)")
+	if table != "memory_operations" && table != "memories" { return false, nil }
+	rows, err := db.QueryContext(ctx, "PRAGMA table_info(" + table + ")")
 	if err != nil { return false, err }
 	defer rows.Close()
 	for rows.Next() {

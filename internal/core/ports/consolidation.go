@@ -18,3 +18,11 @@ var (
 type ConsolidationExecutor interface {
 	ExecuteConsolidation(context.Context, domain.ConsolidationRequest) (domain.ConsolidationResult, error)
 }
+
+  
+// MemoryMergeRelationRepository provides transactional graph rewiring for a
+// Memory merge. Implementations must operate on the caller's Unit of Work.
+type MemoryMergeRelationRepository interface {
+	ListRelationsForMemories(context.Context, []domain.MemoryID) ([]domain.MemoryRelation, error)
+	DeleteRelationsForMemories(context.Context, []domain.MemoryID) error
+}

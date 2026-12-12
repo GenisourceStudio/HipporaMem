@@ -20,6 +20,8 @@ func (r *memoryRepository) CreateMemory(ctx context.Context, memory domain.Memor
 	if err != nil { return fmt.Errorf("encode memory entities: %w", err) }
 	metadata, err := marshalStringMap(memory.Metadata)
 	if err != nil { return fmt.Errorf("encode memory metadata: %w", err) }
+	sourceRefs, err := marshalStringSlice(memory.CanonicalSourceRefs())
+	if err != nil { return fmt.Errorf("encode memory source refs: %w", err) }
 	created, updated := normalizeCreatedAt(memory.CreatedAt, memory.UpdatedAt)
 	var deleted any
 	if memory.DeletedAt != nil { deleted = formatTime(*memory.DeletedAt) }
@@ -28,12 +30,12 @@ func (r *memoryRepository) CreateMemory(ctx context.Context, memory domain.Memor
 	}
 	_, err = r.q.ExecContext(ctx, `INSERT INTO memories(
 		id, memory_type, content, scope_type, scope_id, importance, confidence, status,
-		tags_json, entities_json, metadata_json, source_ref, access_count,
+		tags_json, entities_json, metadata_json, source_ref, source_refs_json, access_count,
 		last_accessed_at, created_at, updated_at, deleted_at
-	) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+	) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 		string(memory.ID), memory.Type, memory.Content, string(memory.Scope.Type), memory.Scope.ID,
 		memory.Importance, memory.Confidence, string(memory.Status), string(tags), string(entities),
-		string(metadata), memory.SourceRef, memory.AccessCount, nullTime(memory.LastAccessedAt),
+		string(metadata), memory.SourceRef, string(sourceRefs), memory.AccessCount, nullTime(memory.LastAccessedAt),
 		formatTime(created), formatTime(updated), deleted)
 	if err != nil { return fmt.Errorf("insert memory: %w", err) }
 	return nil
@@ -41,7 +43,7 @@ func (r *memoryRepository) CreateMemory(ctx context.Context, memory domain.Memor
 
 func (r *memoryRepository) GetMemory(ctx context.Context, id domain.MemoryID) (domain.Memory, error) {
 	row := r.q.QueryRowContext(ctx, `SELECT id, memory_type, content, scope_type, scope_id,
-		importance, confidence, status, tags_json, entities_json, metadata_json, source_ref,
+		importance, confidence, status, tags_json, entities_json, metadata_json, source_ref, source_refs_json,
 		access_count, last_accessed_at, created_at, updated_at, deleted_at
 		FROM memories WHERE id=?`, string(id))
 	return scanMemory(row)
@@ -55,6 +57,8 @@ func (r *memoryRepository) UpdateMemory(ctx context.Context, memory domain.Memor
 	if err != nil { return fmt.Errorf("encode memory entities: %w", err) }
 	metadata, err := marshalStringMap(memory.Metadata)
 	if err != nil { return fmt.Errorf("encode memory metadata: %w", err) }
+	sourceRefs, err := marshalStringSlice(memory.CanonicalSourceRefs())
+	if err != nil { return fmt.Errorf("encode memory source refs: %w", err) }
 	created, updated := normalizeCreatedAt(memory.CreatedAt, memory.UpdatedAt)
 	deleted := memory.DeletedAt
 	if memory.Status == domain.MemoryDeleted && deleted == nil {
@@ -63,12 +67,12 @@ func (r *memoryRepository) UpdateMemory(ctx context.Context, memory domain.Memor
 	}
 	res, err := r.q.ExecContext(ctx, `UPDATE memories SET
 		memory_type=?, content=?, scope_type=?, scope_id=?, importance=?, confidence=?, status=?,
-		tags_json=?, entities_json=?, metadata_json=?, source_ref=?, access_count=?,
+		tags_json=?, entities_json=?, metadata_json=?, source_ref=?, source_refs_json=?, access_count=?,
 		last_accessed_at=?, created_at=?, updated_at=?, deleted_at=?
 		WHERE id=?`,
 		memory.Type, memory.Content, string(memory.Scope.Type), memory.Scope.ID, memory.Importance,
 		memory.Confidence, string(memory.Status), string(tags), string(entities), string(metadata),
-		memory.SourceRef, memory.AccessCount, nullTime(memory.LastAccessedAt),
+		memory.SourceRef, string(sourceRefs), memory.AccessCount, nullTime(memory.LastAccessedAt),
 		formatTime(created), formatTime(updated), nullTime(deleted), string(memory.ID))
 	if err != nil { return fmt.Errorf("update memory: %w", err) }
 	affected, err := res.RowsAffected()
@@ -82,7 +86,7 @@ func (r *memoryRepository) ListMemoriesForVectorIndex(ctx context.Context, after
 	if limit <= 0 { limit = 100 }
 	if limit > 1000 { limit = 1000 }
 	rows, err := r.q.QueryContext(ctx, `SELECT id, memory_type, content, scope_type, scope_id,
-		importance, confidence, status, tags_json, entities_json, metadata_json, source_ref,
+		importance, confidence, status, tags_json, entities_json, metadata_json, source_ref, source_refs_json,
 		access_count, last_accessed_at, created_at, updated_at, deleted_at
 		FROM memories
 		WHERE id > ? AND status IN (?,?)
@@ -106,12 +110,12 @@ type rowScanner interface { Scan(...any) error }
 func scanMemory(row rowScanner) (domain.Memory, error) {
 	var m domain.Memory
 	var id, scopeType, status string
-	var tagsJSON, entitiesJSON, metadataJSON []byte
+	var tagsJSON, entitiesJSON, metadataJSON, sourceRefsJSON []byte
 	var lastAccessed, deletedAt sql.NullString
 	var createdAt, updatedAt string
 	err := row.Scan(&id, &m.Type, &m.Content, &scopeType, &m.Scope.ID, &m.Importance,
 		&m.Confidence, &status, &tagsJSON, &entitiesJSON, &metadataJSON, &m.SourceRef,
-		&m.AccessCount, &lastAccessed, &createdAt, &updatedAt, &deletedAt)
+		&sourceRefsJSON, &m.AccessCount, &lastAccessed, &createdAt, &updatedAt, &deletedAt)
 	if err != nil {
 		if isNoRows(err) { return domain.Memory{}, notFound("memory") }
 		return domain.Memory{}, fmt.Errorf("scan memory: %w", err)
@@ -122,6 +126,8 @@ func scanMemory(row rowScanner) (domain.Memory, error) {
 	if m.Tags, err = decodeStringSlice(tagsJSON); err != nil { return domain.Memory{}, err }
 	if m.Entities, err = decodeStringSlice(entitiesJSON); err != nil { return domain.Memory{}, err }
 	if m.Metadata, err = decodeStringMap(metadataJSON); err != nil { return domain.Memory{}, err }
+	if m.SourceRefs, err = decodeStringSlice(sourceRefsJSON); err != nil { return domain.Memory{}, err }
+	m.SourceRefs = m.CanonicalSourceRefs()
 	if m.LastAccessedAt, err = scanTime(lastAccessed); err != nil { return domain.Memory{}, err }
 	if m.DeletedAt, err = scanTime(deletedAt); err != nil { return domain.Memory{}, err }
 	m.CreatedAt, err = time.Parse(timestampLayout, createdAt)

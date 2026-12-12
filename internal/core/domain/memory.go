@@ -54,11 +54,29 @@ type Memory struct {
 	Entities []string
 	Metadata map[string]string
 	SourceRef string
+	SourceRefs []string
 	AccessCount int64
 	LastAccessedAt *time.Time
 	CreatedAt time.Time
 	UpdatedAt time.Time
 	DeletedAt *time.Time
+}
+
+// CanonicalSourceRefs returns stable, non-empty, de-duplicated source references.
+// SourceRef remains first for callers that still rely on the primary source.
+func (m Memory) CanonicalSourceRefs() []string {
+	values := make([]string, 0, len(m.SourceRefs)+1)
+	values = append(values, m.SourceRef)
+	values = append(values, m.SourceRefs...)
+	seen := make(map[string]struct{}, len(values))
+	out := make([]string, 0, len(values))
+	for _, value := range values {
+		if value == "" { continue }
+		if _, exists := seen[value]; exists { continue }
+		seen[value] = struct{}{}
+		out = append(out, value)
+	}
+	return out
 }
 
 func (m Memory) Validate() error {

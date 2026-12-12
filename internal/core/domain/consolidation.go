@@ -61,6 +61,7 @@ type ConsolidationResult struct {
 	Status ConsolidationResultStatus
 	ResultMemoryID MemoryID
 	AppliedAt time.Time
+	Reason string
 }
 
 func (r ConsolidationRequest) Validate() error {

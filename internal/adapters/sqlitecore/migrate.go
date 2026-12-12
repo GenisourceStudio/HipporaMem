@@ -6,7 +6,7 @@ import (
 	"fmt"
 )
 
-const schemaVersion = 3
+const schemaVersion = 4
 
 var schemaMigrations = []struct {
 	version int
@@ -87,6 +87,10 @@ var schemaMigrations = []struct {
 		`ALTER TABLE memory_operations ADD COLUMN plan_id TEXT NOT NULL DEFAULT ''`,
 		`ALTER TABLE memory_operations ADD COLUMN result_status TEXT NOT NULL DEFAULT ''`,
 	}},
+	{version: 4, statements: []string{
+		"ALTER TABLE memories ADD COLUMN source_refs_json TEXT NOT NULL DEFAULT '[]'",
+		"UPDATE memories SET source_refs_json = CASE WHEN source_ref <> '' THEN json_array(source_ref) ELSE '[]' END",
+	}},
 }
 
 func migrate(ctx context.Context, db *sql.DB) error {
@@ -109,6 +113,23 @@ func migrate(ctx context.Context, db *sql.DB) error {
 			if err := ensureOperationColumns(ctx, tx); err != nil {
 				_ = tx.Rollback()
 				return fmt.Errorf("apply core schema migration %d: %w", migration.version, err)
+			}
+		} else if migration.version == 4 {
+			// Some focused migration fixtures intentionally contain only the
+			// Operation Ledger. Source lineage is applicable only when the
+			// canonical Memory table exists.
+			hasMemories, err := hasTable(ctx, tx, "memories")
+			if err != nil {
+				_ = tx.Rollback()
+				return fmt.Errorf("inspect Core memories for migration %d: %w", migration.version, err)
+			}
+			if hasMemories {
+				for _, statement := range migration.statements {
+					if _, err := tx.ExecContext(ctx, statement); err != nil {
+						_ = tx.Rollback()
+						return fmt.Errorf("apply core schema migration %d: %w", migration.version, err)
+					}
+				}
 			}
 		} else {
 			for _, statement := range migration.statements {

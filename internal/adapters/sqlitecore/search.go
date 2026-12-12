@@ -29,7 +29,7 @@ func (r *memoryRepository) SearchMemories(ctx context.Context, request domain.Me
 
 	querySQL := `SELECT m.id, m.memory_type, m.content, m.scope_type, m.scope_id,
 		m.importance, m.confidence, m.status, m.tags_json, m.entities_json, m.metadata_json,
-		m.source_ref, m.access_count, m.last_accessed_at, m.created_at, m.updated_at, m.deleted_at
+		m.source_ref, m.source_refs_json, m.access_count, m.last_accessed_at, m.created_at, m.updated_at, m.deleted_at
 		FROM memory_fts
 		JOIN memories m ON m.id = memory_fts.memory_id
 		WHERE memory_fts MATCH ? AND (` + scopeClause + `) AND ` + statusClause + `
@@ -112,7 +112,7 @@ func (r *memoryRepository) searchMemoriesByFacet(ctx context.Context, request do
 	}
 	querySQL := "SELECT DISTINCT m.id, m.memory_type, m.content, m.scope_type, m.scope_id, " +
 		"m.importance, m.confidence, m.status, m.tags_json, m.entities_json, m.metadata_json, " +
-		"m.source_ref, m.access_count, m.last_accessed_at, m.created_at, m.updated_at, m.deleted_at " +
+		"m.source_ref, m.source_refs_json, m.access_count, m.last_accessed_at, m.created_at, m.updated_at, m.deleted_at " +
 		"FROM memories m JOIN json_each(m." + column + ") facet " +
 		"WHERE instr(lower(CAST(facet.value AS TEXT)), lower(?)) > 0 AND (" + scopeClause + ") AND " + statusClause +
 		" ORDER BY m.importance DESC, m.updated_at DESC, m.id ASC LIMIT ?"
@@ -139,7 +139,7 @@ func (r *memoryRepository) SearchRecentMemories(ctx context.Context, request dom
 	}
 	querySQL := "SELECT m.id, m.memory_type, m.content, m.scope_type, m.scope_id, " +
 		"m.importance, m.confidence, m.status, m.tags_json, m.entities_json, m.metadata_json, " +
-		"m.source_ref, m.access_count, m.last_accessed_at, m.created_at, m.updated_at, m.deleted_at " +
+		"m.source_ref, m.source_refs_json, m.access_count, m.last_accessed_at, m.created_at, m.updated_at, m.deleted_at " +
 		"FROM memories m WHERE (" + scopeClause + ") AND " + statusClause +
 		" ORDER BY COALESCE(m.last_accessed_at, m.updated_at) DESC, m.updated_at DESC, m.id ASC LIMIT ?"
 	args := append([]any{}, scopeArgs...)

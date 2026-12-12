@@ -11,7 +11,7 @@
 - **Online sync and rebuild**: Derived vectors update after the Core Memory transaction commits. Index failures do not roll back canonical Memory and can be retried using the same idempotency key. `RebuildVectorIndex` backfills active/archived Memories using stable ID pagination; current vectors are skipped, and stale snapshots cannot overwrite newer revisions.
 - **Composition Root**: FTS5-only by default. Vector is enabled explicitly with `EmbeddingProvider=lexvec` or `EmbeddingProvider=ollama`, then fused by RRF. Ollama resolves its model manifest digest during startup.
 
-Vector ANN / a dedicated vector database, Entity/Tag/Recency Routes, Memory Merge, and relation-type policy remain open. Stage 6.3.26 adds the optional Reranker Port and ranking integration; a concrete model adapter and live quality evaluation remain future work. Live Ollama service validation and large-scale retrieval-quality/performance benchmarks have not been completed; automated Vector Route validation uses a fake Embedder, SQLite, and CI.
+Vector ANN / a dedicated vector database and relation-type policy remain open. Stage 6.3.27 completes Entity/Tag/Recency Routes, and Stage 6.3.28 completes source-aware Memory Merge. Stage 6.3.26 adds the optional Reranker Port and ranking integration; a concrete model adapter and live quality evaluation remain future work. Live Ollama service validation and large-scale retrieval-quality/performance benchmarks have not been completed; automated Vector Route validation uses a fake Embedder, SQLite, and CI.
 
 ### Stage 3 — Agent Adapter: foundation and first Core integration implemented (Pi Session read-only audit passed; full production pipeline remains incomplete)
 
@@ -110,10 +110,19 @@ Both policies are minimal runnable baselines. Complex multi-Agent routing, Polic
 - The local Orchestrator enables all three metadata routes by default. The Vector Route remains configuration-gated. Route provenance is retained in RetrievalItem.MatchedRoutes.
 - Tests cover Entity / Tag matching, Recency ordering, Scope isolation, the Archived switch, RRF fusion, and route provenance.
 
+### Stage 6.3.28 — Source-aware Memory Merge
+
+- Adds Memory.SourceRefs while retaining SourceRef as the primary source; Core SQLite schema v4 persists the full source set and backfills existing source_ref values.
+- Merge aggregates sources in stable target-ID order with de-duplication. The survivor keeps its original primary source, and archived Memories retain their own source sets.
+- Reads all incoming and outgoing edges before writes and computes the rewire plan. Endpoints referencing any merge target are redirected to the survivor; internal self-loops are removed.
+- Edges collapsing to the same directed endpoints / type require equal weights and non-conflicting metadata values. Compatible metadata is combined and the earliest relation is retained deterministically. Conflicts persist a needs_review decision without changing Memories or relations.
+- Survivor update, duplicate archival, relation replacement, source preservation, and Operation Ledger append commit in one transaction. Applied and NeedsReview results support idempotent replay.
+- Semantic fact conflicts remain the Planner's responsibility through the explicit Conflict action; Core detects revision, Scope / lifecycle, and deterministic graph-rewrite conflicts only.
+- See docs/en/76_Memory_Merge_Stage_6_3_28.md.
+
 ### Next
 
-1. Implement Memory Merge with explicit conflict detection, source preservation, relation rewiring, and idempotency boundaries.
-3. Define Relation Type Policy for relation types, direction, weight, and traversability.
-4. Evaluate Vector ANN / dedicated vector databases; complete live Ollama integration and large-scale retrieval quality / performance benchmarks.
-5. Implement the independent Extension Contract / Registry and the first optional Extension.
-6. Complete HTTP Runtime Cutover separately. Remove the legacy MCP entry point only after the compatibility window, client / legacy-capability migration acceptance, and a separately approved breaking-change stage.
+1. Define Relation Type Policy for relation types, direction, weight, and traversability.
+2. Evaluate Vector ANN / dedicated vector databases; complete live Ollama integration and large-scale retrieval quality / performance benchmarks.
+3. Implement the independent Extension Contract / Registry and the first optional Extension.
+4. Complete HTTP Runtime Cutover separately. Remove the legacy MCP entry point only after the compatibility window, client / legacy-capability migration acceptance, and a separately approved breaking-change stage.

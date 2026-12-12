@@ -11,7 +11,7 @@
 - **在线同步与重建**：Memory 事务提交后更新派生向量索引；失败不会回滚规范 Memory，可通过相同幂等请求重试。`RebuildVectorIndex` 使用稳定 ID 游标回填历史 active/archived Memories，版本匹配向量跳过，旧版本不能覆盖新版本。
 - **Composition Root**：默认 FTS5-only；显式配置 `EmbeddingProvider=lexvec` 或 `EmbeddingProvider=ollama` 才启用 Vector Route，并由 RRF 融合。Ollama 在启动阶段解析模型 Manifest Digest。
 
-仍未完成 Vector ANN / 独立向量数据库、Entity/Tag/Recency Route、Memory Merge 和关系类型策略。Stage 6.3.26 已建立可选 Reranker Port 与排序集成；具体模型 Adapter 和线上质量评估仍待后续阶段。当前没有完成真实 Ollama 服务联调或大规模召回质量/性能基准；Vector Route 的自动化验证以 fake Embedder、SQLite 和 CI 为主。
+仍未完成 Vector ANN / 独立向量数据库和关系类型策略。Stage 6.3.27 已完成 Entity/Tag/Recency Route；Stage 6.3.28 已完成 Source-aware Memory Merge。Stage 6.3.26 已建立可选 Reranker Port 与排序集成；具体模型 Adapter 和线上质量评估仍待后续阶段。当前没有完成真实 Ollama 服务联调或大规模召回质量/性能基准；Vector Route 的自动化验证以 fake Embedder、SQLite 和 CI 为主。
 
 ### Stage 3 — Agent Adapter：基础链路和 Core 首次接入已实现（Pi Session 只读审计已通过，完整生产链路仍未完成）
 
@@ -111,10 +111,19 @@
 - 本地 Orchestrator 默认启用三条 Metadata Route；Vector Route 仍按配置可选。Route provenance 保留在 RetrievalItem.MatchedRoutes。
 - 测试覆盖 Entity / Tag 匹配、Recency 排序、Scope 隔离、Archived 开关、RRF 融合和 Route provenance。
 
+### Stage 6.3.28 — Source-aware Memory Merge
+
+- Memory 新增 SourceRefs，保留 SourceRef 作为主来源；SQLite Core schema v4 持久化完整来源集合，并将既有 source_ref 回填。
+- Merge 以稳定 ID 顺序聚合来源并去重；合并后 survivor 保留原有主来源，归档 Memory 保留自身来源。
+- 在写入前读取所有目标的入边 / 出边，预计算关系重连；端点统一改为 survivor，合并集合内部的自环被删除。
+- 关系重连产生相同有向端点 / 类型时，权重必须一致且同名元数据键不能出现不同值；兼容边合并元数据并确定性保留最早记录。冲突则持久化 needs_review，不修改 Memory 或关系。
+- Survivor 更新、重复项归档、关系替换、来源保留和 Operation Ledger 在同一事务提交；Applied / NeedsReview 均支持幂等重放。
+- 语义事实冲突仍由上游 Planner 显式发出 Conflict 动作；Core 只检测 revision、Scope / lifecycle 与关系重连的确定性冲突。
+- 详见 docs/zh/76_Memory_Merge_Stage_6_3_28.md。
+
 ### 下一步
 
-1. 实现 Memory Merge，明确冲突检测、来源保留、关系重连和幂等边界。
-2. 定义 Relation Type Policy，约束关系类型、方向、权重与可遍历性。
-3. 完成 Vector ANN / 独立向量数据库评估、真实 Ollama 联调及大规模检索质量 / 性能基准。
-4. 实现独立 Extension Contract / Registry 和首个可选扩展。
-5. 单独完成 HTTP Runtime Cutover；MCP 旧入口仅可在兼容窗口结束、客户端和旧能力迁移验收通过、并经独立 Breaking Change 阶段批准后删除。
+1. 定义 Relation Type Policy，约束关系类型、方向、权重与可遍历性。
+2. 完成 Vector ANN / 独立向量数据库评估、真实 Ollama 联调及大规模检索质量 / 性能基准。
+3. 实现独立 Extension Contract / Registry 和首个可选扩展。
+4. 单独完成 HTTP Runtime Cutover；MCP 旧入口仅可在兼容窗口结束、客户端和旧能力迁移验收通过、并经独立 Breaking Change 阶段批准后删除。

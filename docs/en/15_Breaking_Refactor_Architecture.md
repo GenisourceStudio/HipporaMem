@@ -432,3 +432,35 @@ Disposition must be based on the Stage 0 code audit; do not delete code mechanic
 - Automated writes into Agent files or session takeover.
 
 These capabilities must not block the Core refactor.
+## 12. Structured Memory and Notes/Wiki
+
+These are complementary knowledge representations, not one record type:
+- Structured Memory is atomic, addressable, updateable, relational knowledge suited to preferences, project facts, constraints, decisions, task progress, and lessons.
+- Notes/Wiki is organized Markdown suited to project overviews, architecture notes, decision records, technical topics, and cross-memory summaries.
+- Connect them through stable IDs and explicit references. Notes may cite Memories and Memories may link to Notes; do not blindly split whole documents into duplicate Memory records.
+- Notes/Wiki is an independent Extension owning document bodies, links, versions, and its schema/migrations. Core neither owns Note tables nor depends on the Extension to start.
+- Expose both through a unified Retrieval Port with type, provenance, Scope, update time, and location metadata. Context Assembly selects Memories, document passages, or both.
+- Document chunks and FTS/Vector indexes are rebuildable derived data; canonical content remains owned by Notes/Wiki.
+- A Wiki UI is not a first-release prerequisite. Freeze the Extension Contract, stable references, and unified retrieval-result contract first.
+
+## 13. Target Retrieval and Context Pipeline
+
+Query + Agent Identity + Visible Scopes → Query Understanding → FTS / Vector / Metadata / Graph Routes → RRF Fusion → Bounded Graph Expansion → Optional Reranker → Scope/Lifecycle Revalidation → Memory + Notes/Wiki Candidates → Context Assembly (deduplication, token budget, provenance) → Context Bundle.
+
+Scope and lifecycle are security boundaries and must be checked during retrieval, expansion, and final assembly. A reranker may only reorder authorized candidates; it cannot introduce candidates or widen visibility. FTS and Vector are derived indexes; canonical data remains owned by its module.
+
+## 14. Runtime and Reliability Boundaries
+
+- Start with a Go modular monolith and local workers; microservices and an external broker are not prerequisites.
+- SQLite + WAL is the first storage implementation. Core, Agent Checkpoints, Vector Index, and Extensions may share one file while retaining separate table ownership and migration namespaces.
+- Storage Ports express domain capabilities without leaking SQLite-specific SQL types. Future database adapters do not imply a first-release database migration feature.
+- Commit canonical data separately from derived-index updates. Derived-index failures must be retryable/rebuildable and must not roll back committed canonical Memories.
+- Backup/restore covers Core, Checkpoints, and enabled Extension data, with explicit WAL consistency, restore ordering, and version policy.
+- Deletion propagates to FTS, Vector, caches, and derived content; Extension references need explicit invalidation semantics.
+- Raw Agent Sessions do not enter Core. Only Policy-selected event content may be sent to the configured LLM Provider. Logs must not record session bodies, tokens, or credentials by default.
+
+## 15. Architecture Decisions Still Required
+
+Define ADRs for Memory Versioning/Evidence ownership; Notes/Wiki canonical format, references, indexing, and deletion; Vector namespaces and embedding upgrades; HNSW admission/persistence/recovery; Worker retries, leases, and shutdown; multi-Agent identity and Scope authorization; SQLite backup/restore and migration recovery.
+
+Task status is maintained in the companion Master Implementation Backlog; near-term stage order is maintained in the Breaking Refactor Execution Plan.

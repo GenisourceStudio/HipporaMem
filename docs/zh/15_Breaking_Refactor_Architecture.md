@@ -432,3 +432,35 @@ internal/
 - 自动化跨 Agent 文件写入或 Session 接管。
 
 这些能力不得阻塞 Core 重构。
+## 12. Structured Memory 与 Notes/Wiki
+
+两者是互补的知识表达，不应合并成同一种记录：
+- Structured Memory 是原子化、可寻址、可更新、可建立关系的知识单元，适合用户偏好、项目事实、约束、决策、任务进展和经验。
+- Notes/Wiki 是组织化 Markdown 文档，适合项目概览、架构说明、决策记录、技术专题和跨记忆总结。
+- 两者通过稳定 ID 和显式引用关联。Note 可以引用 Memory，Memory 可以关联 Note；禁止把整篇 Note 盲目拆成大量重复 Memory。
+- Notes/Wiki 作为独立 Extension 管理正文、链接、版本和自己的 Schema/Migration。Core 不拥有 Note 表，也不依赖该 Extension 才能启动。
+- 两者通过统一 Retrieval Port 暴露带类型、来源、Scope、更新时间和定位信息的结果；Context Assembly 根据任务选择原子 Memory、文档片段或两者组合。
+- 文档切片、FTS/Vector 索引是可重建派生数据；规范正文由 Notes/Wiki Extension 管理。
+- 首期不要求 Wiki UI。先冻结 Extension Contract、稳定引用和统一检索结果契约。
+
+## 13. 目标检索与上下文流水线
+
+Query + Agent Identity + Visible Scopes → Query Understanding → FTS / Vector / Metadata / Graph Routes → RRF Fusion → Bounded Graph Expansion → Optional Reranker → Scope/Lifecycle Revalidation → Memory + Notes/Wiki Candidates → Context Assembly（去重、Token Budget、来源）→ Context Bundle。
+
+Scope 与 lifecycle 是安全边界，必须在召回、扩展和最终组装阶段持续校验。Reranker 只能重排已授权候选，不能新增候选或扩大可见范围。FTS 和 Vector 是派生索引，规范数据以各自 Owner 的存储为准。
+
+## 14. 运行时与可靠性边界
+
+- 首期采用 Go Modular Monolith 和本地 Worker；微服务和外部消息队列不是前置条件。
+- SQLite + WAL 是首期默认存储。Core、Agent Checkpoint、Vector Index 和 Extension 可共用文件，但各自拥有独立表和 Migration 命名空间。
+- Storage Port 表达领域能力，避免 SQLite SQL 类型泄漏到 Domain。未来数据库 Adapter 不代表首期承诺数据库迁移。
+- 规范数据提交与派生索引更新分离；派生索引失败可重试或重建，不回滚已提交的规范 Memory。
+- 备份/恢复需覆盖 Core、Checkpoint 和启用的 Extension 数据，并明确 WAL 一致性、恢复顺序和版本策略。
+- 删除需传播到 FTS、Vector、缓存及派生内容；Extension 引用也必须定义失效语义。
+- Raw Agent Session 不进入 Core；仅 Policy 选中的事件正文可按配置发送给 LLM Provider。日志默认不得记录会话正文、Token 或敏感凭据。
+
+## 15. 待 ADR 冻结的架构事项
+
+Memory Versioning 与 Evidence 所有权；Notes/Wiki 正文、引用、索引和删除语义；Vector Namespace 与 Embedding 升级；HNSW 准入、持久化和崩溃恢复；Worker 重试、租约和关机；多 Agent 身份与 Scope 授权；SQLite 备份、恢复和 Migration 失败恢复。
+
+任务状态以配套的 Master Implementation Backlog 为准；近期执行顺序以 Breaking Refactor Execution Plan 为准。

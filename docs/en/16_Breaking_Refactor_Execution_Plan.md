@@ -1,3 +1,5 @@
+> **Task-status source of truth:** See the [Master Implementation Backlog](17_Master_Implementation_Backlog.md). This execution plan maintains near-term stage order and implementation boundaries only.
+
 ### Stage 2 — Core Memory Engine: foundational capabilities and optional Vector path implemented (advanced ranking incomplete)
 
 - **Memory Lifecycle**: Create / Get / Update / Archive / Restore / Soft Delete. Canonical Memory and Operation Ledger writes commit atomically; idempotency keys use request fingerprints.

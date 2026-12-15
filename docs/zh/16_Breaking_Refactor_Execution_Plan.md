@@ -1,3 +1,5 @@
+> **任务状态权威来源：** 请以 [Master Implementation Backlog](17_Master_Implementation_Backlog.md) 为准。本执行计划仅维护近期阶段顺序和实施边界。
+
 ### Stage 2 — Core Memory Engine：基础能力和可选 Vector 路径已实现（高级排序仍未完成）
 
 - **Memory Lifecycle**：Create / Get / Update / Archive / Restore / Soft Delete；Memory 规范数据与 Operation Ledger 原子提交，幂等键使用请求指纹。

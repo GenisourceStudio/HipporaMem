@@ -114,7 +114,7 @@ CheckpointStore 由 Agent Runtime 通过独立接口管理；Adapter 不负责�
 - 默认不提取 Thinking 块、图片 Base64 和 Tool Call 参数；它们不会进入默认 Memory 输入正文。
 - 原始行 Payload 只在当前同步批次内存中存在，不写入 Checkpoint 或 Core DB。
 
-当前已实现 Adapter 与合成 JSONL Fixture 测试；尚未完成与 Core Memory Orchestrator 的端到端接线，因此不能将其描述为完整的 Pi Agent 生产集成。其它 Agent 需要独立 Adapter 和对应格式 Fixture 验证。
+Pi Adapter 已接入 `internal/bootstrap` 的本地 Composition Root，并有合成 JSONL Fixture、Runtime/Policy/Extractor/Core/SQLite/FTS 合成 E2E 与 HTTP Stub 测试。用户本机真实 Pi 目录只读审计也已完成。**但真实 LLM Gateway 抽取、真实 Core 写入、Ollama Vector 初始化和真实 Retrieval 尚未完成端到端验收**；因此应区分“合成 E2E 已实现”与“真实生产链路待验收”。其它 Agent 仍需独立 Adapter、格式 Fixture 和契约测试。
 
 ### 4.2 Unified Session Event
 
@@ -308,7 +308,7 @@ Core 提供统一检索流水线：
 - Vector Index 写入验证 Memory `UpdatedAt`，查询时 Join 回 Core Memory 并再次执行 Scope / lifecycle / revision 检查，防止过时向量覆盖或泄漏。
 - `RebuildVectorIndex` 使用 ID 游标回填 active/archived Memory；版本匹配的向量跳过，旧快照无法覆盖新版本。
 
-仍未实现 Vector ANN / 独立向量数据库、Reranker、Entity/Tag/Recency Route 和 Memory Merge。LexVec/Ollama 已有 Adapter/Stub 测试，但尚未完成真实 Ollama 服务联调或线上召回质量基准。不要为未验证的规模提前引入独立 ANN 服务。
+当前已有 FTS5 默认 Route、可选 Vector Route、Entity/Tag/Recency Metadata Routes、RRF、有限 Graph Expansion、可选 Reranker Port、Source-aware Memory Merge 与 Relation Type Policy。HNSW 已有纯 Go 原型及 Exact 对照评测工具，但尚未获准切换默认路径。Stage 6.3.32/6.3.33 已提供真实 Ollama/HNSW 评测与本地 Bootstrap 工具；**这不等于用户真实 Gateway/Ollama 联调或真实数据质量评测已通过**。仍待完成的重点是具体 Reranker Provider、真实向量检索评测、HNSW 准入与大规模性能报告；独立向量数据库不是首期前置条件。
 
 ## 8. Storage Port
 

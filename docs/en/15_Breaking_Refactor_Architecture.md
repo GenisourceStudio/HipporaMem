@@ -114,7 +114,7 @@ The first format adapter is under `internal/agent/adapters/pi` and reads Pi Agen
 - Thinking blocks, image Base64 payloads, and tool-call arguments are excluded from the default memory input body.
 - Raw JSONL payloads exist only in the in-memory sync batch and are not written to Checkpoint or Core DB.
 
-The Adapter and synthetic JSONL fixture tests exist; end-to-end wiring into the Core Memory Orchestrator is not complete. Do not describe it as a fully production-integrated Pi connector. Every additional Agent requires its own Adapter and format fixtures.
+The Pi Adapter is wired into the local Composition Root under `internal/bootstrap`. Synthetic JSONL fixtures, Runtime/Policy/Extractor/Core/SQLite/FTS synthetic E2E, and HTTP Stub tests exist. A read-only audit of the user's real Pi directory has also completed. **However, live LLM Gateway extraction, real Core writes, Ollama Vector initialization, and live Retrieval have not passed end-to-end acceptance**. Keep synthetic E2E implementation distinct from live production acceptance. Every additional Agent still requires its own Adapter, format fixtures, and contract tests.
 
 ### 4.2 Unified Session Event
 
@@ -308,7 +308,7 @@ Implemented:
 - Vector upserts verify Memory `UpdatedAt`; queries join canonical Core Memory and re-apply Scope, lifecycle, and revision checks to prevent stale-vector overwrite or leakage.
 - `RebuildVectorIndex` backfills active/archived Memories using ID pagination. Current vectors are skipped, and an old snapshot cannot overwrite a newer revision.
 
-Vector ANN / a dedicated vector database, Reranker, Entity/Tag/Recency Routes, and Memory Merge are not implemented. LexVec/Ollama Adapters have test coverage, but live Ollama service validation and retrieval-quality benchmarks have not been performed. Do not introduce a dedicated ANN service before scale measurements justify it.
+The current implementation includes the default FTS5 Route, optional Vector Route, Entity/Tag/Recency metadata Routes, RRF, bounded Graph Expansion, an optional Reranker Port, Source-aware Memory Merge, and Relation Type Policy. A pure-Go HNSW prototype and Exact-comparison evaluation tool exist, but HNSW has not been approved as the default path. Stage 6.3.32/6.3.33 provide live-Ollama/HNSW evaluation and local Bootstrap tooling; **this does not mean the user's real Gateway/Ollama integration or real-data quality evaluation has passed**. Remaining work includes a concrete Reranker Provider, live vector-retrieval evaluation, HNSW admission, and large-scale performance reports. A dedicated vector database is not a first-release prerequisite.
 
 ## 8. Storage Port
 

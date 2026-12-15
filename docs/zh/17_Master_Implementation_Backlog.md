@@ -3,7 +3,7 @@
 **状态：** 主任务清单基线（随 PR #29 实现持续更新）  
 **范围：** 单机开源版 Breaking Refactor  
 **配套文档：** [总体架构](15_Breaking_Refactor_Architecture.md) · [阶段执行计划](16_Breaking_Refactor_Execution_Plan.md)  
-**说明：** 本清单是规划和验收索引，不代表每个条目都已逐文件审计。状态变更必须有代码、测试、CI 或真实环境证据。
+**说明：** 本清单是唯一任务状态来源和验收索引，不代表每个条目都已逐文件审计。状态变更必须有当前 PR HEAD 上的代码、测试、CI 或真实环境证据。架构边界以配套 Breaking Refactor Architecture 为准；近期阶段顺序以 Execution Plan 为准。
 
 ## 1. 状态定义与交付原则
 
@@ -157,4 +157,4 @@
 
 ## 12. Backlog 治理
 
-每个 Stage 声明处理的 Backlog IDs；完成后更新状态、Commit、CI、测试证据和真实环境限制。已完成项保留历史；范围变化时标记 Superseded 并关联替代 ID。新增任务前先检查是否属于既有任务的验收补充。中英文版本同步更新。本文件是任务状态唯一权威来源。
+Backlog ID 表示可独立验收的交付结果，Stage 表示实施批次；一个 Stage 可以完成多个 ID，一个 ID 也可以跨多个 Stage，但必须在关闭时满足完整验收条件。每个 Stage 声明处理的 Backlog IDs；完成后更新状态、Commit、CI、测试证据和真实环境限制。已完成项保留历史；范围变化时标记 Superseded 并关联替代 ID。新增任务前先检查是否属于既有任务的验收补充。中英文版本同步更新。本文件是任务状态唯一权威来源。

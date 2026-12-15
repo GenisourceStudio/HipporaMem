@@ -3,7 +3,7 @@
 **Status:** Master backlog baseline, maintained with PR #29  
 **Scope:** Breaking Refactor for the single-machine open-source edition  
 **Companion docs:** [Architecture](15_Breaking_Refactor_Architecture.md) · [Execution Plan](16_Breaking_Refactor_Execution_Plan.md)  
-**Note:** This is a planning and acceptance index, not a claim that every item has been audited file-by-file. Status changes require code, test, CI, or live-environment evidence.
+**Note:** This is the single source of truth for task status and acceptance tracking, not a claim that every item has been audited file-by-file. Status changes require code, tests, CI, or live-environment evidence on the current PR HEAD. Architecture boundaries are defined by the companion Breaking Refactor Architecture; near-term stage order is defined by the Execution Plan.
 
 ## 1. Status and Delivery Rules
 
@@ -157,4 +157,4 @@ Metrics include Recall@K, Precision@K, MRR, NDCG, P50/P95, index build time, mem
 
 ## 12. Backlog Governance
 
-Each Stage declares its Backlog IDs. On completion, update status, commit, CI, test evidence, and live-environment limitations. Keep completed items as history; mark changed scope Superseded and link replacement IDs. Check existing IDs before adding tasks. Keep Chinese and English synchronized. This file is the single source of truth for task status.
+A Backlog ID represents an independently acceptable outcome; a Stage is an implementation batch. One Stage may close multiple IDs, and one ID may span multiple Stages, but it closes only when all acceptance criteria are met. Each Stage declares its Backlog IDs. On completion, update status, commit, CI, test evidence, and live-environment limitations. Keep completed items as history; mark changed scope Superseded and link replacement IDs. Check existing IDs before adding tasks. Keep Chinese and English synchronized. This file is the single source of truth for task status.

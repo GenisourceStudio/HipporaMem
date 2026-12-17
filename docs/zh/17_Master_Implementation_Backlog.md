@@ -88,6 +88,8 @@
 
 **INF-010 Export/Data Portability（2026-12-17）：** 新增 `internal/adapters/sqlitecore/export.go`（`ExportMemories(ctx, store, afterID, limit, includeDeleted)` 稳定 ID 分页；`ExportRelations`）+ `cmd/core-export -db -out [-include-deleted]`：`memories.jsonl`（id/type/content/scope/importance/confidence/status/tags/entities/metadata/source_ref/source_refs/valid_from/valid_until/created_at/updated_at/deleted_at）+ `relations.jsonl` + `manifest.json`（schema_version 5、exported_at、条数）。**真实导出** `~/.hippora/evaluation/core-export-20261217/`：memories 4334 行、relations 0 行。默认不导出 deleted；`-include-deleted` 可含。
 
+**INF-007 Core HTTP Observability（2026-12-17）：** 新增 `internal/httpapi/core_observability.go`：`withCoreObservability` 中间件为每条 Core HTTP 请求记结构化日志（`method`/`route`/`status`/`duration_ms`，route 用固定 label：health/recall/memories/memory_by_id/not_found）并累计 metrics（total、by_route、status_2xx/4xx/5xx、latency_sum_ns）；`CoreServer.MetricsSnapshot()` 暴露线程安全快照。**脱敏**：只记 route label，不记 query string、body、原始 path（Memory ID/凭据）。测试验证总指标、route label 与无敏感串泄漏。Retrieval 侧另有 `SearchTraced`（RET-006）。
+
 ## 4. P1/P2 — Memory Intelligence 与 Lifecycle
 
 | ID | 任务 | 状态 | 依赖 | 验收条件 |
@@ -154,7 +156,7 @@
 | INF-004 | Derived Index Rebuild/Repair | Vector`Rebuild` 已有；新增 `sqlitecore.RebuildFTS` + `cmd/core-fts-repair`（从规范 memories 重建 memory_fts，删除的不复活）| RET-002/MEM-009 | FTS/Vector 可重建，删除数据不复活 |
 | INF-005 | Worker Retry/Crash Recovery | 部分实现/待审计 | CON-002 | 租约、重试、幂等和关机语义明确 |
 | INF-006 | Concurrency/Long-running Stress | 未验收 | AGT-008 | Race、锁竞争、长运行和恢复报告 |
-| INF-007 | Observability | 部分实现/待审计 | PIPE-007 | 结构化日志、指标、Trace 和脱敏 |
+| INF-007 | Observability | Core HTTP 增加请求级结构化日志+metrics（route label/status/latency，脱敏：不记 query/body/Memory ID）+ MetricsSnapshot | PIPE-007 | 结构化日志、指标、Trace 和脱敏 |
 | INF-008 | Embedding Model Migration | 未实现 | RET-002 | Namespace 隔离、重建、切换和回滚 |
 | INF-009 | Sensitive Data Policy | 部分实现/待审计 | PIPE-002 | 过滤、日志脱敏和 Provider 发送边界测试 |
 | INF-010 | Export/Data Portability | 新增 `sqlitecore.ExportMemories`/`ExportRelations` + `cmd/core-export`：JSONL memories（含 source_refs/valid 时间）+ relations + manifest；真实 4334 条导出 | INF-001 | 导出规范记忆、来源引用和关系 |

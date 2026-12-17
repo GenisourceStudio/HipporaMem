@@ -88,6 +88,8 @@ Metrics include Recall@K, Precision@K, MRR, NDCG, P50/P95, index build time, mem
 
 **INF-010 Export/Data Portability (2026-12-17):** Added `internal/adapters/sqlitecore/export.go` (`ExportMemories(ctx, store, afterID, limit, includeDeleted)` stable-ID paging; `ExportRelations`) + `cmd/core-export -db -out [-include-deleted]`: `memories.jsonl` (id/type/content/scope/importance/confidence/status/tags/entities/metadata/source_ref/source_refs/valid_from/valid_until/created_at/updated_at/deleted_at) + `relations.jsonl` + `manifest.json` (schema_version 5, exported_at, counts). **Real export** `~/.hippora/evaluation/core-export-20261217/`: memories 4334 lines, relations 0. Deleted excluded by default; `-include-deleted` includes them.
 
+**INF-007 Core HTTP Observability (2026-12-17):** Added `internal/httpapi/core_observability.go`: `withCoreObservability` middleware logs each Core HTTP request (`method`/`route`/`status`/`duration_ms`, fixed route labels: health/recall/memories/memory_by_id/not_found) and records metrics (total, by_route, status_2xx/4xx/5xx, latency_sum_ns); `CoreServer.MetricsSnapshot()` exposes a thread-safe snapshot. **Redaction**: only route labels are recorded, never query strings, bodies or raw paths (Memory IDs/credentials). Test verifies totals, route labels and no sensitive strings in logs. Retrieval has `SearchTraced` (RET-006).
+
 ## 4. P1/P2 — Memory Intelligence and Lifecycle
 
 | ID | Task | Status | Dependencies | Acceptance criteria |

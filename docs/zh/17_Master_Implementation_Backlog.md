@@ -78,6 +78,8 @@
 
 **MEM-001 Extraction Quality 评测 harness（2026-12-17）：** 新增 `internal/extractionquality`（`LoadDataset` JSONL 格式：`id`、`event`、`gold[{type,content}]`；`Evaluate` 比对 predictions：matches 按 normalized content 相等或包含；输出 precision、recall、F1、hallucinated、omitted、hallucination_rate、omission_rate、type_accuracy/wrong_type）+ `cmd/eval-extraction-quality -dataset -predictions [-out]`。含单测（完美/幻觉+遗漏+类型错/加载校验）。**仍缺人工标注的抽取标注集**，因此未做真实抽取质量评测；不宣称 MEM-001 完成。
 
+**INF-003 Integrity Audit（2026-12-17）：** 新增 `internal/adapters/sqlitecore/integrity.go` 的 `AuditIntegrity(ctx, store)` + `cmd/core-integrity-audit -db <path> [-out]`（只读 `OpenReadOnly`）。检查：SQLite `integrity_check`、`foreign_key_check`、孤儿关系（source/target 无对应 memory）、孤儿 operation target、孤儿 FTS 行、live memory 缺 FTS、deleted memory 仍有 FTS、孤儿 vector、vector revision drift（`memory_updated_at<>updated_at`，存在 memory_vectors 表时）、memory 无 `memory_created` operation。**真实 `~/.hippora/core.db` 结果：`ok: true`，无 finding**（counts: memories 4334 / memory_fts 4334 / memory_vectors 4334 / memory_operations 4334 / relations 0）。单测覆盖 clean store 与删除 FTS 后的漂移检测。报告 `~/.hippora/evaluation/core-integrity-audit.json`。
+
 ## 4. P1/P2 — Memory Intelligence 与 Lifecycle
 
 | ID | 任务 | 状态 | 依赖 | 验收条件 |
@@ -140,7 +142,7 @@
 |---|---|---|---|---|
 | INF-001 | Backup/Restore | 待审计 | Schema 稳定 | 一致性备份、恢复演练、校验和版本说明 |
 | INF-002 | Migration Failure Recovery | 部分实现/待审计 | INF-001 | 中断、重放、回滚/恢复策略测试 |
-| INF-003 | Integrity Audit | 未实现 | Core Schema | 检查孤儿关系、索引漂移、来源/版本一致性 |
+| INF-003 | Integrity Audit | 新增 `sqlitecore.AuditIntegrity` + `cmd/core-integrity-audit`：孤儿关系/操作、FTS/Vector 索引漂移、vector revision、SQLite integrity/FK；真实库 OK（4334 条无 finding） | Core Schema | 检查孤儿关系、索引漂移、来源/版本一致性 |
 | INF-004 | Derived Index Rebuild/Repair | 部分实现 | RET-002/MEM-009 | FTS/Vector 可重建，删除数据不复活 |
 | INF-005 | Worker Retry/Crash Recovery | 部分实现/待审计 | CON-002 | 租约、重试、幂等和关机语义明确 |
 | INF-006 | Concurrency/Long-running Stress | 未验收 | AGT-008 | Race、锁竞争、长运行和恢复报告 |

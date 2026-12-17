@@ -78,6 +78,8 @@ Metrics include Recall@K, Precision@K, MRR, NDCG, P50/P95, index build time, mem
 
 **MEM-001 Extraction Quality evaluation harness (2026-12-17):** Added `internal/extractionquality` (`LoadDataset` JSONL: `id`, `event`, `gold[{type,content}]`; `Evaluate` compares predictions: normalized-content equality/containment; outputs precision, recall, F1, hallucinated, omitted, hallucination_rate, omission_rate, type_accuracy/wrong_type) + `cmd/eval-extraction-quality -dataset -predictions [-out]`. Unit tests included (perfect / hallucination+omission+wrong type / load validation). **No human-labeled extraction set yet**, so no live extraction-quality evaluation; MEM-001 is not claimed complete.
 
+**INF-003 Integrity Audit (2026-12-17):** Added `internal/adapters/sqlitecore/integrity.go` `AuditIntegrity(ctx, store)` + `cmd/core-integrity-audit -db <path> [-out]` (read-only `OpenReadOnly`). Checks: SQLite `integrity_check`, `foreign_key_check`, orphan relations (source/target missing memory), orphan operation targets, orphan FTS rows, live memory missing FTS, deleted memory still in FTS, orphan vectors, vector revision drift (`memory_updated_at<>updated_at`, only when memory_vectors exists), memory without a `memory_created` operation. **Real `~/.hippora/core.db` result: `ok: true`, no findings** (counts: memories 4334 / memory_fts 4334 / memory_vectors 4334 / memory_operations 4334 / relations 0). Unit tests cover clean store and FTS-drift detection. Report `~/.hippora/evaluation/core-integrity-audit.json`.
+
 ## 4. P1/P2 — Memory Intelligence and Lifecycle
 
 | ID | Task | Status | Dependencies | Acceptance criteria |

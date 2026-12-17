@@ -54,6 +54,8 @@
 
 **RET-006 检索追踪（2026-12-17）：** 新增 `internal/core/application/retrieval_trace.go` 的 `RetrievalTrace` + `RetrievalService.SearchTraced(ctx, input) (RetrievalResult, RetrievalTrace, error)`。记录 `QueryHash`（sha256 前 8 字节，不存原 query）、Scopes、RouteNames、每 route returned/accepted 计数、Filtered/FilterReasons（scope/lifecycle）、FusedCount/FusedIDs、GraphExpansion、Reranked/RerankInputIDs/RerankOutputIDs/RerankChanged、SelectedIDs、TokenBudget/EstimatedTokens/Truncated、LatencyMS。**不记录 query 文本或 Memory 正文。** Search 行为不变（委托同一个内部 search）；5 个新单测覆盖 route 计数、scope 过滤原因、rerank 追踪、无内容泄漏、Search/SearchTraced 一致。
 
+**RET-007 Context Assembly 质量评估（2026-12-17，25 条人工标注 v2，Core RetrievalService + Ollama Vector Route，TopK=10）：** 新增 `internal/retrieval/evaluation/context_quality.go` 的 `EvaluateContextQuality`（Token Budget 是否 obey、重复 MemoryID/内容、来源覆盖、Truncated 与预期是否一致、ContextBundle 的 recall/MRR/hit rate）与 `cmd/eval-context-quality`。结果：**无预算** avg tokens 695.08（max 1040）、budget_violations 0、duplicates 0、provenance_coverage 1.0、truncation_correct 25/25、**context recall 0.8267 / MRR 0.6026 / hit 0.88**；**budget=300** avg 280.84（max 300）、budget honored、truncation_reported 25 且 correct 25、**recall 0.6533 / MRR 0.5767**。报告 `~/.hippora/evaluation/context-quality-report.human-reviewed-v2{,-budget300}.json`。
+
 ## 3. P1 — Retrieval 与 Vector
 
 | ID | 任务 | 状态 | 依赖 | 验收条件 |
@@ -64,7 +66,7 @@
 | RET-004 | 具体 Reranker Provider | 已有 `vectorreranker.CosineReranker`（Core Provider，含错误/超时/候选完整性测试）；RRF 融合仍有待评估（RET-003） | RET-003 | 至少一个 Provider；错误、超时、候选完整性测试 |
 | RET-005 | HNSW ANN 准入评估 | 首轮实测未达标（Recall@10 0.72<0.95）；不切换默认 | RET-002 | Exact 对照；Recall@K、MRR、NDCG、P95、内存、构建时间达标 |
 | RET-006 | Retrieval Trace/Debug | 新增 `RetrievalService.SearchTraced`（内容无关）：Route/候选数/过滤原因/融合/图扩展/重排/选中/Tokens/延迟；不含 query 或正文 | RET-003 | 追踪 Route、候选、融合、重排和过滤原因，不记录正文 |
-| RET-007 | Context Assembly 质量 | 基础实现，待评估 | RET-003/006 | Token Budget、去重、来源、截断、任务相关性可测 |
+| RET-007 | Context Assembly 质量 | 已加 `EvaluateContextQuality` + `cmd/eval-context-quality` 并跑 v2：无预算 recall 0.8267；budget 300 时 budget honored、truncation 25/25、recall 0.6533 | RET-003/006 | Token Budget、去重、来源、截断、任务相关性可测 |
 | RET-008 | Temporal/Multi-hop Retrieval | 部分实现/未完成 | RET-007 | 历史事实、有效时间、多跳证据独立评测 |
 | RET-009 | 大规模性能基准 | 已跑合成 10k/50k/100k（性能项）；语义质量/准入仍待 RET-005 | RET-005 | 10k/50k/100k 报告，记录硬件、模型、数据和配置 |
 

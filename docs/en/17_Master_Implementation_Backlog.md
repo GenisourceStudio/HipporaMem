@@ -54,6 +54,8 @@ Every task has a stable ID, dependencies, acceptance criteria, and evidence. Cod
 
 **RET-006 retrieval trace (2026-12-17):** Added `internal/core/application/retrieval_trace.go` `RetrievalTrace` + `RetrievalService.SearchTraced(ctx, input) (RetrievalResult, RetrievalTrace, error)`. Records QueryHash (sha256 prefix, no raw query), Scopes, RouteNames, per-route returned/accepted counts, Filtered/FilterReasons (scope/lifecycle), FusedCount/FusedIDs, GraphExpansion, Reranked/RerankInputIDs/RerankOutputIDs/RerankChanged, SelectedIDs, TokenBudget/EstimatedTokens/Truncated, LatencyMS. **No query text or Memory content is recorded.** Search behaviour is unchanged (delegates to the same internal search); 5 new tests cover route counts, scope filter reasons, rerank trace, no content leak, Search/SearchTraced parity.
 
+**RET-007 Context Assembly quality evaluation (2026-12-17, 25 human-labeled v2 queries, Core RetrievalService + Ollama Vector Route, TopK=10):** Added `internal/retrieval/evaluation/context_quality.go` `EvaluateContextQuality` (token budget honored, duplicate memory IDs/content, provenance coverage, truncation correctness, context-bundle recall/MRR/hit rate) and `cmd/eval-context-quality`. Results: **no budget** avg tokens 695.08 (max 1040), budget violations 0, duplicates 0, provenance coverage 1.0, truncation correct 25/25, **context recall 0.8267 / MRR 0.6026 / hit 0.88**; **budget=300** avg 280.84 (max 300), budget honored, truncation reported 25 and correct 25, **recall 0.6533 / MRR 0.5767**. Reports `~/.hippora/evaluation/context-quality-report.human-reviewed-v2{,-budget300}.json`.
+
 ## 3. P1 — Retrieval and Vector
 
 | ID | Task | Status | Dependencies | Acceptance criteria |
@@ -64,7 +66,7 @@ Every task has a stable ID, dependencies, acceptance criteria, and evidence. Cod
 | RET-004 | Concrete Reranker Provider | Added `vectorreranker.CosineReranker` (Core Provider; error/timeout/integrity tests); RRF fusion evaluation still RET-003 | RET-003 | At least one provider; error, timeout, candidate integrity tests |
 | RET-005 | HNSW ANN admission evaluation | First live run failed (Recall@10 0.72<0.95); not default | RET-002 | Exact baseline; meet Recall@K, MRR, NDCG, P95, memory, build-time thresholds |
 | RET-006 | Retrieval Trace/Debug | Added content-free `RetrievalService.SearchTraced`: route/candidate counts, filter reasons, fusion, graph expansion, rerank, selected IDs, tokens, latency; no query/content | RET-003 | Trace routes, candidates, fusion, reranking, filters without logging content |
-| RET-007 | Context Assembly quality | Foundation exists; evaluation pending | RET-003/006 | Test token budget, deduplication, provenance, truncation, task relevance |
+| RET-007 | Context Assembly quality | Added `EvaluateContextQuality` + `cmd/eval-context-quality`; v2 run: no-budget recall 0.8267; budget 300 honored, truncation 25/25, recall 0.6533 | RET-003/006 | Test token budget, deduplication, provenance, truncation, task relevance |
 | RET-008 | Temporal/Multi-hop Retrieval | Partial/incomplete | RET-007 | Dedicated evaluation for historical facts, valid time, multi-hop evidence |
 | RET-009 | Large-scale performance benchmark | Synthetic 10k/50k/100k run done (perf only); semantic quality/admission still RET-005 | RET-005 | 10k/50k/100k reports with hardware, model, data, and config |
 

@@ -86,6 +86,8 @@ func coreRouteLabel(path string) string {
 		return "recall"
 	case path == "/api/v2/memories":
 		return "memories"
+	case path == "/api/v2/events/ingest":
+		return "ingest"
 	case strings.HasPrefix(path, "/api/v2/memories/"):
 		return "memory_by_id"
 	default:
@@ -110,7 +112,10 @@ func withCoreObservability(next http.Handler, logger *slog.Logger, metrics *core
 		}
 		elapsed := time.Since(start)
 		metrics.record(route, status, elapsed)
-		logger.Info("core http request", "method", r.Method, "route", route, "status", status, "duration_ms", elapsed.Milliseconds())
+		// INF-011/D4: allow-listed fields only — never query strings, request
+		// bodies, raw paths (Memory IDs) or credentials (ops.SafeHTTPFields is
+		// the independently tested equivalent of this fixed field set).
+		logger.Info("core http request", "route", route, "status", status, "duration_ms", elapsed.Milliseconds())
 	})
 }
 

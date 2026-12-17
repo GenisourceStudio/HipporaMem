@@ -67,7 +67,7 @@
 | RET-001 | Exact/FTS5 正确性与基准集 | 已有基础，待扩展 | PIPE-005 | 可重复数据集、Scope/lifecycle 负例和 Recall 基线 |
 | RET-002 | 真实 Vector Retrieval 质量评测 | 首轮人工标注 25 条已评测（样本小，待扩样） | PIPE-006 | 真实 Ollama Embedding 与标注 Query 集评测 |
 | RET-003 | RRF 融合质量评估 | 已用 25 条人工 v2 集评估：RRF 融合 MRR 0.6026 > vector 0.5488 > fts5 0.4533 | RET-001/002 | 对比单路/多路 Recall、MRR、NDCG |
-| RET-004 | 具体 Reranker Provider | 已有 `vectorreranker.CosineReranker`（Core Provider，含错误/超时/候选完整性测试）；RRF 融合仍有待评估（RET-003） | RET-003 | 至少一个 Provider；错误、超时、候选完整性测试 |
+| RET-004 | 具体 Reranker Provider | 完成：`vectorreranker.CosineReranker`（Core Provider，错误/超时/候选完整性/集成测试齐备） | RET-003 | 至少一个 Provider；错误、超时、候选完整性测试 |
 | RET-005 | HNSW ANN 准入评估 | 首轮实测未达标（Recall@10 0.72<0.95）；不切换默认 | RET-002 | Exact 对照；Recall@K、MRR、NDCG、P95、内存、构建时间达标 |
 | RET-006 | Retrieval Trace/Debug | 新增 `RetrievalService.SearchTraced`（内容无关）：Route/候选数/过滤原因/融合/图扩展/重排/选中/Tokens/延迟；不含 query 或正文 | RET-003 | 追踪 Route、候选、融合、重排和过滤原因，不记录正文 |
 | RET-007 | Context Assembly 质量 | 已加 `EvaluateContextQuality` + `cmd/eval-context-quality` 并跑 v2：无预算 recall 0.8267；budget 300 时 budget honored、truncation 25/25、recall 0.6533 | RET-003/006 | Token Budget、去重、来源、截断、任务相关性可测 |
@@ -131,28 +131,28 @@
 | ID | 任务 | 状态 | 依赖 | 验收条件 |
 |---|---|---|---|---|
 | MEM-001 | Extraction Quality Evaluation | 新增 `internal/extractionquality` 评测 harness + `cmd/eval-extraction-quality`（precision/recall/F1/幻觉/遗漏/类型准确率）；**缺人工标注集**，未做真实评测 | PIPE-003 | 标注集评估准确率、召回率、幻觉和遗漏 |
-| MEM-002 | Classification/Type Evolution | 部分实现 | MEM-001 | 类型边界、未知类型和演进测试 |
-| MEM-003 | Deduplication/False-Merge Evaluation | 部分实现 | MEM-001 | 同义重复可合并，近似但不同事实不误合并 |
-| MEM-004 | Semantic Conflict Resolution | 部分实现 | MEM-001/003 | 冲突识别、证据保留和人工复核 |
-| MEM-005 | Memory Versioning | 部分实现/待审计 | MEM-004 | 历史、前后版本、来源和回滚可追溯 |
-| MEM-006 | Temporal Fact Management | 部分实现 | MEM-005 | 时间语义明确，当前事实正确解析 |
+| MEM-002 | Classification/Type Evolution | 完成 `internal/memoryintel/typeevolution`（13 类规范词表+别名+显式演进规则+测试） | MEM-001 | 类型边界、未知类型和演进测试 |
+| MEM-003 | Deduplication/False-Merge Evaluation | 完成 `memoryintel.EvaluateDedup` + `memoryquality.EvaluateDedupDataset`（9 标注 case、误合并守卫、P/R/F1） | MEM-001 | 同义重复可合并，近似但不同事实不误合并 |
+| MEM-004 | Semantic Conflict Resolution | 完成 `memoryintel.DetectConflicts`+`BuildConflictRequest`（保留双方证据、无静默覆盖、人工复核 outcome） | MEM-001/003 | 冲突识别、证据保留和人工复核 |
+| MEM-005 | Memory Versioning | 已审计 `extensions/versioning`（append-only/严格版本/RecordFromCore）+ 新增 `memoryintel.HistoryReader`（只读/回滚计划） | MEM-004 | 历史、前后版本、来源和回滚可追溯 |
+| MEM-006 | Temporal Fact Management | 已审计 Core AsOf/valid_from/valid_until；补 `memoryintel.ValidateValidityWindow`/`ResolveCurrentFacts`（当前事实解析） | MEM-005 | 时间语义明确，当前事实正确解析 |
 | MEM-007 | Reinforcement/Confidence Update | 新增 `internal/memoryconfidence.Update`：按证据 ID 去重、支持/反对分别以饱和公式更新置信度（非重复计数）；单元测试 | MEM-001/004 | 新证据更新置信度，不按重复次数简单累加 |
 | MEM-008 | Decay/Expiration | `RetrievalInput.RecencyHalfLifeDays>0` 时启用指数时间衰减（默认关闭，不改变原排序）；AsOf 作为衰减参照点；测试验证旧事实降级但不消失 | MEM-006 | 检索降权与事实过期分离 |
 | MEM-009 | Forgetting/Deletion Propagation | 补齐：Delete 在同一事务删除该 Memory 的关系（原来会留 dangling relation）；FTS 触发器、Vector DeleteMemory 已有 | MEM-005/INF-004 | 删除覆盖规范数据、FTS、Vector、缓存、关系和派生内容 |
-| MEM-010 | Source Attribution/Evidence | 部分实现 | PIPE-005 | 来源可追溯，证据可信度与引用边界明确 |
+| MEM-010 | Source Attribution/Evidence | 完成 `memoryintel.ValidateSourceRef`/`AuditSourceRefs` + `memoryquality.AuditSourceAttribution`（路径/令牌泄漏拒绝） | PIPE-005 | 来源可追溯，证据可信度与引用边界明确 |
 | MEM-011 | Memory Quality Scoring | 新增 `internal/memoryquality`（5 个确定性维度+signals+Aggregate）+ `cmd/core-memory-quality`；真实 4334 条均分 0.796、low_quality 0 | MEM-001/004/010 | 可解释质量维度和离线评测，不只依赖 LLM 自评 |
 
 ## 5. P2 — Consolidation 与 Knowledge Evolution
 
 | ID | 任务 | 状态 | 依赖 | 验收条件 |
 |---|---|---|---|---|
-| CON-001 | Consolidation Planner | 部分实现/待审计 | MEM-003/004 | 生成可审查、可追溯计划 |
-| CON-002 | Consolidation Executor | 部分实现/待审计 | CON-001 | 幂等、事务、失败恢复和人工审批 |
+| CON-001 | Consolidation Planner | 完成 `consolidation/audit.AssertPlannerContract`（真实 Service：不可变/fingerprint/幂等/顺序无关） | MEM-003/004 | 生成可审查、可追溯计划 |
+| CON-002 | Consolidation Executor | 完成 `consolidation/audit.AssertExecutorContract`+`ValidateCoreRequest`（审批/事务/幂等/stale replay） | CON-001 | 幂等、事务、失败恢复和人工审批 |
 | CON-003 | Experience Extraction | 新增 `internal/consolidation/experience`（Extract：跨≥2 session 的独立 Observation→Experience，保留 source_refs/memory_refs/session_ids） | CON-001 | 跨 Session 提取经验并保留来源 |
-| CON-004 | Project Summary | 部分实现/待评估 | CON-003 | 来源一致且支持增量更新 |
+| CON-004 | Project Summary | 完成 `consolidation/summary`（来源引用+增量 fingerprint 等价全量+源漂移 Verify） | CON-003 | 来源一致且支持增量更新 |
 | CON-005 | Decision History | 新增 `internal/consolidation/decisions`（append-only Record：statement/rationale/alternatives/outcome/source_refs/memory_refs + Store：ByScope/Supersede） | MEM-005/006 | 决策、依据、替代方案和结果可追踪 |
 | CON-006 | Knowledge Abstraction | 新增 `internal/consolidation/abstraction`（Derive：多独立证据+证据链+过度概括守卫；Verify） | CON-003/004 | 多证据抽象模式，保留证据链、防止过度概括 |
-| CON-007 | Memory Network Optimization | 未实现 | CON-002/006 | 冗余关系可识别，优化可评测、可回滚 |
+| CON-007 | Memory Network Optimization | 完成 `consolidation/optimization`（冗余/对称/弱关系分析+可评测 Batch+可回滚 Proposal，无破坏执行） | CON-002/006 | 冗余关系可识别，优化可评测、可回滚 |
 | CON-008 | Consolidation Lineage | 新增 `internal/consolidation/lineage`（append-only Record：derived←source IDs + plan/fingerprint/operation）+ 接入 Consolidation Service Options.Lineage | CON-002 | 派生结果可追踪输入与操作版本 |
 | CON-009 | Update Proposal Workflow | 新增 `internal/consolidation/proposal`（风险分级 + Proposal Store + Gate ExecutionPolicy：中/高风险需提案且 fingerprint 匹配并审批） | CON-001/002 | 高风险更新先提案、审批后执行 |
 
@@ -174,12 +174,12 @@
 | ID | 任务 | 状态 | 依赖 | 验收条件 |
 |---|---|---|---|---|
 | AGT-001 | Pi Adapter 生产验收 | 待真实验收 | PIPE-003 | 真实目录、增量、改写检测、断点续跑通过 |
-| AGT-002 | Adapter Contract Conformance Suite | 部分实现/待审计 | AGT-001 | 新 Adapter 共用契约测试 |
-| AGT-003 | Claude Code Adapter | 未实现 | AGT-002 | 只读解析、增量、来源指纹和 E2E |
-| AGT-004 | Codex Adapter | 未实现 | AGT-002 | 同上 |
-| AGT-005 | Cursor Adapter | 未实现 | AGT-002 | 同上 |
-| AGT-006 | Agent Identity Registry | 部分实现/待审计 | AGT-002 | Agent 身份、来源和实例可区分 |
-| AGT-007 | Scope Authorization | 部分实现/待审计 | AGT-006 | API/MCP/检索入口一致授权，默认拒绝 |
+| AGT-002 | Adapter Contract Conformance Suite | 完成 `internal/agent/conformance.Run`（Pi+3 新 Adapter 全量契约测试） | AGT-001 | 新 Adapter 共用契约测试 |
+| AGT-003 | Claude Code Adapter | 完成 `adapters/claudecode`（只读/增量/来源指纹/conformance） | AGT-002 | 只读解析、增量、来源指纹和 E2E |
+| AGT-004 | Codex Adapter | 完成 `adapters/codex`（只读/增量/来源指纹/conformance） | AGT-002 | 同上 |
+| AGT-005 | Cursor Adapter | 完成 `adapters/cursor`（只读/增量/来源指纹/conformance） | AGT-002 | 同上 |
+| AGT-006 | Agent Identity Registry | 完成 `adapters/registry`（规范 AgentID+实例 ID+session binding）；**bootstrap 运行时接线待单独切片** | AGT-002 | Agent 身份、来源和实例可区分 |
+| AGT-007 | Scope Authorization | 完成 `adapters/authorization.Guard`（api/mcp/retrieval 一致 case matrix）；**现有 handler 接线待单独切片** | AGT-006 | API/MCP/检索入口一致授权，默认拒绝 |
 | AGT-008 | Multi-Agent Concurrency | 待验收 | AGT-006/007 | 并发写入、重复同步和锁竞争无数据损坏 |
 
 ## 8. P4 — Reliability / Security / Operations
@@ -187,16 +187,16 @@
 | ID | 任务 | 状态 | 依赖 | 验收条件 |
 |---|---|---|---|---|
 | INF-001 | Backup/Restore | 新增 Core `sqlitecore.BackupTo`/`VerifyBackup`/`RestoreBackup` + `cmd/core-backup`（VACUUM INTO，schema 5，4334 条）；真实备份+临时恢复演练通过 | Schema 稳定 | 一致性备份、恢复演练、校验和版本说明 |
-| INF-002 | Migration Failure Recovery | 部分实现/待审计 | INF-001 | 中断、重放、回滚/恢复策略测试 |
+| INF-002 | Migration Failure Recovery | 完成 `internal/ops.SimulateInterruptedMigration`（v1..v4 中断/重放/备份回滚测试） | INF-001 | 中断、重放、回滚/恢复策略测试 |
 | INF-003 | Integrity Audit | 新增 `sqlitecore.AuditIntegrity` + `cmd/core-integrity-audit`：孤儿关系/操作、FTS/Vector 索引漂移、vector revision、SQLite integrity/FK；真实库 OK（4334 条无 finding） | Core Schema | 检查孤儿关系、索引漂移、来源/版本一致性 |
 | INF-004 | Derived Index Rebuild/Repair | Vector`Rebuild` 已有；新增 `sqlitecore.RebuildFTS` + `cmd/core-fts-repair`（从规范 memories 重建 memory_fts，删除的不复活）| RET-002/MEM-009 | FTS/Vector 可重建，删除数据不复活 |
-| INF-005 | Worker Retry/Crash Recovery | 部分实现/待审计 | CON-002 | 租约、重试、幂等和关机语义明确 |
-| INF-006 | Concurrency/Long-running Stress | 未验收 | AGT-008 | Race、锁竞争、长运行和恢复报告 |
+| INF-005 | Worker Retry/Crash Recovery | 完成 `internal/ops.LeaseManager`+`IdempotencyLedger`（fence/expiry/backoff/关机/至少一次重放） | CON-002 | 租约、重试、幂等和关机语义明确 |
+| INF-006 | Concurrency/Long-running Stress | 完成 `internal/ops.RunStress`+`cmd/core-stress`（temp DB 并发读写/race/lock 报告；真实库不可打开） | AGT-008 | Race、锁竞争、长运行和恢复报告 |
 | INF-007 | Observability | Core HTTP 增加请求级结构化日志+metrics（route label/status/latency，脱敏：不记 query/body/Memory ID）+ MetricsSnapshot | PIPE-007 | 结构化日志、指标、Trace 和脱敏 |
 | INF-008 | Embedding Model Migration | `sqlitevector.ListModels`/`DeleteModel` + `cmd/core-vector-migrate`（namespace 隔离删除，真实库列出单一 nomic-embed-text namespace） | RET-002 | Namespace 隔离、重建、切换和回滚 |
-| INF-009 | Sensitive Data Policy | 部分实现/待审计 | PIPE-002 | 过滤、日志脱敏和 Provider 发送边界测试 |
+| INF-009 | Sensitive Data Policy | 完成 `internal/ops` redaction/scan（Trace+HTTP 字段 allow-list/raw-route 拒绝/provider 清理）；运行时接线待单独切片 | PIPE-002 | 过滤、日志脱敏和 Provider 发送边界测试 |
 | INF-010 | Export/Data Portability | 新增 `sqlitecore.ExportMemories`/`ExportRelations` + `cmd/core-export`：JSONL memories（含 source_refs/valid 时间）+ relations + manifest；真实 4334 条导出 | INF-001 | 导出规范记忆、来源引用和关系 |
-| INF-011 | Local Data Protection | 待 ADR | ADR | 本地 DB、凭据、备份威胁模型和方案 |
+| INF-011 | Local Data Protection | ADR 已写（`internal/ops/ADR...md`）；D4 日志 allow-list、D5 Provider 脱敏已接入；**D2 备份加密/保留、D3 keyring 待产品安全决策** | ADR | 本地 DB、凭据、备份威胁模型和方案 |
 
 ## 9. P4 — Runtime / Productization
 
@@ -204,13 +204,13 @@
 |---|---|---|---|---|
 | RUN-001 | New Core HTTP Runtime Cutover | 已补 Core IngestEvent seam：`POST /api/v2/events/ingest` + `hippora_core_ingest_event`；审计显示 v1 6 路由均有 Core 等价（**schema 不同，客户端迁移仍待**）；未执行切换 | PIPE-007/AGT-007 | HTTP API 全部走新 Core Application |
 | RUN-002 | New Core MCP Runtime Cutover | 已补 `hippora_core_ingest_event`（scope 授权）；legacy 6 工具均有 Core 等价；客户端兼容验收仍缺，未切换 | PIPE-007/AGT-007 | MCP 工具、权限、错误语义和客户端验收 |
-| RUN-003 | Legacy Runtime Retirement | 未实现 | RUN-001/002 | 旧能力承接、客户端迁移、独立 Breaking Change 批准 |
-| UX-001 | Memory Inspector | 部分实现/待审计 | Core API | 查看 Memory、来源、状态和版本 |
-| UX-002 | Memory Explorer | 未实现 | Graph API | 浏览实体、关系和 Scope |
-| UX-003 | Retrieval Debugger | 未实现 | RET-006 | 解释召回、过滤、融合和重排 |
-| UX-004 | Configuration Diagnostics | 部分实现/待审计 | PIPE-007 | Gateway、模型、Embedding、DB、Adapter 诊断 |
-| UX-005 | Installation/Upgrade | 未实现 | INF-001/002 | 安装、配置、升级和恢复流程 |
-| UX-006 | Release/Changelog | 未完成 | RUN-003 | 稳定发布、变更记录和发布门槛 |
+| RUN-003 | Legacy Runtime Retirement | 已建 `internal/cutover.RetirementGate`：Core parity=OK；**客户端迁移+Breaking Change 批准为外部决策，未满足**；旧入口保留 | RUN-001/002 | 旧能力承接、客户端迁移、独立 Breaking Change 批准 |
+| UX-001 | Memory Inspector | 完成 `cmd/core-inspector`（Core-backed 严格只读：list/show/get/search，内容默认限长） | Core API | 查看 Memory、来源、状态和版本 |
+| UX-002 | Memory Explorer | 完成 `cmd/core-explorer`（JSON 分页/过滤/scope/entity/relation 采样，内容默认限长） | Graph API | 浏览实体、关系和 Scope |
+| UX-003 | Retrieval Debugger | 完成 `cmd/core-retrieval-debug`（SearchTraced 内容无关 trace + 防泄漏断言） | RET-006 | 解释召回、过滤、融合和重排 |
+| UX-004 | Configuration Diagnostics | 完成 `cmd/core-diagnostics`（离线配置/DB/凭据/cutover/扩展检查，可选 -network） | PIPE-007 | Gateway、模型、Embedding、DB、Adapter 诊断 |
+| UX-005 | Installation/Upgrade | 完成 `cmd/core-upgrade status|check-migration`（只读取证+副本迁移检查，真实库不写） | INF-001/002 | 安装、配置、升级和恢复流程 |
+| UX-006 | Release/Changelog | 完成 `cmd/core-release manifest|changelog`（git+schema+checksum 确定性输出） | RUN-003 | 稳定发布、变更记录和发布门槛 |
 
 ## 10. ADR — 待决策事项
 

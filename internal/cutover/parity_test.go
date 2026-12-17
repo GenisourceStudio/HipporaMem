@@ -67,3 +67,28 @@ func TestIngestSeamIsDeclaredCovered(t *testing.T) {
 		}
 	}
 }
+
+func TestRetirementGateRequiresExternalDecisions(t *testing.T) {
+	g := Current()
+	if !g.CapabilityParity {
+		t.Fatal("Core capability parity is established")
+	}
+	if g.Ready() {
+		t.Fatal("retirement must not be ready without client migration and Breaking Change approval")
+	}
+	missing := g.Missing()
+	if len(missing) < 2 {
+		t.Fatalf("missing gates = %v", missing)
+	}
+	joined := strings.Join(missing, "|")
+	if !strings.Contains(joined, "client migration") || !strings.Contains(joined, "Breaking Change") {
+		t.Fatalf("external decision gates not reported: %v", missing)
+	}
+}
+
+func TestRetirementGateReadyOnlyWhenAllGatesSet(t *testing.T) {
+	g := RetirementGate{CapabilityParity: true, ClientMigration: true, BreakingChangeApproved: true}
+	if !g.Ready() || len(g.Missing()) != 0 {
+		t.Fatalf("gate = %+v missing=%v", g, g.Missing())
+	}
+}

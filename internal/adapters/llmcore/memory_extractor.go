@@ -14,6 +14,7 @@ import (
 	"hippora/internal/adapters/llm"
 	"hippora/internal/core/domain"
 	"hippora/internal/core/ports"
+	"hippora/internal/ops"
 )
 
 type MemoryExtractor struct {
@@ -175,8 +176,13 @@ func (e *MemoryExtractor) Extract(ctx context.Context,request domain.MemoryExtra
 	if request.Instruction=="" { return nil,errors.New("domain extraction instruction is required") }
 	if strings.TrimSpace(request.Content)=="" { return []domain.MemoryCandidate{},nil }
 
+	// INF-011/D5: strip credentials, local paths and URL query secrets from
+	// untrusted event text before it crosses the provider boundary.
+	safeMetadata:=make(map[string]string,len(request.Metadata))
+	for key,value:=range request.Metadata { safeMetadata[key]=ops.RedactText(value) }
 	input,err:=json.Marshal(extractionEnvelope{
-		EventType:request.EventType,Actor:request.Actor,Content:request.Content,Metadata:request.Metadata,
+		EventType:request.EventType,Actor:ops.RedactText(request.Actor),
+		Content:ops.RedactText(request.Content),Metadata:safeMetadata,
 	})
 	if err!=nil { return nil,fmt.Errorf("encode extraction input: %w",err) }
 

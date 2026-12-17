@@ -90,6 +90,8 @@ Metrics include Recall@K, Precision@K, MRR, NDCG, P50/P95, index build time, mem
 
 **INF-007 Core HTTP Observability (2026-12-17):** Added `internal/httpapi/core_observability.go`: `withCoreObservability` middleware logs each Core HTTP request (`method`/`route`/`status`/`duration_ms`, fixed route labels: health/recall/memories/memory_by_id/not_found) and records metrics (total, by_route, status_2xx/4xx/5xx, latency_sum_ns); `CoreServer.MetricsSnapshot()` exposes a thread-safe snapshot. **Redaction**: only route labels are recorded, never query strings, bodies or raw paths (Memory IDs/credentials). Test verifies totals, route labels and no sensitive strings in logs. Retrieval has `SearchTraced` (RET-006).
 
+**INF-008 Embedding Model Migration (2026-12-17):** Added `sqlitevector.Index.ListModels`/`DeleteModel` (model namespace isolation: delete only affects the given embedding_model) and `cmd/core-vector-migrate -action list|delete -model <id>`. Unit test verifies two namespaces coexisting, old deleted while new remains, empty model rejected. `list` on a real DB copy shows a single namespace `ollama:nomic-embed-text:latest@cda52e5…`. Rebuild uses existing `vectorroute.Rebuild` (builds a new namespace in the same DB for the current embedder ID).
+
 ## 4. P1/P2 — Memory Intelligence and Lifecycle
 
 | ID | Task | Status | Dependencies | Acceptance criteria |

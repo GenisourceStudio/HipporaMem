@@ -90,6 +90,8 @@
 
 **INF-007 Core HTTP Observability（2026-12-17）：** 新增 `internal/httpapi/core_observability.go`：`withCoreObservability` 中间件为每条 Core HTTP 请求记结构化日志（`method`/`route`/`status`/`duration_ms`，route 用固定 label：health/recall/memories/memory_by_id/not_found）并累计 metrics（total、by_route、status_2xx/4xx/5xx、latency_sum_ns）；`CoreServer.MetricsSnapshot()` 暴露线程安全快照。**脱敏**：只记 route label，不记 query string、body、原始 path（Memory ID/凭据）。测试验证总指标、route label 与无敏感串泄漏。Retrieval 侧另有 `SearchTraced`（RET-006）。
 
+**INF-008 Embedding Model Migration（2026-12-17）：** 新增 `sqlitevector.Index.ListModels`/`DeleteModel`（model namespace 隔离：删除只影响指定 embedding_model），`cmd/core-vector-migrate -action list|delete -model <id>`。单测验证两个 namespace 共存、删除 old 后 new 保留、空 model 拒绝。真实 DB 副本上 `list` 显示单一 namespace `ollama:nomic-embed-text:latest@cda52e5…`。重建走已有 `vectorroute.Rebuild`（按当前 embedder ID 在同一 DB 建立新 namespace）。
+
 ## 4. P1/P2 — Memory Intelligence 与 Lifecycle
 
 | ID | 任务 | 状态 | 依赖 | 验收条件 |
@@ -157,7 +159,7 @@
 | INF-005 | Worker Retry/Crash Recovery | 部分实现/待审计 | CON-002 | 租约、重试、幂等和关机语义明确 |
 | INF-006 | Concurrency/Long-running Stress | 未验收 | AGT-008 | Race、锁竞争、长运行和恢复报告 |
 | INF-007 | Observability | Core HTTP 增加请求级结构化日志+metrics（route label/status/latency，脱敏：不记 query/body/Memory ID）+ MetricsSnapshot | PIPE-007 | 结构化日志、指标、Trace 和脱敏 |
-| INF-008 | Embedding Model Migration | 未实现 | RET-002 | Namespace 隔离、重建、切换和回滚 |
+| INF-008 | Embedding Model Migration | `sqlitevector.ListModels`/`DeleteModel` + `cmd/core-vector-migrate`（namespace 隔离删除，真实库列出单一 nomic-embed-text namespace） | RET-002 | Namespace 隔离、重建、切换和回滚 |
 | INF-009 | Sensitive Data Policy | 部分实现/待审计 | PIPE-002 | 过滤、日志脱敏和 Provider 发送边界测试 |
 | INF-010 | Export/Data Portability | 新增 `sqlitecore.ExportMemories`/`ExportRelations` + `cmd/core-export`：JSONL memories（含 source_refs/valid 时间）+ relations + manifest；真实 4334 条导出 | INF-001 | 导出规范记忆、来源引用和关系 |
 | INF-011 | Local Data Protection | 待 ADR | ADR | 本地 DB、凭据、备份威胁模型和方案 |

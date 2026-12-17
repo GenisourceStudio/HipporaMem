@@ -98,6 +98,8 @@ Metrics include Recall@K, Precision@K, MRR, NDCG, P50/P95, index build time, mem
 
 **MEM-007 Confidence Update (2026-12-17):** Added `internal/memoryconfidence`: deterministic evidence-based update. Each evidence must have a unique ID (duplicates ignored, not counted); supporting evidence raises confidence via `c += (1-c)*0.15*strength`, contradicting lowers via `c -= c*0.25*strength`, clamped to [0,1]. `UpdateResult` exposes confidence/delta/supporting/contradicting/ignored_duplicates. Tests: duplicate ID no-op, distinct evidence monotonically increases without fast saturation, contradiction decreases with bounds, validation.
 
+**RUN-001/002 runtime cutover coverage audit (2026-12-17):** Added `internal/cutover/parity.go` + `cmd/core-runtime-audit`. Result: of 6 HTTP v1 routes, 5 have Core equivalents (health / memories CRUD / search→recall / context/build→recall.Context); **the only gap is `POST /api/v1/events`** (legacy LLM formation pipeline; Core API has no IngestEvent). Of 6 legacy MCP tools, 5 have Core equivalents; `hippora_ingest_event` is the same gap. Tests bind the inventory to the actual registered routes to prevent drift. **Conclusion**: no destructive cutover (RUN-001/002 remain incomplete), legacy entry points kept; prerequisite for RUN-003 is a Core ingest seam plus client compatibility acceptance. Report: `go run ./cmd/core-runtime-audit`.
+
 ## 4. P1/P2 — Memory Intelligence and Lifecycle
 
 | ID | Task | Status | Dependencies | Acceptance criteria |

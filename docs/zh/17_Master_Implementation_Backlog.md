@@ -114,6 +114,8 @@
 
 **EXT-007 Unified Knowledge Retrieval（2026-12-17）：** 新增 `internal/extensions/unified`：`KnowledgeItem`（kind memory|note、id、title、text、score、source、routes、memory/note 指针）；`Retriever.Recall` 用 Core RetrievalService 召回 Memory，再并入引用这些 Memory 的 Note passages（score 继承×0.95，标记 note_link route），按 score 排序（tie 用 kind/id 确定性）。测试：真实 Core + Notes store 的混合返回、来源字段、原文排在注释前、参数校验。
 
+**EXT-008 Dreaming Extension（2026-12-17）：** 新增 `internal/extensions/dreaming`：`Proposal`（id/scope_id/kind merge|relate|refine|prune/targetIDs/rationale≤500，无 raw session）+ `Store`：Propose（时间戳由存储设置）、Transition（propose→pause/resume/approve/apply/reject/rollback，非法跃迁拒绝）、Get/List/Events（审计日志）。**只提建议、不执行**：apply 只标记状态，真正执行由独立 Consolidation 完成。测试：完整生命周期、非法跃迁/重复/终态、rationale 与 kind 校验。
+
 ## 4. P1/P2 — Memory Intelligence 与 Lifecycle
 
 | ID | 任务 | 状态 | 依赖 | 验收条件 |
@@ -155,7 +157,7 @@
 | EXT-005 | Versioning Extension | 新增 `internal/extensions/versioning`（append-only Snapshot Store + Contract），Snapshot 深拷贝 Core 状态；禁用不影响 Core | EXT-001 | 版本历史与 Core 当前态解耦 |
 | EXT-006 | Notes/Wiki Extension | 新增 `internal/extensions/notes`（Note：Markdown/Links/MemoryRefs/Tags + Store：backlinks/按 Memory 引用 + Contract），独立 Store 不碰 Core 表 | EXT-001/003 | Markdown、链接、Memory 引用和独立生命周期 |
 | EXT-007 | Unified Knowledge Retrieval | 新增 `internal/extensions/unified`（KnowledgeItem 统一 Memory/Note 返回类型 + Retriever 合并 recall 与关联 Note passage，带来源） | EXT-006/RET-007 | Memory 与 Note Passage 统一返回类型和来源 |
-| EXT-008 | Dreaming Extension | 未实现 | CON-001..008 | 后台整理建议可审查、暂停和回滚 |
+| EXT-008 | Dreaming Extension | 新增 `internal/extensions/dreaming`（Proposal + Store：propose/pause/resume/approve/apply/reject/rollback + 事件日志；只提建议不执行） | CON-001..008 | 后台整理建议可审查、暂停和回滚 |
 
 ## 7. P3 — Agent Ecosystem
 

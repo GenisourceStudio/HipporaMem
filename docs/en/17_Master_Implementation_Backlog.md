@@ -114,6 +114,8 @@ Metrics include Recall@K, Precision@K, MRR, NDCG, P50/P95, index build time, mem
 
 **EXT-007 Unified Knowledge Retrieval (2026-12-17):** Added `internal/extensions/unified`: `KnowledgeItem` (kind memory|note, id, title, text, score, source, routes, memory/note pointer); `Retriever.Recall` recalls Memories via Core RetrievalService then merges Note passages referencing them (score inherited x0.95, note_link route), sorted by score with kind/id deterministic tie-break. Tests: real Core + Notes store mixed return, provenance fields, raw evidence ahead of commentary, validation.
 
+**EXT-008 Dreaming Extension (2026-12-17):** Added `internal/extensions/dreaming`: `Proposal` (id/scope_id/kind merge|relate|refine|prune/targetIDs/rationale<=500, no raw session) + `Store`: Propose (timestamps set by store), Transition (propose->pause/resume/approve/apply/reject/rollback, illegal transitions rejected), Get/List/Events (audit log). **Suggestions only, no execution**: apply only marks status; real execution belongs to separate Consolidation. Tests: full lifecycle, illegal transitions/duplicates/terminal states, rationale and kind validation.
+
 ## 4. P1/P2 — Memory Intelligence and Lifecycle
 
 | ID | Task | Status | Dependencies | Acceptance criteria |

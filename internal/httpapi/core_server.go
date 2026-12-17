@@ -19,16 +19,14 @@ import (
 // separate from Server so the legacy Event ingestion/runtime remains available
 // until its dedicated cutover stage.
 type CoreServer struct {
-	api        application.API
+	api application.API
 	authorizer Authorizer
-	logger     *slog.Logger
-	metrics    *coreMetrics
+	logger *slog.Logger
+	metrics *coreMetrics
 }
 
 func NewCore(api application.API, authorizer Authorizer, logger *slog.Logger) *CoreServer {
-	if logger == nil {
-		logger = slog.Default()
-	}
+	if logger == nil { logger = slog.Default() }
 	return &CoreServer{api: api, authorizer: authorizer, logger: logger, metrics: &coreMetrics{byRoute: map[string]int64{}}}
 }
 
@@ -52,244 +50,172 @@ func (s *CoreServer) serveCore(w http.ResponseWriter, r *http.Request) {
 	}()
 	switch {
 	case r.URL.Path == "/health":
-		if r.Method != http.MethodGet {
-			writeError(w, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "method not allowed")
-			return
-		}
-		writeJSON(w, http.StatusOK, map[string]string{"status": "ok", "service": "hippora-core"})
+		if r.Method != http.MethodGet { writeError(w,http.StatusMethodNotAllowed,"METHOD_NOT_ALLOWED","method not allowed"); return }
+		writeJSON(w,http.StatusOK,map[string]string{"status":"ok","service":"hippora-core"})
 	case r.URL.Path == "/api/v2/recall":
-		s.handleCoreRecall(w, r)
+		s.handleCoreRecall(w,r)
 	case r.URL.Path == "/api/v2/memories":
-		s.handleCoreMemories(w, r)
-	case strings.HasPrefix(r.URL.Path, "/api/v2/memories/"):
-		s.handleCoreMemory(w, r)
+		s.handleCoreMemories(w,r)
+	case strings.HasPrefix(r.URL.Path,"/api/v2/memories/"):
+		s.handleCoreMemory(w,r)
 	default:
-		http.NotFound(w, r)
+		http.NotFound(w,r)
 	}
 }
 
 type coreCreateMemoryRequest struct {
-	Type       string            `json:"type"`
-	Content    string            `json:"content"`
-	Scope      domain.Scope      `json:"scope"`
-	Importance float64           `json:"importance"`
-	Confidence float64           `json:"confidence"`
-	Tags       []string          `json:"tags"`
-	Entities   []string          `json:"entities"`
-	Metadata   map[string]string `json:"metadata"`
-	SourceRef  string            `json:"source_ref"`
+	Type string `json:"type"`
+	Content string `json:"content"`
+	Scope domain.Scope `json:"scope"`
+	Importance float64 `json:"importance"`
+	Confidence float64 `json:"confidence"`
+	Tags []string `json:"tags"`
+	Entities []string `json:"entities"`
+	Metadata map[string]string `json:"metadata"`
+	SourceRef string `json:"source_ref"`
 }
 
 type coreUpdateMemoryRequest struct {
-	Type       *string            `json:"type"`
-	Content    *string            `json:"content"`
-	Importance *float64           `json:"importance"`
-	Confidence *float64           `json:"confidence"`
-	Tags       *[]string          `json:"tags"`
-	Entities   *[]string          `json:"entities"`
-	Metadata   *map[string]string `json:"metadata"`
-	SourceRef  *string            `json:"source_ref"`
+	Type *string `json:"type"`
+	Content *string `json:"content"`
+	Importance *float64 `json:"importance"`
+	Confidence *float64 `json:"confidence"`
+	Tags *[]string `json:"tags"`
+	Entities *[]string `json:"entities"`
+	Metadata *map[string]string `json:"metadata"`
+	SourceRef *string `json:"source_ref"`
 }
 
 type coreRecallRequest struct {
-	Query                 string `json:"query"`
-	IncludeArchived       bool   `json:"include_archived"`
-	DisableGraphExpansion bool   `json:"disable_graph_expansion"`
-	TopK                  int    `json:"top_k"`
-	CandidateLimit        int    `json:"candidate_limit"`
-	TokenBudget           int    `json:"token_budget"`
-	MaxGraphDepth         int    `json:"max_graph_depth"`
-	MaxNeighborsPerNode   int    `json:"max_neighbors_per_node"`
+	Query string `json:"query"`
+	IncludeArchived bool `json:"include_archived"`
+	DisableGraphExpansion bool `json:"disable_graph_expansion"`
+	TopK int `json:"top_k"`
+	CandidateLimit int `json:"candidate_limit"`
+	TokenBudget int `json:"token_budget"`
+	MaxGraphDepth int `json:"max_graph_depth"`
+	MaxNeighborsPerNode int `json:"max_neighbors_per_node"`
 }
 
-func (s *CoreServer) principal(w http.ResponseWriter, r *http.Request) (Principal, bool) {
-	principal, err := ResolvePrincipal(r.Context(), r, s.authorizer)
-	if err == nil {
-		return principal, true
+func (s *CoreServer) principal(w http.ResponseWriter,r *http.Request)(Principal,bool) {
+	principal,err:=ResolvePrincipal(r.Context(),r,s.authorizer)
+	if err==nil { return principal,true }
+	if errors.Is(err,ErrUnauthenticated) {
+		writeError(w,http.StatusUnauthorized,"UNAUTHENTICATED","authentication required")
+		return Principal{},false
 	}
-	if errors.Is(err, ErrUnauthenticated) {
-		writeError(w, http.StatusUnauthorized, "UNAUTHENTICATED", "authentication required")
-		return Principal{}, false
+	if errors.Is(err,ErrForbidden) {
+		writeError(w,http.StatusForbidden,"FORBIDDEN","caller is not authorized")
+		return Principal{},false
 	}
-	if errors.Is(err, ErrForbidden) {
-		writeError(w, http.StatusForbidden, "FORBIDDEN", "caller is not authorized")
-		return Principal{}, false
-	}
-	s.logger.Warn("HTTP authorization failed", "error", err)
-	writeError(w, http.StatusUnauthorized, "UNAUTHENTICATED", "authentication required")
-	return Principal{}, false
+	s.logger.Warn("HTTP authorization failed","error",err)
+	writeError(w,http.StatusUnauthorized,"UNAUTHENTICATED","authentication required")
+	return Principal{},false
 }
 
-func (s *CoreServer) handleCoreMemories(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost {
-		writeError(w, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "method not allowed")
-		return
-	}
-	principal, ok := s.principal(w, r)
-	if !ok {
-		return
-	}
+func (s *CoreServer) handleCoreMemories(w http.ResponseWriter,r *http.Request) {
+	if r.Method!=http.MethodPost { writeError(w,http.StatusMethodNotAllowed,"METHOD_NOT_ALLOWED","method not allowed"); return }
+	principal,ok:=s.principal(w,r); if !ok { return }
 	var req coreCreateMemoryRequest
-	if err := decodeCoreJSON(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT", "invalid JSON body")
-		return
-	}
-	if !principal.CanWrite(req.Scope) {
-		writeError(w, http.StatusForbidden, "FORBIDDEN", "caller cannot write to this scope")
-		return
-	}
-	result, err := s.api.CreateMemory(r.Context(), coreapp.CreateMemoryInput{
-		Type: req.Type, Content: req.Content, Scope: req.Scope, Importance: req.Importance,
-		Confidence: req.Confidence, Tags: req.Tags, Entities: req.Entities, Metadata: req.Metadata,
-		SourceRef: req.SourceRef, IdempotencyKey: r.Header.Get("Idempotency-Key"),
+	if err:=decodeCoreJSON(r,&req); err!=nil { writeError(w,http.StatusBadRequest,"INVALID_ARGUMENT","invalid JSON body"); return }
+	if !principal.CanWrite(req.Scope) { writeError(w,http.StatusForbidden,"FORBIDDEN","caller cannot write to this scope"); return }
+	result,err:=s.api.CreateMemory(r.Context(),coreapp.CreateMemoryInput{
+		Type:req.Type,Content:req.Content,Scope:req.Scope,Importance:req.Importance,
+		Confidence:req.Confidence,Tags:req.Tags,Entities:req.Entities,Metadata:req.Metadata,
+		SourceRef:req.SourceRef,IdempotencyKey:r.Header.Get("Idempotency-Key"),
 	})
-	if err != nil {
-		s.writeCoreError(w, err, "create memory")
-		return
-	}
-	writeJSON(w, http.StatusCreated, result.Memory)
+	if err!=nil { s.writeCoreError(w,err,"create memory"); return }
+	writeJSON(w,http.StatusCreated,result.Memory)
 }
 
-func (s *CoreServer) handleCoreRecall(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost {
-		writeError(w, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "method not allowed")
-		return
-	}
-	principal, ok := s.principal(w, r)
-	if !ok {
-		return
-	}
+func (s *CoreServer) handleCoreRecall(w http.ResponseWriter,r *http.Request) {
+	if r.Method!=http.MethodPost { writeError(w,http.StatusMethodNotAllowed,"METHOD_NOT_ALLOWED","method not allowed"); return }
+	principal,ok:=s.principal(w,r); if !ok { return }
 	var req coreRecallRequest
-	if err := decodeCoreJSON(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT", "invalid JSON body")
-		return
-	}
-	result, err := s.api.Recall(r.Context(), coreapp.RetrievalInput{
-		Query: req.Query, VisibleScopes: append([]domain.Scope(nil), principal.ReadableScopes...),
-		IncludeArchived: req.IncludeArchived, DisableGraphExpansion: req.DisableGraphExpansion,
-		TopK: req.TopK, CandidateLimit: req.CandidateLimit, TokenBudget: req.TokenBudget,
-		MaxGraphDepth: req.MaxGraphDepth, MaxNeighborsPerNode: req.MaxNeighborsPerNode,
+	if err:=decodeCoreJSON(r,&req); err!=nil { writeError(w,http.StatusBadRequest,"INVALID_ARGUMENT","invalid JSON body"); return }
+	result,err:=s.api.Recall(r.Context(),coreapp.RetrievalInput{
+		Query:req.Query,VisibleScopes:append([]domain.Scope(nil),principal.ReadableScopes...),
+		IncludeArchived:req.IncludeArchived,DisableGraphExpansion:req.DisableGraphExpansion,
+		TopK:req.TopK,CandidateLimit:req.CandidateLimit,TokenBudget:req.TokenBudget,
+		MaxGraphDepth:req.MaxGraphDepth,MaxNeighborsPerNode:req.MaxNeighborsPerNode,
 	})
-	if err != nil {
-		s.writeCoreError(w, err, "recall")
-		return
-	}
-	writeJSON(w, http.StatusOK, result)
+	if err!=nil { s.writeCoreError(w,err,"recall"); return }
+	writeJSON(w,http.StatusOK,result)
 }
 
-func (s *CoreServer) handleCoreMemory(w http.ResponseWriter, r *http.Request) {
-	principal, ok := s.principal(w, r)
-	if !ok {
-		return
-	}
-	path := strings.Trim(strings.TrimPrefix(r.URL.Path, "/api/v2/memories/"), "/")
-	if path == "" || strings.Contains(path, "/") {
-		writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT", "memory id required")
-		return
-	}
-	id := domain.MemoryID(path)
+func (s *CoreServer) handleCoreMemory(w http.ResponseWriter,r *http.Request) {
+	principal,ok:=s.principal(w,r); if !ok { return }
+	path:=strings.Trim(strings.TrimPrefix(r.URL.Path,"/api/v2/memories/"),"/")
+	if path=="" || strings.Contains(path,"/") { writeError(w,http.StatusBadRequest,"INVALID_ARGUMENT","memory id required"); return }
+	id:=domain.MemoryID(path)
 	switch r.Method {
-	case http.MethodGet, http.MethodPatch, http.MethodDelete, http.MethodPost:
+	case http.MethodGet,http.MethodPatch,http.MethodDelete,http.MethodPost:
 	default:
-		writeError(w, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "method not allowed")
+		writeError(w,http.StatusMethodNotAllowed,"METHOD_NOT_ALLOWED","method not allowed")
 		return
 	}
-	memory, err := s.api.GetMemory(r.Context(), id)
-	if err != nil {
-		s.writeCoreError(w, err, "get memory")
-		return
-	}
-	if !principal.CanRead(memory.Scope) {
-		writeError(w, http.StatusNotFound, "MEMORY_NOT_FOUND", "memory not found")
-		return
-	}
+	memory,err:=s.api.GetMemory(r.Context(),id)
+	if err!=nil { s.writeCoreError(w,err,"get memory"); return }
+	if !principal.CanRead(memory.Scope) { writeError(w,http.StatusNotFound,"MEMORY_NOT_FOUND","memory not found"); return }
 	switch r.Method {
 	case http.MethodGet:
-		writeJSON(w, http.StatusOK, memory)
+		writeJSON(w,http.StatusOK,memory)
 	case http.MethodPatch:
-		if !principal.CanWrite(memory.Scope) {
-			writeError(w, http.StatusNotFound, "MEMORY_NOT_FOUND", "memory not found")
-			return
-		}
+		if !principal.CanWrite(memory.Scope) { writeError(w,http.StatusNotFound,"MEMORY_NOT_FOUND","memory not found"); return }
 		var req coreUpdateMemoryRequest
-		if err := decodeCoreJSON(r, &req); err != nil {
-			writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT", "invalid JSON body")
-			return
-		}
-		result, err := s.api.UpdateMemory(r.Context(), id, coreapp.UpdateMemoryInput{
-			Type: req.Type, Content: req.Content, Importance: req.Importance, Confidence: req.Confidence,
-			Tags: req.Tags, Entities: req.Entities, Metadata: req.Metadata, SourceRef: req.SourceRef,
-			IdempotencyKey: r.Header.Get("Idempotency-Key"),
+		if err:=decodeCoreJSON(r,&req); err!=nil { writeError(w,http.StatusBadRequest,"INVALID_ARGUMENT","invalid JSON body"); return }
+		result,err:=s.api.UpdateMemory(r.Context(),id,coreapp.UpdateMemoryInput{
+			Type:req.Type,Content:req.Content,Importance:req.Importance,Confidence:req.Confidence,
+			Tags:req.Tags,Entities:req.Entities,Metadata:req.Metadata,SourceRef:req.SourceRef,
+			IdempotencyKey:r.Header.Get("Idempotency-Key"),
 		})
-		if err != nil {
-			s.writeCoreError(w, err, "update memory")
-			return
-		}
-		writeJSON(w, http.StatusOK, result.Memory)
+		if err!=nil { s.writeCoreError(w,err,"update memory"); return }
+		writeJSON(w,http.StatusOK,result.Memory)
 	case http.MethodDelete:
-		if !principal.CanWrite(memory.Scope) {
-			writeError(w, http.StatusNotFound, "MEMORY_NOT_FOUND", "memory not found")
-			return
-		}
-		result, err := s.api.DeleteMemory(r.Context(), id, r.Header.Get("Idempotency-Key"))
-		if err != nil {
-			s.writeCoreError(w, err, "delete memory")
-			return
-		}
-		writeJSON(w, http.StatusOK, result.Memory)
+		if !principal.CanWrite(memory.Scope) { writeError(w,http.StatusNotFound,"MEMORY_NOT_FOUND","memory not found"); return }
+		result,err:=s.api.DeleteMemory(r.Context(),id,r.Header.Get("Idempotency-Key"))
+		if err!=nil { s.writeCoreError(w,err,"delete memory"); return }
+		writeJSON(w,http.StatusOK,result.Memory)
 	case http.MethodPost:
-		if !principal.CanWrite(memory.Scope) {
-			writeError(w, http.StatusNotFound, "MEMORY_NOT_FOUND", "memory not found")
-			return
-		}
+		if !principal.CanWrite(memory.Scope) { writeError(w,http.StatusNotFound,"MEMORY_NOT_FOUND","memory not found"); return }
 		switch r.URL.Query().Get("action") {
 		case "archive":
-			result, err := s.api.ArchiveMemory(r.Context(), id, r.Header.Get("Idempotency-Key"))
-			if err != nil {
-				s.writeCoreError(w, err, "archive memory")
-				return
-			}
-			writeJSON(w, http.StatusOK, result.Memory)
+			result,err:=s.api.ArchiveMemory(r.Context(),id,r.Header.Get("Idempotency-Key"))
+			if err!=nil { s.writeCoreError(w,err,"archive memory"); return }
+			writeJSON(w,http.StatusOK,result.Memory)
 		case "restore":
-			result, err := s.api.RestoreMemory(r.Context(), id, r.Header.Get("Idempotency-Key"))
-			if err != nil {
-				s.writeCoreError(w, err, "restore memory")
-				return
-			}
-			writeJSON(w, http.StatusOK, result.Memory)
+			result,err:=s.api.RestoreMemory(r.Context(),id,r.Header.Get("Idempotency-Key"))
+			if err!=nil { s.writeCoreError(w,err,"restore memory"); return }
+			writeJSON(w,http.StatusOK,result.Memory)
 		default:
-			writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT", "action must be archive or restore")
+			writeError(w,http.StatusBadRequest,"INVALID_ARGUMENT","action must be archive or restore")
 		}
 	default:
-		writeError(w, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "method not allowed")
+		writeError(w,http.StatusMethodNotAllowed,"METHOD_NOT_ALLOWED","method not allowed")
 	}
 }
 
-func decodeCoreJSON(r *http.Request, target any) error {
-	decoder := json.NewDecoder(r.Body)
+func decodeCoreJSON(r *http.Request,target any) error {
+	decoder:=json.NewDecoder(r.Body)
 	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(target); err != nil {
-		return err
-	}
+	if err:=decoder.Decode(target); err!=nil { return err }
 	var trailing any
-	if err := decoder.Decode(&trailing); !errors.Is(err, io.EOF) {
-		if err == nil {
-			return errors.New("unexpected trailing JSON value")
-		}
+	if err:=decoder.Decode(&trailing); !errors.Is(err,io.EOF) {
+		if err==nil { return errors.New("unexpected trailing JSON value") }
 		return err
 	}
 	return nil
 }
 
-func (s *CoreServer) writeCoreError(w http.ResponseWriter, err error, operation string) {
-	if errors.Is(err, ports.ErrNotFound) {
-		writeError(w, http.StatusNotFound, "MEMORY_NOT_FOUND", "memory not found")
+func (s *CoreServer) writeCoreError(w http.ResponseWriter,err error,operation string) {
+	if errors.Is(err,ports.ErrNotFound) {
+		writeError(w,http.StatusNotFound,"MEMORY_NOT_FOUND","memory not found")
 		return
 	}
-	if errors.Is(err, ports.ErrIdempotencyConflict) {
-		writeError(w, http.StatusConflict, "IDEMPOTENCY_CONFLICT", "idempotency key conflict")
+	if errors.Is(err,ports.ErrIdempotencyConflict) {
+		writeError(w,http.StatusConflict,"IDEMPOTENCY_CONFLICT","idempotency key conflict")
 		return
 	}
-	s.logger.Error("Core HTTP operation failed", "operation", operation, "error", err)
-	writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "operation failed")
+	s.logger.Error("Core HTTP operation failed","operation",operation,"error",err)
+	writeError(w,http.StatusInternalServerError,"INTERNAL_ERROR","operation failed")
 }

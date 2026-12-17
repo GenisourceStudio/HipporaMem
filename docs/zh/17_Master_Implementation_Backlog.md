@@ -116,6 +116,8 @@
 
 **EXT-008 Dreaming Extension（2026-12-17）：** 新增 `internal/extensions/dreaming`：`Proposal`（id/scope_id/kind merge|relate|refine|prune/targetIDs/rationale≤500，无 raw session）+ `Store`：Propose（时间戳由存储设置）、Transition（propose→pause/resume/approve/apply/reject/rollback，非法跃迁拒绝）、Get/List/Events（审计日志）。**只提建议、不执行**：apply 只标记状态，真正执行由独立 Consolidation 完成。测试：完整生命周期、非法跃迁/重复/终态、rationale 与 kind 校验。
 
+**CON-008 Consolidation Lineage（2026-12-17）：** 新增 `internal/consolidation/lineage`：`Record`（derived_memory / source_memories 稳定 ID 列表 / plan_id / fingerprint / operation_type / applied_at）+ append-only `Store`（ByDerived 深拷贝、重复/非法记录拒绝）；`Build` 从 plan fingerprint + decision targets 派生记录。**接入执行链**：`consolidation.application.Options.Lineage` 可选注入 Recorder，`ExecutePlan` 在 Core 执行成功（applied）后记录 lineage（失败不影响主流程语义，错误显式返回）。集成测试：真实 Service 执行后 ByDerived 返回来源+指纹一致的记录。
+
 ## 4. P1/P2 — Memory Intelligence 与 Lifecycle
 
 | ID | 任务 | 状态 | 依赖 | 验收条件 |
@@ -143,7 +145,7 @@
 | CON-005 | Decision History | 未实现 | MEM-005/006 | 决策、依据、替代方案和结果可追踪 |
 | CON-006 | Knowledge Abstraction | 未实现 | CON-003/004 | 多证据抽象模式，保留证据链、防止过度概括 |
 | CON-007 | Memory Network Optimization | 未实现 | CON-002/006 | 冗余关系可识别，优化可评测、可回滚 |
-| CON-008 | Consolidation Lineage | 部分实现/待审计 | CON-002 | 派生结果可追踪输入与操作版本 |
+| CON-008 | Consolidation Lineage | 新增 `internal/consolidation/lineage`（append-only Record：derived←source IDs + plan/fingerprint/operation）+ 接入 Consolidation Service Options.Lineage | CON-002 | 派生结果可追踪输入与操作版本 |
 | CON-009 | Update Proposal Workflow | 未实现 | CON-001/002 | 高风险更新先提案、审批后执行 |
 
 ## 6. P3 — Extensions 与知识表达

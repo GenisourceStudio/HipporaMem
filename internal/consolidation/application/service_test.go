@@ -10,6 +10,7 @@ import (
 	core "hippora/internal/core/domain"
 	coreports "hippora/internal/core/ports"
 	consolidation "hippora/internal/consolidation/domain"
+	"hippora/internal/consolidation/lineage"
 	consolidationports "hippora/internal/consolidation/ports"
 	"hippora/internal/consolidation/adapters/sqliteplan"
 )
@@ -219,4 +220,22 @@ func TestExecutePersistedPlanRecoversWithoutOriginalCallerKey(t *testing.T) {
 		if event.Type == consolidation.PlanEventApplied { seenApplied = true }
 	}
 	if !seenRecovery || !seenApplied { t.Fatalf("missing recovery/applied audit events: %+v",events) }
+}
+
+func TestExecutePlanRecordsLineageWhenRecorderConfigured(t *testing.T) {
+	scope,candidate,_,decision:=fixture()
+	store:=lineage.NewStore()
+	planID:=stablePlanID("lineage-key")
+	plan:=consolidation.Plan{ID:planID,Scope:scope,Candidate:candidate,Decision:decision,CreatedAt:time.Date(2026,12,10,11,0,0,0,time.UTC)}
+	fingerprint,err:=plan.Fingerprint(); if err!=nil { t.Fatal(err) }
+	executor:=&fakeExecutor{result:core.ConsolidationResult{PlanID:planID,Fingerprint:fingerprint,Status:core.ConsolidationApplied,ResultMemoryID:"derived-1",AppliedAt:time.Date(2026,12,10,11,0,0,0,time.UTC)}}
+	service,err:=NewService(&fakeMatcher{},&fakeAdjudicator{decision:decision},executor,Options{
+		MatchLimit:8,MinConfidence:.7,Now:func()time.Time{return time.Date(2026,12,10,11,0,0,0,time.UTC)},Lineage:store,
+	})
+	if err!=nil { t.Fatal(err) }
+	if _,err:=service.ExecutePlan(context.Background(),plan,"lineage-key"); err!=nil { t.Fatal(err) }
+	records,err:=store.ByDerived(context.Background(),"derived-1")
+	if err!=nil || len(records)!=1 { t.Fatalf("lineage = %+v err=%v",records,err) }
+	if records[0].PlanID!=planID || records[0].Fingerprint!=fingerprint { t.Fatalf("lineage record = %+v",records[0]) }
+	if len(records[0].SourceMemories)==0 { t.Fatal("lineage has no source memories") }
 }

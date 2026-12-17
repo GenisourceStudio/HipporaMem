@@ -14,6 +14,7 @@ import (
 	core "hippora/internal/core/domain"
 	coreports "hippora/internal/core/ports"
 	consolidation "hippora/internal/consolidation/domain"
+	"hippora/internal/consolidation/lineage"
 	consolidationports "hippora/internal/consolidation/ports"
 )
 
@@ -30,6 +31,8 @@ type Options struct {
 	Now func() time.Time
 	PlanRepository consolidationports.PlanRepository
 	ExecutionPolicy consolidationports.ExecutionPolicy
+	// Lineage optionally records derived-result provenance (CON-008).
+	Lineage lineage.Recorder
 }
 
 type Result struct {
@@ -44,6 +47,7 @@ type Service struct {
 	options Options
 	plans consolidationports.PlanRepository
 	policy consolidationports.ExecutionPolicy
+	lineage lineage.Recorder
 }
 
 func NewService(matcher consolidationports.Matcher, adjudicator consolidationports.Adjudicator, executor coreports.ConsolidationExecutor, options Options) (*Service, error) {
@@ -55,7 +59,7 @@ func NewService(matcher consolidationports.Matcher, adjudicator consolidationpor
 	if options.MinConfidence == 0 { options.MinConfidence = 0.7 }
 	if options.MinConfidence < 0 || options.MinConfidence > 1 { return nil, errors.New("minimum consolidation confidence must be within [0,1]") }
 	if options.Now == nil { options.Now = time.Now }
-	return &Service{matcher:matcher, adjudicator:adjudicator, executor:executor, options:options, plans:options.PlanRepository, policy:options.ExecutionPolicy}, nil
+	return &Service{matcher:matcher, adjudicator:adjudicator, executor:executor, options:options, plans:options.PlanRepository, policy:options.ExecutionPolicy, lineage:options.Lineage}, nil
 }
 
 // Prepare runs matching and adjudication, then persists and returns an immutable
@@ -183,6 +187,13 @@ func (s *Service) ExecutePlan(ctx context.Context, plan consolidation.Plan, idem
 		if _, err := s.plans.Transition(ctx, plan.ID, consolidation.PlanPrepared, consolidation.PlanApplied, "", execution.AppliedAt); err != nil {
 			return Result{Plan:plan,Execution:execution}, fmt.Errorf("Core execution completed but plan lifecycle update failed; replay the same plan to reconcile: %w", err)
 		}
+	}
+	if s.lineage != nil && execution.Status == core.ConsolidationApplied && execution.ResultMemoryID!="" {
+		sources:=make([]core.MemoryID,0,len(decision.Targets))
+		for _,target:=range decision.Targets { sources=append(sources,target.MemoryID) }
+		record,err:=lineage.Build(plan.ID,fingerprint,string(decision.Action),execution.ResultMemoryID,sources,execution.AppliedAt.Format("2006-01-02T15:04:05.999999999Z07:00"))
+		if err!=nil { return Result{Plan:plan,Execution:execution}, fmt.Errorf("build lineage record: %w",err) }
+		if err:=s.lineage.Append(ctx,record); err!=nil { return Result{Plan:plan,Execution:execution}, fmt.Errorf("record lineage: %w",err) }
 	}
 	return Result{Plan:plan,Execution:execution},nil
 }

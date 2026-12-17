@@ -116,6 +116,8 @@ Metrics include Recall@K, Precision@K, MRR, NDCG, P50/P95, index build time, mem
 
 **EXT-008 Dreaming Extension (2026-12-17):** Added `internal/extensions/dreaming`: `Proposal` (id/scope_id/kind merge|relate|refine|prune/targetIDs/rationale<=500, no raw session) + `Store`: Propose (timestamps set by store), Transition (propose->pause/resume/approve/apply/reject/rollback, illegal transitions rejected), Get/List/Events (audit log). **Suggestions only, no execution**: apply only marks status; real execution belongs to separate Consolidation. Tests: full lifecycle, illegal transitions/duplicates/terminal states, rationale and kind validation.
 
+**CON-008 Consolidation Lineage (2026-12-17):** Added `internal/consolidation/lineage`: `Record` (derived_memory / source_memories stable IDs / plan_id / fingerprint / operation_type / applied_at) + append-only `Store` (ByDerived deep copies, duplicate/invalid record rejection); `Build` derives a record from plan fingerprint + decision targets. **Wired into execution**: optional `consolidation.application.Options.Lineage` Recorder; `ExecutePlan` records lineage after successful Core execution (applied); errors surfaced explicitly. Integration test: real Service execution -> ByDerived returns a record with matching sources and fingerprint.
+
 ## 4. P1/P2 — Memory Intelligence and Lifecycle
 
 | ID | Task | Status | Dependencies | Acceptance criteria |

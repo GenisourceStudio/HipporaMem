@@ -112,6 +112,8 @@
 
 **EXT-006 Notes/Wiki Extension（2026-12-17）：** 新增 `internal/extensions/notes`：`Note`（id/title/markdown/links note IDs/memory_refs Core Memory ID/tags/created_at/updated_at）+ `Store`（CRUD、List、Backlinks、NotesReferencing、深拷贝）+ `Contract`（extension.notes + core.memory.read）。独立内存 Store 不修改 Core 表；Note 没有 raw session 字段。测试：链接/反向链接/Memory 引用/深拷贝/校验/契约。
 
+**EXT-007 Unified Knowledge Retrieval（2026-12-17）：** 新增 `internal/extensions/unified`：`KnowledgeItem`（kind memory|note、id、title、text、score、source、routes、memory/note 指针）；`Retriever.Recall` 用 Core RetrievalService 召回 Memory，再并入引用这些 Memory 的 Note passages（score 继承×0.95，标记 note_link route），按 score 排序（tie 用 kind/id 确定性）。测试：真实 Core + Notes store 的混合返回、来源字段、原文排在注释前、参数校验。
+
 ## 4. P1/P2 — Memory Intelligence 与 Lifecycle
 
 | ID | 任务 | 状态 | 依赖 | 验收条件 |
@@ -152,7 +154,7 @@
 | EXT-004 | Evidence Extension | 新增 `internal/extensions/evidence`（Store + Contract）：证据指针（source_ref/role/credibility/excerpt≤200字符），按 Memory 隔离；禁止复制 Raw Session | EXT-001 | 管理证据、引用和可信度，不复制 Raw Session |
 | EXT-005 | Versioning Extension | 新增 `internal/extensions/versioning`（append-only Snapshot Store + Contract），Snapshot 深拷贝 Core 状态；禁用不影响 Core | EXT-001 | 版本历史与 Core 当前态解耦 |
 | EXT-006 | Notes/Wiki Extension | 新增 `internal/extensions/notes`（Note：Markdown/Links/MemoryRefs/Tags + Store：backlinks/按 Memory 引用 + Contract），独立 Store 不碰 Core 表 | EXT-001/003 | Markdown、链接、Memory 引用和独立生命周期 |
-| EXT-007 | Unified Knowledge Retrieval | 未实现 | EXT-006/RET-007 | Memory 与 Note Passage 统一返回类型和来源 |
+| EXT-007 | Unified Knowledge Retrieval | 新增 `internal/extensions/unified`（KnowledgeItem 统一 Memory/Note 返回类型 + Retriever 合并 recall 与关联 Note passage，带来源） | EXT-006/RET-007 | Memory 与 Note Passage 统一返回类型和来源 |
 | EXT-008 | Dreaming Extension | 未实现 | CON-001..008 | 后台整理建议可审查、暂停和回滚 |
 
 ## 7. P3 — Agent Ecosystem

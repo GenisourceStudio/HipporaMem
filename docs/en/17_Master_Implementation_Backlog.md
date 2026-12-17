@@ -112,6 +112,8 @@ Metrics include Recall@K, Precision@K, MRR, NDCG, P50/P95, index build time, mem
 
 **EXT-006 Notes/Wiki Extension (2026-12-17):** Added `internal/extensions/notes`: `Note` (id/title/markdown/links note IDs/memory_refs Core Memory IDs/tags/created_at/updated_at) + `Store` (CRUD, List, Backlinks, NotesReferencing, deep copies) + `Contract` (extension.notes + core.memory.read). Independent in-memory Store does not modify Core tables; Note has no raw session field. Tests: links/backlinks/Memory refs/deep copy/validation/contract.
 
+**EXT-007 Unified Knowledge Retrieval (2026-12-17):** Added `internal/extensions/unified`: `KnowledgeItem` (kind memory|note, id, title, text, score, source, routes, memory/note pointer); `Retriever.Recall` recalls Memories via Core RetrievalService then merges Note passages referencing them (score inherited x0.95, note_link route), sorted by score with kind/id deterministic tie-break. Tests: real Core + Notes store mixed return, provenance fields, raw evidence ahead of commentary, validation.
+
 ## 4. P1/P2 — Memory Intelligence and Lifecycle
 
 | ID | Task | Status | Dependencies | Acceptance criteria |

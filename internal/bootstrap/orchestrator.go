@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -22,6 +23,7 @@ import (
 	"hippora/internal/adapters/vectorroute"
 	"hippora/internal/storage"
 	piadapter "hippora/internal/agent/adapters/pi"
+	agentregistry "hippora/internal/agent/adapters/registry"
 	agentapp "hippora/internal/agent/application"
 	agentruntime "hippora/internal/agent/runtime"
 	coreapp "hippora/internal/core/application"
@@ -70,6 +72,11 @@ type Config struct {
 	// discovery or implicit default policy is performed.
 	Policies []policycontract.Policy
 	Routes []policyregistry.Route
+
+	// AgentRegistry, when supplied, receives the deterministic Identity for
+	// the configured Pi adapter/source root during Open. It is optional so
+	// existing composition roots are unchanged (AGT-006 runtime wiring).
+	AgentRegistry *agentregistry.Registry
 }
 
 type Orchestrator struct {
@@ -83,6 +90,7 @@ type Orchestrator struct {
 	planRepository *sqliteplan.Repository
 	runtime *agentruntime.Runtime
 	processor *agentapp.RoutedMemoryEventProcessor
+	agentRegistry *agentregistry.Registry
 	closed bool
 	mu sync.RWMutex
 }
@@ -137,6 +145,16 @@ func Open(ctx context.Context,config Config)(*Orchestrator,error) {
 	})
 	if err!=nil { return nil,fmt.Errorf("create Pi Agent Adapter: %w",err) }
 
+	// AGT-006: register the configured Pi instance so AgentID and InstanceID
+	// are available to transports that need stable agent identity.
+	if config.AgentRegistry!=nil {
+		root,err:=filepath.Abs(config.PiSessionDir)
+		if err!=nil { return nil,fmt.Errorf("resolve Pi session dir for Agent registry: %w",err) }
+		if _,err:=config.AgentRegistry.Register(agentregistry.Registration{
+			AgentType:agentregistry.TypePi,AdapterName:piAdapter.Name(),SourceRoot:root,
+		});err!=nil { return nil,fmt.Errorf("register Pi Agent identity: %w",err) }
+	}
+
 	var memories *coreapp.MemoryService
 	if vectorAdapter!=nil {
 		memories=coreapp.NewMemoryService(core,nil,vectorAdapter)
@@ -190,6 +208,7 @@ func Open(ctx context.Context,config Config)(*Orchestrator,error) {
 		planRepository:planRepository,
 		runtime:runtime,
 		processor:processor,
+		agentRegistry:config.AgentRegistry,
 	},nil
 }
 
@@ -453,6 +472,13 @@ func (o *Orchestrator) IngestEvent(ctx context.Context, input application.Ingest
 	created, err := o.processor.ProcessCount(ctx, input.ToSessionEvent())
 	if err != nil { return application.IngestEventResult{}, err }
 	return application.IngestEventResult{EventID: input.EventID, Created: created, Status: "processed"}, nil
+}
+
+// AgentRegistry returns the optional identity registry wired into this
+// composition root (AGT-006). It is nil when the caller did not supply one.
+func (o *Orchestrator) AgentRegistry() *agentregistry.Registry {
+	if o == nil { return nil }
+	return o.agentRegistry
 }
 
 func (o *Orchestrator) Close() error {

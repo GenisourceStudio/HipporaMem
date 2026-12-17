@@ -178,8 +178,8 @@
 | AGT-003 | Claude Code Adapter | 完成 `adapters/claudecode`（只读/增量/来源指纹/conformance） | AGT-002 | 只读解析、增量、来源指纹和 E2E |
 | AGT-004 | Codex Adapter | 完成 `adapters/codex`（只读/增量/来源指纹/conformance） | AGT-002 | 同上 |
 | AGT-005 | Cursor Adapter | 完成 `adapters/cursor`（只读/增量/来源指纹/conformance） | AGT-002 | 同上 |
-| AGT-006 | Agent Identity Registry | 完成 `adapters/registry`（规范 AgentID+实例 ID+session binding）；**bootstrap 运行时接线待单独切片** | AGT-002 | Agent 身份、来源和实例可区分 |
-| AGT-007 | Scope Authorization | 完成 `adapters/authorization.Guard`（api/mcp/retrieval 一致 case matrix）；**现有 handler 接线待单独切片** | AGT-006 | API/MCP/检索入口一致授权，默认拒绝 |
+| AGT-006 | Agent Identity Registry | 完成 `adapters/registry`；**bootstrap 已接线**：`Config.AgentRegistry`→Open 注册 Pi Identity，`Orchestrator.AgentRegistry()` | AGT-002 | Agent 身份、来源和实例可区分 |
+| AGT-007 | Scope Authorization | 完成 `Guard` + `coreadapter`（Core Principal↔Guard 映射）；**CoreServer.WithAuthorizationGuard 可选接入**（nil 保持原 principal 检查），recall/memory GET 等已调用 | AGT-006 | API/MCP/检索入口一致授权，默认拒绝 |
 | AGT-008 | Multi-Agent Concurrency | 待验收 | AGT-006/007 | 并发写入、重复同步和锁竞争无数据损坏 |
 
 ## 8. P4 — Reliability / Security / Operations

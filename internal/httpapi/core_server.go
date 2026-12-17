@@ -2,6 +2,7 @@
 package httpapi
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -24,11 +25,28 @@ type CoreServer struct {
 	authorizer Authorizer
 	logger *slog.Logger
 	metrics *coreMetrics
+	guard CoreGuardFunc
 }
+
+// CoreGuardFunc is an optional authorization hook (AGT-007). It is supplied by
+// the composition root (e.g. via the coreadapter package) and receives the
+// authenticated Principal plus the target Core Scope. A non-nil error must be
+// treated as denied (default deny). When nil, existing principal checks are
+// the only authorization.
+type CoreGuardFunc func(ctx context.Context, entry string, op string, p Principal, target domain.Scope) error
 
 func NewCore(api application.API, authorizer Authorizer, logger *slog.Logger) *CoreServer {
 	if logger == nil { logger = slog.Default() }
 	return &CoreServer{api: api, authorizer: authorizer, logger: logger, metrics: &coreMetrics{byRoute: map[string]int64{}}}
+}
+
+// WithAuthorizationGuard attaches an optional, transport-agnostic scope Guard
+// (AGT-007). It is additive: when nil, existing principal checks remain the
+// authoritative authorization path. Reusing the shared Guard avoids drift
+// between HTTP, MCP and retrieval entry points when a composition root opts in.
+func (s *CoreServer) WithAuthorizationGuard(guard CoreGuardFunc) *CoreServer {
+	if s != nil { s.guard = guard }
+	return s
 }
 
 // ServeHTTP applies request-level observability (structured logs + metrics)
@@ -116,6 +134,18 @@ type coreRecallRequest struct {
 	MaxNeighborsPerNode int `json:"max_neighbors_per_node"`
 }
 
+// guardCheck enforces the optional AGT-007 scope guard. It returns false and
+// writes 403 when denied; nil guard means existing principal checks remain
+// authoritative (backwards compatible).
+func (s *CoreServer) guardCheck(w http.ResponseWriter,r *http.Request,principal Principal,op string,target domain.Scope)bool {
+	if s.guard==nil { return true }
+	if err:=s.guard(r.Context(),"api",op,principal,target);err!=nil {
+		writeError(w,http.StatusForbidden,"FORBIDDEN","scope authorization denied")
+		return false
+	}
+	return true
+}
+
 func (s *CoreServer) principal(w http.ResponseWriter,r *http.Request)(Principal,bool) {
 	principal,err:=ResolvePrincipal(r.Context(),r,s.authorizer)
 	if err==nil { return principal,true }
@@ -152,6 +182,7 @@ func (s *CoreServer) handleCoreRecall(w http.ResponseWriter,r *http.Request) {
 	principal,ok:=s.principal(w,r); if !ok { return }
 	var req coreRecallRequest
 	if err:=decodeCoreJSON(r,&req); err!=nil { writeError(w,http.StatusBadRequest,"INVALID_ARGUMENT","invalid JSON body"); return }
+	for _,scope:=range principal.ReadableScopes { if !s.guardCheck(w,r,principal,"read",scope) { return } }
 	result,err:=s.api.Recall(r.Context(),coreapp.RetrievalInput{
 		Query:req.Query,VisibleScopes:append([]domain.Scope(nil),principal.ReadableScopes...),
 		IncludeArchived:req.IncludeArchived,DisableGraphExpansion:req.DisableGraphExpansion,
@@ -199,6 +230,7 @@ func (s *CoreServer) handleCoreMemory(w http.ResponseWriter,r *http.Request) {
 	memory,err:=s.api.GetMemory(r.Context(),id)
 	if err!=nil { s.writeCoreError(w,err,"get memory"); return }
 	if !principal.CanRead(memory.Scope) { writeError(w,http.StatusNotFound,"MEMORY_NOT_FOUND","memory not found"); return }
+	if r.Method!=http.MethodGet { if !s.guardCheck(w,r,principal,"write",memory.Scope) { return } } else { if !s.guardCheck(w,r,principal,"read",memory.Scope) { return } }
 	switch r.Method {
 	case http.MethodGet:
 		writeJSON(w,http.StatusOK,memory)

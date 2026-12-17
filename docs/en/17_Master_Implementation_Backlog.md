@@ -131,61 +131,86 @@ Metrics include Recall@K, Precision@K, MRR, NDCG, P50/P95, index build time, mem
 | ID | Task | Status | Dependencies | Acceptance criteria |
 |---|---|---|---|---|
 | MEM-001 | Extraction Quality Evaluation | Added `internal/extractionquality` harness + `cmd/eval-extraction-quality` (precision/recall/F1/hallucination/omission/type accuracy); **no human-labeled dataset yet**, no live evaluation | PIPE-003 | Labeled set for precision, recall, hallucination, omissions |
-| MEM-002 | Classification/Type Evolution | Complete `internal/memoryintel/typeevolution` (13 canonical types + aliases + explicit evolution rules + tests) || MEM-003 | Deduplication/False-Merge Evaluation | Complete `memoryintel.EvaluateDedup` + `memoryquality.EvaluateDedupDataset` (9 labeled cases, false-merge guards, P/R/F1) || MEM-004 | Semantic Conflict Resolution | Complete `memoryintel.DetectConflicts`+`BuildConflictRequest` (both sides/evidence preserved, no silent overwrite, human review outcome) || MEM-005 | Memory Versioning | Audited `extensions/versioning` (append-only/strict versions/RecordFromCore) + added `memoryintel.HistoryReader` (read-only/rollback plan) || MEM-006 | Temporal Fact Management | Audited Core AsOf/valid_from/valid_until; added `memoryintel.ValidateValidityWindow`/`ResolveCurrentFacts` || MEM-007 | Reinforcement/Confidence Update | Not implemented | MEM-001/004 | Update confidence from evidence without naïve duplicate counting |
-| MEM-008 | Decay/Expiration | Not implemented | MEM-006 | Separate retrieval decay from factual expiration |
-| MEM-009 | Forgetting/Deletion Propagation | Partial/needs audit | MEM-005/INF-004 | Delete canonical data, FTS, Vector, caches, relations, derived content |
-| MEM-010 | Source Attribution/Evidence | Complete `memoryintel.ValidateSourceRef`/`AuditSourceRefs` + `memoryquality.AuditSourceAttribution` (path/token leak rejection) || MEM-011 | Memory Quality Scoring | Not implemented | MEM-001/004/010 | Explainable dimensions and offline evaluation; not LLM self-rating alone |
+| MEM-002 | Classification/Type Evolution | Complete `internal/memoryintel/typeevolution` (13 canonical types + aliases + explicit evolution rules + tests) | MEM-001 | Type boundaries, unknown types, evolution tests |
+| MEM-003 | Deduplication/False-Merge Evaluation | Complete `memoryintel.EvaluateDedup` + `memoryquality.EvaluateDedupDataset` (9 labeled cases, false-merge guards, P/R/F1) | MEM-001 | Merge paraphrases without merging similar but distinct facts |
+| MEM-004 | Semantic Conflict Resolution | Complete `memoryintel.DetectConflicts`+`BuildConflictRequest` (both sides/evidence preserved, no silent overwrite, human review outcome) | MEM-001/003 | Detect conflicts, preserve evidence, support review |
+| MEM-005 | Memory Versioning | Audited `extensions/versioning` (append-only/strict versions/RecordFromCore) + added `memoryintel.HistoryReader` (read-only/rollback plan) | MEM-004 | Trace history, before/after versions, provenance, rollback |
+| MEM-006 | Temporal Fact Management | Audited Core AsOf/valid_from/valid_until; added `memoryintel.ValidateValidityWindow`/`ResolveCurrentFacts` | MEM-005 | Explicit time semantics and correct current-fact resolution |
+| MEM-007 | Reinforcement/Confidence Update | Complete `internal/memoryconfidence.Update` (evidence-ID dedup, saturating support/contradiction update); unit tests | MEM-001/004 | Update confidence from evidence without naive duplicate counting |
+| MEM-008 | Decay/Expiration | `RetrievalInput.RecencyHalfLifeDays>0` enables exponential recency decay (default off, ordering unchanged); AsOf as reference; tests show old facts demoted but not removed | MEM-006 | Separate retrieval decay from factual expiration |
+| MEM-009 | Forgetting/Deletion Propagation | Fixed: Delete removes the Memory's relations in the same transaction (previously dangling); FTS trigger + Vector DeleteMemory already existed | MEM-005/INF-004 | Delete canonical data, FTS, Vector, caches, relations, derived content |
+| MEM-010 | Source Attribution/Evidence | Complete `memoryintel.ValidateSourceRef`/`AuditSourceRefs` + `memoryquality.AuditSourceAttribution` (path/token leak rejection) | PIPE-005 | Traceable provenance and explicit evidence trust/reference boundaries |
+| MEM-011 | Memory Quality Scoring | Complete `internal/memoryquality` (5 deterministic dimensions + signals + Aggregate) + `cmd/core-memory-quality`; real 4334 mean 0.796, low_quality 0 | MEM-001/004/010 | Explainable dimensions and offline evaluation; not LLM self-rating alone |
 
 ## 5. P2 — Consolidation and Knowledge Evolution
 
 | ID | Task | Status | Dependencies | Acceptance criteria |
 |---|---|---|---|---|
-| CON-001 | Consolidation Planner | Complete `consolidation/audit.AssertPlannerContract` (real Service: immutable/fingerprint/idempotent/order-invariant) || CON-002 | Consolidation Executor | Complete `consolidation/audit.AssertExecutorContract`+`ValidateCoreRequest` (approval/transactional/idempotent/stale replay) || CON-003 | Experience Extraction | Incomplete | CON-001 | Extract experience across sessions with provenance |
-| CON-004 | Project Summary | Complete `consolidation/summary` (source refs + incremental fingerprint equal to full rebuild + source-drift Verify) || CON-005 | Decision History | Not implemented | MEM-005/006 | Trace decisions, rationale, alternatives, outcomes |
-| CON-006 | Knowledge Abstraction | Not implemented | CON-003/004 | Abstract patterns while preserving lineage and avoiding overgeneralization |
-| CON-007 | Memory Network Optimization | Complete `consolidation/optimization` (redundant/symmetric/weak relation analysis + evaluable Batch + rollback Proposal, no destructive execution) || CON-008 | Consolidation Lineage | Partial/needs audit | CON-002 | Trace derived results to inputs and operation version |
-| CON-009 | Update Proposal Workflow | Not implemented | CON-001/002 | Propose high-risk changes for approval before execution |
+| CON-001 | Consolidation Planner | Complete `consolidation/audit.AssertPlannerContract` (real Service: immutable/fingerprint/idempotent/order-invariant) | MEM-003/004 | Reviewable, traceable candidate plans |
+| CON-002 | Consolidation Executor | Complete `consolidation/audit.AssertExecutorContract`+`ValidateCoreRequest` (approval/transactional/idempotent/stale replay) | CON-001 | Idempotency, transactions, recovery, human approval |
+| CON-003 | Experience Extraction | Complete `internal/consolidation/experience` (cross >=2-session independent Observations -> Experience with source_refs/memory_refs/session_ids) | CON-001 | Extract experience across sessions with provenance |
+| CON-004 | Project Summary | Complete `consolidation/summary` (source refs + incremental fingerprint equal to full rebuild + source-drift Verify) | CON-003 | Source-grounded summaries with incremental updates |
+| CON-005 | Decision History | Complete `internal/consolidation/decisions` (append-only Record + Store: ByScope/Supersede) | MEM-005/006 | Trace decisions, rationale, alternatives, outcomes |
+| CON-006 | Knowledge Abstraction | Added `internal/consolidation/abstraction` (Derive: multi independent evidence + evidence chain + over-generalization guard; Verify) | CON-003/004 | Abstract patterns while preserving lineage and avoiding overgeneralization |
+| CON-007 | Memory Network Optimization | Complete `consolidation/optimization` (redundant/symmetric/weak relation analysis + evaluable Batch + rollback Proposal, no destructive execution) | CON-002/006 | Detect redundant relations; evaluate and roll back |
+| CON-008 | Consolidation Lineage | Complete `internal/consolidation/lineage` (append-only Record: derived<-source IDs, plan fingerprint, operation) + wired Options.Lineage | CON-002 | Trace derived results to inputs and operation version |
+| CON-009 | Update Proposal Workflow | Added `internal/consolidation/proposal` (risk classification + Proposal Store + Gate ExecutionPolicy: medium/high need proposal with matching fingerprint + approval) | CON-001/002 | Propose high-risk changes for approval before execution |
 
 ## 6. P3 — Extensions and Knowledge Representation
 
 | ID | Task | Status | Dependencies | Acceptance criteria |
 |---|---|---|---|---|
-| EXT-001 | Extension Contract | Not implemented | Stable Core API | Capability, dependency, lifecycle, error contracts |
-| EXT-002 | Static Extension Registry | Not implemented | EXT-001 | Explicit registration and dependency validation; no dynamic Go Plugin |
-| EXT-003 | Extension Migration Isolation | Not implemented | EXT-001 | Independent schema/migrations; disabled Extension does not block Core |
-| EXT-004 | Evidence Extension | Not implemented/boundary needs audit | EXT-001 | Evidence, references, trust without copying Raw Sessions |
-| EXT-005 | Versioning Extension | Not implemented/boundary needs audit | EXT-001 | Version history decoupled from Core current state |
-| EXT-006 | Notes/Wiki Extension | Not implemented | EXT-001/003 | Markdown, links, Memory references, independent lifecycle |
-| EXT-007 | Unified Knowledge Retrieval | Not implemented | EXT-006/RET-007 | Unified typed Memory and Note Passage results with provenance |
-| EXT-008 | Dreaming Extension | Not implemented | CON-001..008 | Reviewable, pausable, reversible background maintenance |
+| EXT-001 | Extension Contract | Added `internal/extensions.Contract`: ID/Version/Capabilities/Requires/Lifecycle + Validate | Stable Core API | Capability, dependency, lifecycle, error contracts |
+| EXT-002 | Static Extension Registry | Added `internal/extensions.Registry`: static registration, duplicate/missing-dep/cycle checks, ordered Start/Stop, disabled does not block Core; no dynamic plugin | EXT-001 | Explicit registration and dependency validation; no dynamic Go Plugin |
+| EXT-003 | Extension Migration Isolation | Added `internal/extensions.RunMigrations`/`ExtensionVersion` (per-extension ledger `extension_migrations_<id>`, transactional/idempotent, disabled not migrated) | EXT-001 | Independent schema/migrations; disabled Extension does not block Core |
+| EXT-004 | Evidence Extension | Added `internal/extensions/evidence` (Store + Contract): evidence pointers (source_ref/role/credibility/excerpt<=200) isolated per Memory; no Raw Session copy | EXT-001 | Evidence, references, trust without copying Raw Sessions |
+| EXT-005 | Versioning Extension | Added `internal/extensions/versioning` (append-only Snapshot Store + Contract), snapshots deep-copy Core state; disabled does not block Core | EXT-001 | Version history decoupled from Core current state |
+| EXT-006 | Notes/Wiki Extension | Added `internal/extensions/notes` (Note: Markdown/Links/MemoryRefs/Tags + Store: backlinks/by-Memory refs + Contract), independent store, no Core table changes | EXT-001/003 | Markdown, links, Memory references, independent lifecycle |
+| EXT-007 | Unified Knowledge Retrieval | Added `internal/extensions/unified` (KnowledgeItem unified Memory/Note type + Retriever merging recall with linked Note passages, with provenance) | EXT-006/RET-007 | Unified typed Memory and Note Passage results with provenance |
+| EXT-008 | Dreaming Extension | Added `internal/extensions/dreaming` (Proposal + Store: propose/pause/resume/approve/apply/reject/rollback + event log; suggestions only, no execution) | CON-001..008 | Reviewable, pausable, reversible background maintenance |
 
 ## 7. P3 — Agent Ecosystem
 
 | ID | Task | Status | Dependencies | Acceptance criteria |
 |---|---|---|---|---|
 | AGT-001 | Pi Adapter production acceptance | Awaiting live acceptance | PIPE-003 | Real directory, incremental reads, rewrite detection, resume |
-| AGT-002 | Adapter Contract conformance suite | Complete `internal/agent/conformance.Run` (Pi + 3 new adapters full contract tests) || AGT-003 | Claude Code Adapter | Complete `adapters/claudecode` (read-only/incremental/source fingerprint/conformance) || AGT-004 | Codex Adapter | Complete `adapters/codex` (read-only/incremental/source fingerprint/conformance) || AGT-005 | Cursor Adapter | Complete `adapters/cursor` (read-only/incremental/source fingerprint/conformance) || AGT-006 | Agent Identity Registry | Complete `adapters/registry` (canonical AgentID + instance ID + session binding); **bootstrap runtime wiring pending** || AGT-007 | Scope Authorization | Complete `adapters/authorization.Guard` (consistent case matrix for api/mcp/retrieval); **existing handler wiring pending** || AGT-008 | Multi-Agent Concurrency | Awaiting acceptance | AGT-006/007 | Concurrent writes, duplicate sync, lock contention do not corrupt data |
+| AGT-002 | Adapter Contract conformance suite | Complete `internal/agent/conformance.Run` (Pi + 3 new adapters full contract tests) | AGT-001 | Shared contract tests for new Adapters |
+| AGT-003 | Claude Code Adapter | Complete `adapters/claudecode` (read-only/incremental/source fingerprint/conformance) | AGT-002 | Read-only parsing, incremental sync, source fingerprint, E2E |
+| AGT-004 | Codex Adapter | Complete `adapters/codex` (read-only/incremental/source fingerprint/conformance) | AGT-002 | Same acceptance |
+| AGT-005 | Cursor Adapter | Complete `adapters/cursor` (read-only/incremental/source fingerprint/conformance) | AGT-002 | Same acceptance |
+| AGT-006 | Agent Identity Registry | Complete `adapters/registry`; **wired into bootstrap**: `Config.AgentRegistry` -> Open registers Pi Identity, `Orchestrator.AgentRegistry()` | AGT-002 | Distinguish Agent identity, source, and instance |
+| AGT-007 | Scope Authorization | Complete `Guard` + `coreadapter` (Core Principal<->Guard mapping); **optional CoreServer.WithAuthorizationGuard** (nil keeps existing principal checks); called in recall/memory handlers | AGT-006 | Consistent authorization across API/MCP/retrieval; deny by default |
+| AGT-008 | Multi-Agent Concurrency | Awaiting acceptance | AGT-006/007 | Concurrent writes, duplicate sync, lock contention do not corrupt data |
 
 ## 8. P4 — Reliability, Security, and Operations
 
 | ID | Task | Status | Dependencies | Acceptance criteria |
 |---|---|---|---|---|
-| INF-001 | Backup/Restore | Needs audit | Schemas stable | Consistent backup, restore drill, checksum, version docs |
-| INF-002 | Migration Failure Recovery | Complete `internal/ops.SimulateInterruptedMigration` (v1..v4 interruption/replay/backup-rollback tests) || INF-003 | Integrity Audit | Not implemented | Core schema | Detect orphan relations, index drift, provenance/version inconsistencies |
-| INF-004 | Derived Index Rebuild/Repair | Partial | RET-002/MEM-009 | Rebuild FTS/Vector; deleted data never reappears |
-| INF-005 | Worker Retry/Crash Recovery | Complete `internal/ops.LeaseManager`+`IdempotencyLedger` (fence/expiry/backoff/shutdown/at-least-once replay) || INF-006 | Concurrency/Long-running Stress | Complete `internal/ops.RunStress`+`cmd/core-stress` (temp DB concurrent read/write/race/lock report; real DB cannot be opened) || INF-007 | Observability | Partial/needs audit | PIPE-007 | Structured logs, metrics, traces, default redaction |
-| INF-008 | Embedding Model Migration | Not implemented | RET-002 | Namespace isolation, rebuild, cutover, rollback |
-| INF-009 | Sensitive Data Policy | Complete `internal/ops` redaction/scan (Trace+HTTP field allow-list/raw-route rejection/provider sanitization); runtime wiring pending || INF-010 | Export/Data Portability | Not implemented | INF-001 | Export canonical memories, provenance references, relations |
+| INF-001 | Backup/Restore | Added Core `sqlitecore.BackupTo`/`VerifyBackup`/`RestoreBackup` + `cmd/core-backup` (VACUUM INTO, schema 5, 4334); real backup + temp restore drill passed | Schemas stable | Consistent backup, restore drill, checksum, version docs |
+| INF-002 | Migration Failure Recovery | Complete `internal/ops.SimulateInterruptedMigration` (v1..v4 interruption/replay/backup-rollback tests) | INF-001 | Interruption, replay, rollback/recovery tests |
+| INF-003 | Integrity Audit | Complete `sqlitecore.AuditIntegrity` + `cmd/core-integrity-audit` (orphan relations/ops, FTS/vector drift, revision, SQLite integrity/FK); real DB OK | Core schema | Detect orphan relations, index drift, provenance/version inconsistencies |
+| INF-004 | Derived Index Rebuild/Repair | Vector `Rebuild` existed; added `sqlitecore.RebuildFTS` + `cmd/core-fts-repair` (rebuild memory_fts from canonical memories; deleted never re-added) | RET-002/MEM-009 | Rebuild FTS/Vector; deleted data never reappears |
+| INF-005 | Worker Retry/Crash Recovery | Complete `internal/ops.LeaseManager`+`IdempotencyLedger` (fence/expiry/backoff/shutdown/at-least-once replay) | CON-002 | Explicit leases, retries, idempotency, shutdown semantics |
+| INF-006 | Concurrency/Long-running Stress | Complete `internal/ops.RunStress`+`cmd/core-stress` (temp DB concurrent read/write/race/lock report; real DB cannot be opened) | AGT-008 | Race, lock contention, long-running, recovery report |
+| INF-007 | Observability | Core HTTP adds request structured logs + metrics (route label/status/latency, redacted) + MetricsSnapshot | PIPE-007 | Structured logs, metrics, traces, default redaction |
+| INF-008 | Embedding Model Migration | `sqlitevector.ListModels`/`DeleteModel` + `cmd/core-vector-migrate` (isolated namespace delete; real DB lists single nomic-embed-text namespace) | RET-002 | Namespace isolation, rebuild, cutover, rollback |
+| INF-009 | Sensitive Data Policy | Complete `internal/ops` redaction/scan (Trace+HTTP field allow-list/raw-route rejection/provider sanitization); runtime wiring pending | PIPE-002 | Tested filtering, log redaction, provider-send boundaries |
+| INF-010 | Export/Data Portability | Complete `sqlitecore.ExportMemories`/`ExportRelations` + `cmd/core-export` (JSONL memories with source_refs/valid time + relations + manifest); real 4334 export | INF-001 | Export canonical memories, provenance references, relations |
 | INF-011 | Local Data Protection | ADR required | ADR | Threat model and plan for local DB, credentials, backups |
 
 ## 9. P4 — Runtime and Productization
 
 | ID | Task | Status | Dependencies | Acceptance criteria |
 |---|---|---|---|---|
-| RUN-001 | New Core HTTP Runtime cutover | Partial/incomplete | PIPE-007/AGT-007 | All HTTP APIs use new Core Application |
-| RUN-002 | New Core MCP Runtime cutover | Partial/incomplete | PIPE-007/AGT-007 | MCP tools, authorization, errors, clients accepted |
-| RUN-003 | Legacy Runtime retirement | Not implemented | RUN-001/002 | Legacy capability replacement, client migration, separate Breaking Change approval |
-| UX-001 | Memory Inspector | Complete `cmd/core-inspector` (Core-backed strictly read-only: list/show/get/search, bounded content) || UX-002 | Memory Explorer | Complete `cmd/core-explorer` (JSON paging/filtering/scope/entity/relation samples, bounded content) || UX-003 | Retrieval Debugger | Complete `cmd/core-retrieval-debug` (SearchTraced content-free trace + leak assertion) || UX-004 | Configuration Diagnostics | Complete `cmd/core-diagnostics` (offline config/DB/credential/cutover/extension checks, optional -network) || UX-005 | Installation/Upgrade | Complete `cmd/core-upgrade status|check-migration` (read-only evidence + copy migration check; live DB not written) || UX-006 | Release/Changelog | Complete `cmd/core-release manifest|changelog` (git+schema+checksum deterministic output) |
+| RUN-001 | New Core HTTP Runtime cutover | Added Core IngestEvent seam: `POST /api/v2/events/ingest` + `hippora_core_ingest_event`; audit: all 6 v1 routes have Core equivalents (schema differs; client migration pending); no cutover performed | PIPE-007/AGT-007 | All HTTP APIs use new Core Application |
+| RUN-002 | New Core MCP Runtime cutover | Added `hippora_core_ingest_event` (scope-authorized); all 6 legacy tools have Core equivalents; client compatibility acceptance still missing, no cutover | PIPE-007/AGT-007 | MCP tools, authorization, errors, clients accepted |
+| RUN-003 | Legacy Runtime retirement | Added `internal/cutover.RetirementGate`: Core parity OK; **client migration + Breaking Change approval are external decisions, unmet**; legacy kept | RUN-001/002 | Legacy capability replacement, client migration, separate Breaking Change approval |
+| UX-001 | Memory Inspector | Complete `cmd/core-inspector` (Core-backed strictly read-only: list/show/get/search, bounded content) | Core API | Inspect memories, provenance, status, versions |
+| UX-002 | Memory Explorer | Complete `cmd/core-explorer` (JSON paging/filtering/scope/entity/relation samples, bounded content) | Graph API | Browse entities, relations, scopes |
+| UX-003 | Retrieval Debugger | Complete `cmd/core-retrieval-debug` (SearchTraced content-free trace + leak assertion) | RET-006 | Explain recall, filters, fusion, reranking |
+| UX-004 | Configuration Diagnostics | Complete `cmd/core-diagnostics` (offline config/DB/credential/cutover/extension checks, optional -network) | PIPE-007 | Diagnose Gateway, models, Embedding, DB, Adapters |
+| UX-005 | Installation/Upgrade | Complete `cmd/core-upgrade status|check-migration` (read-only evidence + copy migration check; live DB not written)
+| UX-006 | Release/Changelog | Complete `cmd/core-release manifest|changelog` (git+schema+checksum deterministic output) |
 ## 10. ADR — Decisions Required
 
 | ADR | Topic | Recommendation |

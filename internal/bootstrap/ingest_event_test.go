@@ -5,9 +5,11 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"testing"
 
+	agentregistry "hippora/internal/agent/adapters/registry"
 	"hippora/internal/application"
 	"hippora/internal/core/domain"
 	"hippora/internal/domainpolicy/builtin/project"
@@ -72,4 +74,53 @@ func TestOrchestratorIngestEvent(t *testing.T) {
 	if len(memories[0].CanonicalSourceRefs()) == 0 {
 		t.Fatal("ingested memory has no source ref")
 	}
+}
+
+func TestOpenRegistersPiAgentIdentityWhenRegistryConfigured(t *testing.T) {
+	ctx := context.Background()
+	root := t.TempDir()
+	sessionDir := filepath.Join(root, "sessions")
+	if err := os.MkdirAll(sessionDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	agentReg := agentregistry.New()
+	o, err := Open(ctx, Config{
+		DatabasePath: filepath.Join(root, "core.db"), PiSessionDir: sessionDir,
+		LLMBaseURL: "http://127.0.0.1:1", LLMToken: "t", LLMModel: "m",
+		EmbeddingProvider: "lexvec",
+		Policies:          []policycontract.Policy{mustProjectPolicy(t, "/workspace/ingest")},
+		Routes:            []registry.Route{{PolicyName: "project_development", AgentID: "pi", WorkspacePath: "/workspace/ingest"}},
+		AgentRegistry:     agentReg,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer o.Close()
+	if o.AgentRegistry() != agentReg {
+		t.Fatal("registry not exposed by orchestrator")
+	}
+	abs, _ := filepath.Abs(sessionDir)
+	want, err := agentregistry.InstanceIDFor(agentregistry.TypePi, abs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	instanceID, ok := agentReg.InstanceFor(agentregistry.TypePi, abs)
+	if !ok || instanceID != want {
+		t.Fatalf("registered instance = %s ok=%v want %s", instanceID, ok, want)
+	}
+	identity, ok := agentReg.Resolve(instanceID)
+	canonical, err := agentregistry.CanonicalRoot(abs)
+	if err != nil { t.Fatal(err) }
+	if !ok || identity.AgentID != "pi" || identity.SourceRoot != canonical {
+		t.Fatalf("identity = %+v ok=%v canonical=%s", identity, ok, canonical)
+	}
+}
+
+func mustProjectPolicy(t *testing.T, workspace string) policycontract.Policy {
+	t.Helper()
+	p, err := project.NewWorkspaceMapped(map[string]string{workspace: "project-wired"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return p
 }

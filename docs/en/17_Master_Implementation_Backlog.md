@@ -110,6 +110,8 @@ Metrics include Recall@K, Precision@K, MRR, NDCG, P50/P95, index build time, mem
 
 **EXT-005 Versioning Extension (2026-12-17):** Added `internal/extensions/versioning`: `Snapshot` (id/memory_id/version/type/content/importance/confidence/tags/entities/metadata/source_ref/recorded_at/change_note) + append-only `Store` (per-Memory, strictly increasing versions, duplicate snapshot id rejected; History/Latest return deep copies); `RecordFromCore` captures a snapshot of Core Memory's current state, `Contract` declares extension.versioning + core.memory.read. **Decoupling verified**: after the Core Memory is mutated, recorded Snapshots are unchanged. Tests: append-only order, duplicate/non-increasing version rejection, deep-copy decoupling, contract capability.
 
+**EXT-006 Notes/Wiki Extension (2026-12-17):** Added `internal/extensions/notes`: `Note` (id/title/markdown/links note IDs/memory_refs Core Memory IDs/tags/created_at/updated_at) + `Store` (CRUD, List, Backlinks, NotesReferencing, deep copies) + `Contract` (extension.notes + core.memory.read). Independent in-memory Store does not modify Core tables; Note has no raw session field. Tests: links/backlinks/Memory refs/deep copy/validation/contract.
+
 ## 4. P1/P2 — Memory Intelligence and Lifecycle
 
 | ID | Task | Status | Dependencies | Acceptance criteria |

@@ -110,6 +110,8 @@
 
 **EXT-005 Versioning Extension（2026-12-17）：** 新增 `internal/extensions/versioning`：`Snapshot`（id/memory_id/version/type/content/importance/confidence/tags/entities/metadata/source_ref/recorded_at/change_note）+ append-only `Store`（按 Memory 分组、版本严格递增、重复 snapshot id 拒绝；History/Latest 返回深拷贝）；`RecordFromCore` 从 Core Memory 当前态捕获快照，`Contract` 声明 extension.versioning + core.memory.read。**解耦验证**：Core Memory 之后被修改，已记录 Snapshot 不变。测试：append-only 顺序、重复/非递增版本拒绝、深拷贝解耦、契约 capability。
 
+**EXT-006 Notes/Wiki Extension（2026-12-17）：** 新增 `internal/extensions/notes`：`Note`（id/title/markdown/links note IDs/memory_refs Core Memory ID/tags/created_at/updated_at）+ `Store`（CRUD、List、Backlinks、NotesReferencing、深拷贝）+ `Contract`（extension.notes + core.memory.read）。独立内存 Store 不修改 Core 表；Note 没有 raw session 字段。测试：链接/反向链接/Memory 引用/深拷贝/校验/契约。
+
 ## 4. P1/P2 — Memory Intelligence 与 Lifecycle
 
 | ID | 任务 | 状态 | 依赖 | 验收条件 |
@@ -149,7 +151,7 @@
 | EXT-003 | Extension Migration Isolation | 新增 `internal/extensions.RunMigrations`/`ExtensionVersion`（每扩展独立 ledger `extension_migrations_<id>`，事务/idempotent，禁用不迁移）；缺依赖/重复版本校验 | EXT-001 | 独立 Schema/Migration，禁用扩展不阻塞 Core |
 | EXT-004 | Evidence Extension | 新增 `internal/extensions/evidence`（Store + Contract）：证据指针（source_ref/role/credibility/excerpt≤200字符），按 Memory 隔离；禁止复制 Raw Session | EXT-001 | 管理证据、引用和可信度，不复制 Raw Session |
 | EXT-005 | Versioning Extension | 新增 `internal/extensions/versioning`（append-only Snapshot Store + Contract），Snapshot 深拷贝 Core 状态；禁用不影响 Core | EXT-001 | 版本历史与 Core 当前态解耦 |
-| EXT-006 | Notes/Wiki Extension | 未实现 | EXT-001/003 | Markdown、链接、Memory 引用和独立生命周期 |
+| EXT-006 | Notes/Wiki Extension | 新增 `internal/extensions/notes`（Note：Markdown/Links/MemoryRefs/Tags + Store：backlinks/按 Memory 引用 + Contract），独立 Store 不碰 Core 表 | EXT-001/003 | Markdown、链接、Memory 引用和独立生命周期 |
 | EXT-007 | Unified Knowledge Retrieval | 未实现 | EXT-006/RET-007 | Memory 与 Note Passage 统一返回类型和来源 |
 | EXT-008 | Dreaming Extension | 未实现 | CON-001..008 | 后台整理建议可审查、暂停和回滚 |
 

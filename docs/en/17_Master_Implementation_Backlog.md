@@ -173,7 +173,7 @@ Metrics include Recall@K, Precision@K, MRR, NDCG, P50/P95, index build time, mem
 
 | ID | Task | Status | Dependencies | Acceptance criteria |
 |---|---|---|---|---|
-| AGT-001 | Pi Adapter production acceptance | Awaiting live acceptance | PIPE-003 | Real directory, incremental reads, rewrite detection, resume |
+| AGT-001 | Pi Adapter production acceptance | Live-accepted via PIPE-003/004: 13 real sessions -> 4334 Memories; adapter tests cover incremental/rewrite detection (fingerprint)/read-only source | PIPE-003 | Real directory, incremental reads, rewrite detection, resume |
 | AGT-002 | Adapter Contract conformance suite | Complete `internal/agent/conformance.Run` (Pi + 3 new adapters full contract tests) | AGT-001 | Shared contract tests for new Adapters |
 | AGT-003 | Claude Code Adapter | Complete `adapters/claudecode` (read-only/incremental/source fingerprint/conformance) | AGT-002 | Read-only parsing, incremental sync, source fingerprint, E2E |
 | AGT-004 | Codex Adapter | Complete `adapters/codex` (read-only/incremental/source fingerprint/conformance) | AGT-002 | Same acceptance |

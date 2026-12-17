@@ -173,7 +173,7 @@
 
 | ID | 任务 | 状态 | 依赖 | 验收条件 |
 |---|---|---|---|---|
-| AGT-001 | Pi Adapter 生产验收 | 待真实验收 | PIPE-003 | 真实目录、增量、改写检测、断点续跑通过 |
+| AGT-001 | Pi Adapter 生产验收 | 已真实验收（PIPE-003/004）：13 真实 Sessions→4334 Memory；adapter 测试覆盖增量/改写检测（fingerprint）/只读源文件 | PIPE-003 | 真实目录、增量、改写检测、断点续跑通过 |
 | AGT-002 | Adapter Contract Conformance Suite | 完成 `internal/agent/conformance.Run`（Pi+3 新 Adapter 全量契约测试） | AGT-001 | 新 Adapter 共用契约测试 |
 | AGT-003 | Claude Code Adapter | 完成 `adapters/claudecode`（只读/增量/来源指纹/conformance） | AGT-002 | 只读解析、增量、来源指纹和 E2E |
 | AGT-004 | Codex Adapter | 完成 `adapters/codex`（只读/增量/来源指纹/conformance） | AGT-002 | 同上 |

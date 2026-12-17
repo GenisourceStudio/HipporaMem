@@ -122,3 +122,43 @@ func TestSyncRequiresTokenBeforeCreatingDatabase(t *testing.T) {
 		t.Fatalf("database was created before token validation: stat error=%v", statErr)
 	}
 }
+
+func TestSyncRejectsInvalidCandidateLimitBeforeDatabaseOpen(t *testing.T) {
+	root := t.TempDir()
+	dbPath := filepath.Join(root, "unused.db")
+	for _, value := range []string{"0", "-1", "1001"} {
+		t.Run(value, func(t *testing.T) {
+			var stdout, stderr bytes.Buffer
+			err := run(context.Background(), []string{
+				"-action", "sync", "-db", dbPath, "-workspace", root,
+				"-project-id", "test-project", "-max-candidates", value,
+			}, &stdout, &stderr)
+			if err == nil || !strings.Contains(err.Error(), "max-candidates") {
+				t.Fatalf("invalid max-candidates %s should fail validation: %v", value, err)
+			}
+			if _, statErr := os.Stat(dbPath); !os.IsNotExist(statErr) {
+				t.Fatalf("database was created before validating max-candidates: %v", statErr)
+			}
+		})
+	}
+}
+
+func TestSyncRejectsInvalidExtractionTokenLimitBeforeDatabaseOpen(t *testing.T) {
+	root := t.TempDir()
+	dbPath := filepath.Join(root, "unused.db")
+	for _, value := range []string{"0", "255", "32769"} {
+		t.Run(value, func(t *testing.T) {
+			var stdout, stderr bytes.Buffer
+			err := run(context.Background(), []string{
+				"-action", "sync", "-db", dbPath, "-workspace", root,
+				"-project-id", "test-project", "-extraction-max-tokens", value,
+			}, &stdout, &stderr)
+			if err == nil || !strings.Contains(err.Error(), "extraction-max-tokens") {
+				t.Fatalf("invalid extraction-max-tokens %s should fail validation: %v", value, err)
+			}
+			if _, statErr := os.Stat(dbPath); !os.IsNotExist(statErr) {
+				t.Fatalf("database was created before validating extraction-max-tokens: %v", statErr)
+			}
+		})
+	}
+}

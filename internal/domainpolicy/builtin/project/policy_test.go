@@ -1,6 +1,7 @@
 package project
 
 import (
+	"strings"
 	"testing"
 
 	"hippora/internal/core/domain"
@@ -37,5 +38,14 @@ func TestProjectPolicyRejectsUnrecognizedMemoryTypes(t *testing.T) {
 		Type:"personal_context",Content:"private detail",Confidence:0.9,Importance:0.7,
 	});err==nil {
 		t.Fatal("Project Development policy must reject Companion memory types")
+	}
+}
+
+func TestProjectPolicyNamesExactAllowedTypesForProvider(t *testing.T) {
+	policy,err:=New("project-a")
+	if err!=nil { t.Fatal(err) }
+	guidance:=policy.ExtractionGuidance()
+	if !strings.Contains(guidance,"Allowed type values: project_fact, decision, constraint, task, progress, bug, lesson_learned.") {
+		t.Fatalf("Project Development guidance lacks the complete allowed type list: %s",guidance)
 	}
 }

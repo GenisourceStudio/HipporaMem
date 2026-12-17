@@ -64,6 +64,22 @@ Core SQLite 和 Vector Index 均以只读模式打开。评测不修改数据库
 
 10k 时 Exact 分配 34.85 MB / 171,040 allocs，HNSW 分配约 194 KB / 2,294 allocs。以上只代表确定性 128 维单 Scope fixture 上的稳态查询，不代表真实 Ollama 向量或 100k 规模验收。
 
+### 当前工作区复核：本地稳态 fixture
+
+在同一台 Apple M2 Pro（darwin/arm64，12 逻辑核，Go 1.27.1）运行仓内套件，未调用真实 Ollama，也未用用户 Session 或 Core 数据库。以下为 3 个样本各自的中位数（3 次短时采样，样本数随规模变化，非高置信度生产基准）：
+
+| 向量数 | Exact ns/op | HNSW ns/op | 比值 Exact/HNSW |
+|---:|---:|---:|---:|
+| 1,000 | 7,113,491 | 407,595 | 17.45x |
+| 5,000 | 37,167,952 | 561,847 | 66.15x |
+| 10,000 | 75,208,653 | 663,239 | 113.40x |
+
+复现：`go test ./internal/adapters/vectorroute -run '^$' -bench '^Benchmark(SQLiteVectorRouteExactSearch|HNSWVectorRouteSearch)$' -benchmem -count=3 -benchtime=200ms`。该测试的 n 随 benchtime 变化；100k、查准率、Scope 隔离的扩展实测及准入决定仍待完成。
+
+### 真实数据 HNSW 冷启动观察（非召回质量）
+
+对已填充的真实 Core 数据库做两次只读 HNSW `Open`（4,334 条 `nomic-embed-text` 向量，默认 HNSW 参数）：冷启动耗时约 9.29 s / 9.22 s；Go HeapAlloc 增量分别约 116 MB / 65 MB（进程级差值，**不是**稳定内存剖析或性能验收）。这是本机真实数据的观察，未测 Recall/MRR/NDCG，也未获得人工标注集，因此不满足 HNSW 准入或默认切换条件。
+
 ## 官方接口
 
 - https://docs.ollama.com/api/embed

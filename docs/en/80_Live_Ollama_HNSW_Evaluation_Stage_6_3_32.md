@@ -64,6 +64,22 @@ The user ran the Stage 6.3.31 Exact / HNSW benchmark on Apple M2 Pro (darwin/arm
 
 At 10k, Exact allocates 34.85 MB / 171,040 allocs; HNSW allocates about 194 KB / 2,294 allocs. These figures describe steady-state search over a deterministic 128-dimensional single-Scope fixture, not real Ollama vectors or 100k acceptance.
 
+### Current workspace check: local steady-state fixture
+
+On the same Apple M2 Pro (darwin/arm64, 12 logical cores, Go 1.27.1), the repository benchmark suite was run without real Ollama, user sessions, or a user Core database. The table contains the median of three samples per cell (short 3-run samples; iteration counts vary by scale and this is not a high-confidence production benchmark):
+
+| Vectors | Exact ns/op | HNSW ns/op | Ratio Exact/HNSW |
+|---:|---:|---:|---:|
+| 1,000 | 7,113,491 | 407,595 | 17.45x |
+| 5,000 | 37,167,952 | 561,847 | 66.15x |
+| 10,000 | 75,208,653 | 663,239 | 113.40x |
+
+Reproduce: `go test ./internal/adapters/vectorroute -run '^$' -bench '^Benchmark(SQLiteVectorRouteExactSearch|HNSWVectorRouteSearch)$' -benchmem -count=3 -benchtime=200ms`. The benchmark's n varies with benchtime; expanded 100k, precision, Scope-isolation, and admission tests remain unfinished.
+
+### Real-data HNSW cold-start observation (not recall quality)
+
+Two read-only HNSW `Open` runs on the populated real Core database (4,334 `nomic-embed-text` vectors, default HNSW parameters): cold start about 9.29 s / 9.22 s; Go HeapAlloc delta about 116 MB / 65 MB (process-level deltas, **not** a stable memory profile or performance acceptance). This is a local real-data observation; Recall/MRR/NDCG and an independent human-labeled set were not measured, so HNSW admission and the default-path switch remain unmet.
+
 ## Official API
 
 - https://docs.ollama.com/api/embed

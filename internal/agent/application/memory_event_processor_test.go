@@ -3,6 +3,7 @@ package application_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -197,6 +198,44 @@ func TestMemoryEventProcessorRejectsPolicyTypeViolationAndExtractorFailure(t *te
 	extractor.err=errors.New("model unavailable")
 	if err:=processor.Process(ctx,testSessionEvent("extract-error","message.user","user","some other text"));err==nil {
 		t.Fatal("extractor failure should be surfaced")
+	}
+}
+
+func TestMemoryEventProcessorHonorsExplicitCandidateCeiling(t *testing.T) {
+	store := openEventProcessorStore(t)
+	policy, err := project.New("project-candidate-ceiling")
+	if err != nil {
+		t.Fatal(err)
+	}
+	candidates := make([]domain.MemoryCandidate, 3)
+	for i := range candidates {
+		candidates[i] = domain.MemoryCandidate{Type: "project_fact", Content: fmt.Sprintf("bounded candidate %d", i), Confidence: 0.9, Importance: 0.5}
+	}
+	extractor := &fakeMemoryExtractor{candidates: candidates}
+	processor, err := application.NewMemoryEventProcessor(newMemoryService(store), extractor, policy)
+	if err != nil {
+		t.Fatal(err)
+	}
+	event := testSessionEvent("candidate-ceiling", "message.user", "user", "three explicit facts")
+	if err := processor.WithMaxCandidates(2).Process(context.Background(), event); err == nil {
+		t.Fatal("candidate count over the configured limit must be rejected")
+	}
+	memories, err := store.ListMemoriesForVectorIndex(context.Background(), "", 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(memories) != 0 {
+		t.Fatalf("rejected candidate batch wrote %d Memories", len(memories))
+	}
+	if err := processor.WithMaxCandidates(3).Process(context.Background(), event); err != nil {
+		t.Fatalf("same event should be accepted within the configured ceiling: %v", err)
+	}
+	memories, err = store.ListMemoriesForVectorIndex(context.Background(), "", 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(memories) != 3 {
+		t.Fatalf("accepted candidate batch wrote %d Memories, want 3", len(memories))
 	}
 }
 

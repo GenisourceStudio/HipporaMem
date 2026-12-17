@@ -53,6 +53,7 @@ func TestOrchestratorComposesPiToCorePipeline(t *testing.T) {
 		_ = json.NewEncoder(w).Encode(map[string]any{
 			"content":[]map[string]string{{"type":"text","text":`{"candidates":[{"type":"decision","content":"Use a separate bootstrap composition root for local Agent pipelines.","confidence":0.98,"importance":0.88}]}`}},
 			"model":"test-model",
+			"stop_reason":"end_turn",
 			"usage":map[string]int{"input_tokens":100,"output_tokens":40},
 		})
 	}))
@@ -157,5 +158,22 @@ func TestOpenRejectsIncompleteCompositionConfig(t *testing.T) {
 		t.Run(name,func(t *testing.T){
 			if _,err:=Open(context.Background(),config);err==nil { t.Fatal("incomplete config should be rejected") }
 		})
+	}
+}
+
+func TestOpenRejectsNegativeExtractionCandidateLimit(t *testing.T) {
+	policy, err := project.New("project-negative-candidates")
+	if err != nil {
+		t.Fatal(err)
+	}
+	config := Config{
+		DatabasePath: filepath.Join(t.TempDir(), "unused.db"),
+		LLMBaseURL:   "http://127.0.0.1", LLMToken: "not-a-secret", LLMModel: "model",
+		Policies:                []policycontract.Policy{policy},
+		Routes:                  []registry.Route{{PolicyName: "project_development", AgentID: "pi"}},
+		ExtractionMaxCandidates: -1,
+	}
+	if _, err := Open(context.Background(), config); err == nil || !strings.Contains(err.Error(), "maximum candidates") {
+		t.Fatalf("negative extraction candidate limit should fail before opening storage: %v", err)
 	}
 }

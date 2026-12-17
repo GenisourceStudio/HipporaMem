@@ -77,6 +77,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	projectID := flags.String("project-id", "", "Core Project Scope ID (required for sync)")
 	batchSize := flags.Int("batch-size", 128, "maximum Pi JSONL records per session per sync round")
 	maxRounds := flags.Int("max-rounds", 100, "maximum catch-up rounds before stopping")
+	maxCandidates := flags.Int("max-candidates", 20, "maximum extraction candidates per event")
+	extractionMaxTokens := flags.Int("extraction-max-tokens", 4096, "maximum output tokens for one extraction request")
 	tokenEnv := flags.String("llm-token-env", "HIPPORA_GATEWAY_TOKEN", "environment variable containing the FlowRig/LLM gateway token")
 	llmBaseURL := flags.String("llm-base-url", "http://127.0.0.1:3425", "Anthropic-compatible LLM gateway base URL")
 	llmModel := flags.String("llm-model", "auto/hy4flash-free", "LLM extraction model identifier")
@@ -96,6 +98,12 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	}
 	if *maxRounds < 1 || *maxRounds > 10000 {
 		return errors.New("max-rounds must be within [1,10000]")
+	}
+	if *maxCandidates < 1 || *maxCandidates > 1000 {
+		return errors.New("max-candidates must be within [1,1000]")
+	}
+	if *extractionMaxTokens < 256 || *extractionMaxTokens > 32768 {
+		return errors.New("extraction-max-tokens must be within [256,32768]")
 	}
 	if *llmTimeout <= 0 || *embeddingTimeout <= 0 {
 		return errors.New("LLM and embedding timeouts must be positive")
@@ -162,6 +170,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 			embeddingTimeout: *embeddingTimeout,
 			batchSize: *batchSize,
 			maxRounds: *maxRounds,
+			maxCandidates: *maxCandidates,
+			extractionMaxTokens: *extractionMaxTokens,
 		})
 	default:
 		return errors.New("unknown action; use -action audit, -action sync, or -action status")
@@ -290,6 +300,8 @@ type syncOptions struct {
 	embeddingTimeout time.Duration
 	batchSize int
 	maxRounds int
+	maxCandidates int
+	extractionMaxTokens int
 }
 
 func runSync(ctx context.Context, stdout io.Writer, opts syncOptions) (runErr error) {
@@ -330,7 +342,8 @@ func runSync(ctx context.Context, stdout io.Writer, opts syncOptions) (runErr er
 		LLMModel: opts.llmModel,
 		LLMTimeoutSeconds: int(opts.llmTimeout / time.Second),
 		LLMMaxRetries: 3,
-		ExtractionMaxTokens: 4096,
+		ExtractionMaxTokens: opts.extractionMaxTokens,
+		ExtractionMaxCandidates: opts.maxCandidates,
 		EmbeddingProvider: "ollama",
 		EmbeddingBaseURL: opts.embeddingBaseURL,
 		EmbeddingModel: opts.embeddingModel,

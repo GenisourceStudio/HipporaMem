@@ -50,6 +50,9 @@ type Config struct {
 	LLMTimeoutSeconds int
 	LLMMaxRetries int
 	ExtractionMaxTokens int
+	// ExtractionMaxCandidates is the per-event candidate ceiling.
+	// Zero preserves the processor's existing default of 20.
+	ExtractionMaxCandidates int
 	ConsolidationMaxTokens int
 	ConsolidationMatchLimit int
 	ConsolidationMinConfidence float64
@@ -141,6 +144,7 @@ func Open(ctx context.Context,config Config)(*Orchestrator,error) {
 	}
 	processor,err:=agentapp.NewRoutedMemoryEventProcessor(memories,extractor,router)
 	if err!=nil { return nil,fmt.Errorf("create routed Memory Event Processor: %w",err) }
+	processor.WithMaxCandidates(config.ExtractionMaxCandidates)
 	runtime,err:=agentruntime.New(piAdapter,checkpoints,processor)
 	if err!=nil { return nil,fmt.Errorf("create Agent Runtime: %w",err) }
 
@@ -231,6 +235,7 @@ func validateConfig(config Config) error {
 	if config.LLMTimeoutSeconds<0 { return errors.New("LLM timeout must not be negative") }
 	if config.LLMMaxRetries<0 { return errors.New("LLM max retries must not be negative") }
 	if config.ExtractionMaxTokens<0 { return errors.New("extraction max tokens must not be negative") }
+	if config.ExtractionMaxCandidates<0 { return errors.New("extraction maximum candidates must not be negative") }
 	if config.EmbeddingTimeoutSeconds<0 { return errors.New("Embedding timeout must not be negative") }
 	switch strings.ToLower(strings.TrimSpace(config.EmbeddingProvider)) {
 	case "", "lexvec", "ollama":

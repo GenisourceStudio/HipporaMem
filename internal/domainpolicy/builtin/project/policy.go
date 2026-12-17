@@ -68,6 +68,8 @@ func (p *Policy) ResolveScope(event policycontract.EventContext) (domain.Scope,e
 
 func (p *Policy) ExtractionGuidance() string {
 	return `Extract durable project-development knowledge only.
+Allowed type values: project_fact, decision, constraint, task, progress, bug, lesson_learned.
+Use each exact snake_case type above; never invent a new type and do not use project, project_goal, fact, event, or user_preference.
 Capture explicit project facts, architecture and implementation decisions, constraints, tasks, progress, bugs, and lessons learned.
 Preserve technical names, versions, dates, ownership, and dependencies when explicitly present.
 Do not turn transient debugging noise, speculative suggestions, or unaccepted proposals into confirmed project facts.

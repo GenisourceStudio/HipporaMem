@@ -36,7 +36,8 @@ func (p *Policy) ResolveScope(_ policycontract.EventContext) (domain.Scope,error
 
 func (p *Policy) ExtractionGuidance() string {
 	return `Extract only durable, explicitly user-stated personal context that may improve a respectful companion experience.
-Allowed types: user_preference, personal_context, relationship_context, important_event, experience, goal.
+Allowed type values: user_preference, personal_context, relationship_context, important_event, experience, goal.
+Use each exact snake_case type above; never invent a new type and do not use personal, fact, project_fact, or project_goal.
 Do not infer personal attributes or turn a one-time emotion, temporary mood, rhetorical statement, or uncertain interpretation into a permanent fact.
 Keep temporal context and uncertainty in the memory content when relevant.
 Do not diagnose, moralize, or claim knowledge the user did not state.

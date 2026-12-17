@@ -19,25 +19,46 @@
 
 | ID | 任务 | 状态 | 依赖 | 验收条件 |
 |---|---|---|---|---|
-| PIPE-001 | 修复 Extraction JSON Decoder | 阻塞/待修复 | Extractor | 支持实体数组与对象形态；非法结构明确失败；不产生错误 Memory |
-| PIPE-002 | Extraction Schema 与候选校验加固 | 部分实现 | PIPE-001 | 缺字段、类型错误、空候选、额外字段、截断响应均有测试 |
-| PIPE-003 | 真实 Pi Workspace Sync | 待真实验收 | PIPE-001/002 | 真实 Session 进入 Core；Scope 正确；源文件只读 |
-| PIPE-004 | Checkpoint 断点续跑 | 待真实验收 | PIPE-003 | 中断后不丢事件、不重复创建、不跳过未完成记录 |
-| PIPE-005 | Core 数据与来源审计 | 待真实验收 | PIPE-003 | 验证数量、类型、Scope、SourceRef、幂等和隐私边界 |
-| PIPE-006 | Ollama Vector 初始化与重建 | 待真实验收 | PIPE-003/005 | Namespace/Digest、数量、维度和版本一致；重建可恢复 |
-| PIPE-007 | Bootstrap 完整 E2E | 待真实验收 | PIPE-003..006 | audit/status/sync/search 全链路通过并记录环境与限制 |
+| PIPE-001 | 修复 Extraction JSON Decoder | 已实现／真实 Sync 验证通过（本地验证） | Extractor | 支持实体数组与对象形态；非法结构明确失败；不产生错误 Memory |
+| PIPE-002 | Extraction Schema 与候选校验加固 | 已实现／真实 Sync 验证通过（本地验证） | PIPE-001 | 缺字段、类型错误、空候选、额外字段、截断响应均有测试 |
+| PIPE-003 | 真实 Pi Workspace Sync | 已真实验收 | PIPE-001/002 | 真实 Session 进入 Core；Scope 正确；源文件只读 |
+| PIPE-004 | Checkpoint 断点续跑 | 已真实验收 | PIPE-003 | 中断后不丢事件、不重复创建、不跳过未完成记录 |
+| PIPE-005 | Core 数据与来源审计 | 已真实验收 | PIPE-003 | 验证数量、类型、Scope、SourceRef、幂等和隐私边界 |
+| PIPE-006 | Ollama Vector 初始化与重建 | 已真实验收 | PIPE-003/005 | Namespace/Digest、数量、维度和版本一致；重建可恢复 |
+| PIPE-007 | Bootstrap 完整 E2E | 已真实验收 | PIPE-003..006 | audit/status/sync/search 全链路通过并记录环境与限制 |
 
-**当前阻塞：** 最近一次真实 Sync 中，Provider 返回 candidates[].entities 为 object，而 Go 解码器期待 []string。修复并通过 CI 前不要重跑 Sync；保留现有 Core DB 和 per-record Checkpoint，修复后安全重试。
+**真实 Sync 证据（2026-12-15/16 本机实测）：** 用户授权的三个 Pi Workspace（`/Users/dingdongdong/Workspace/AI-APP/mao-xiao-mi`、`/Users/dingdongdong/Workspace/AI-APP/trade-ai-assistant-plugin`、`/Users/dingdongdong/Workspace/AI-APP/web3-agent`）审计为 13 Sessions / 2,771 Records / 2,147 Events。经多轮中断恢复后在 `~/.hippora/core.db` 得到 4,334 条 active Memory、4,334 条 `memory_created` applied Operation、4,334 条 `memory_fts` 与 4,334 条 Ollama vector，13 个 Checkpoint 均有 cursor 与 fingerprint。全部 4,334 条为 `project:hipporamem`、`project_development`，类型分布：project_fact 1593、decision 758、progress 670、constraint 515、task 406、bug 260、lesson_learned 132。全部 SourceRef/SourceRefs 为 `agent://pi/session/...`，无 workspace 路径或 token 泄漏；零 vector revision 不一致、零空正文、零缺失 Operation 目标。后续重复 sync 返回 `records=0 events=0`、`indexed=0 already_current_or_skipped=4334`，Memory/Operation 数量不变，验证了 Checkpoint 幂等续跑。真实 FTS5 查询与真实 Ollama Vector Route 各返回非空且越权 Scope 为 0。
 
+**本轮真实暴露并修复的契约问题：** Project/Companion ExtractionGuidance 明确允许 type 清单（此前 Provider 生成 `project_goal`/`project`/`risk`/`fact` 被 Policy 正确拒绝）；Provider 的未持久化 metadata 现在可包含对象/数组但不进入候选持久化 Metadata；`-max-candidates`（默认 20，本次实测用 40）与 `-extraction-max-tokens`（默认 4096，本次实测用 8192）可显式配置；截断诊断显示 `stop_reason` 与输出 token 数，仍严禁截断写入；真实遇到 Provider 偶发非法 JSON 时保留 Checkpoint 并在原事件重试。上述改动本地 `go test ./...`、相关 `go test -race`、`go vet ./...` 与 `gofmt` 通过；未声称独立 CI 已通过。
+
+**人工标注集 v2 补充（用户确认后，2026-12-16 本地只读）：** 用户确认了 5 条漏召回候选补充（draft-01 5 条、draft-14 2 条、draft-11 3 条、draft-24 3 条；新增 13 个 relevant ID，总 relevant 38）。`retrieval-query-set.human-reviewed-v2.jsonl`（fingerprint 5d4c313c…）重跑 `eval-vector-ann`（报告 `vector-ann-report.human-reviewed-v2.json`）：Exact Recall@10=0.8267 / MRR=0.549 / NDCG@10=0.614；HNSW Recall@10=0.7467 / MRR=0.489 / NDCG@10=0.549；HNSW 对 Exact ground truth 仍 Recall@10=0.98。**仍低于 ≥0.95 准入线，HNSW 不切默认。**剩余真实弱项是 draft-11/20/24（候选补充后仍不进 top10）。
+
+**真实人工标注集评测（2026-12-16，本地只读）：** 用户逐条审阅并确认 25 条 query→relevant_memory_ids（数据集 `~/.hippora/evaluation/retrieval-query-set.human-reviewed-v1.jsonl`，dataset_kind=human_curated，fingerprint 607d3aa3…）。对 4,334 条真实向量、project:hipporamem、TopK=10、HNSW M=16/EfSearch=128 运行 `cmd/eval-vector-ann`（报告 `~/.hippora/evaluation/vector-ann-report.human-reviewed-v1.json`）：Exact Recall@10=0.80 / MRR=0.534 / NDCG@10=0.599；HNSW Recall@10=0.72 / MRR=0.474 / NDCG@10=0.534（HNSW 对 Exact ground truth Recall@10=0.98、MRR=1.0）；p95 搜索 348.96ms → 3.52ms，HNSW cold rebuild 10.18s，heap_alloc 增量约 65MB，MaxRSS 155MB。**结论：HNSW Recall@10 0.72 未达 ≥0.95 的准入门槛，HNSW 不切换默认路径；**25 条样本量小，不能构成完整准入结论。真实质量基线可报告，但 RET-002 的标注集仍偏小、未扩样，RET-005/009 未达标。
+**仍待验收：** PIPE-007 的 audit/status/sync/search 已在真实数据上执行成功，但真实质量标注集与 HNSW 准入（RET-002/005/009）仍无；没有真实用户标注 Query 集就不能宣称语义检索质量合格。当前没有把 HNSW 设为默认。以下为本地合成向量基准，不是上述真实数据的质量验收。
+
+**RET-005 准入复查（不替代真实验收）：** 本地合成向量的定向探测确认，当前 HNSW 的候选集合受搜索宽度与请求 Limit 影响；低 `EfSearch` / 小 `M` 的确定性布局出现精确 TopK 与 HNSW TopK 不同的情况，且 Exact 与 HNSW 的 `Limit` 不能当作相同的候选覆盖承诺。这不证明 Scope 越权泄漏，也不关闭真实标注集评测；仍需以统一参数、隔离检查和足够宽度的评测候选池对照，未达门槛前继续使用 FTS5 和 Exact Vector，不切换默认路径。
+
+**RET-005 漏召回诊断（2026-12-16，只读）：** 对 25 条标注做逐条 Exact 排名复核：20/25 前 10 内，漏检为 draft-01（rank 25）、draft-14（17）、draft-24（62）、draft-20（145）、draft-11（561）。draft-01/14 属标注窄（库内有 5 条/2 条同义答案且部分在 top10），用户确认补充后 v2 Exact Recall@10=0.8267。余 draft-11/20/24 为真漏召回：把 query 改成原文关键词后 draft-20、24 可到 rank 1，draft-11 仍不进前 10（其相关 Memory 短、`灰度`/`单笔上限` 不被 FTS5 tokenizer 检索）。诊断结论是语义偏差而非 Scope 泄漏。
+
+**LoCoMo 接 Core 检索评测（2026-12-16 新增）：** 新增 `internal/eval/locomocore` 适配包 + `cmd/eval-locomo-core` CLI，把 LoCoMo 的 turn 喂进 Core `MemoryService`（Scope=project:<sample_id>，Metadata 带 dia_id），再用 Core `RetrievalService` 跑 evidence recall（unlabeled；adversarial 跳过）。真实 10 conversations / 1,536 题 TopK=10：FTS5-only evidence recall 0.4242（complete 0.4844）；加 Ollama nomic-embed-text Vector Route 0.5134（complete 0.5618）。分项 Vector：single_hop 0.6886 / temporal 0.6907 / multi_hop 0.3190 / open_domain 0.2550。该数字是“Core 代码链路”的 LoCoMo evidence recall（非旧 harness 的 rerank 口径，非 QA 准确率）；不含 Answer/Judge。
+
+**LoCoMo→Core QA 准确率（2026-12-16，conv-30 单对话，81 题）：** 新增 `locomocore.EvaluateQA`（Core 检索 TopK=10 → Answer → Judge，prompt 复刻旧 harness）。首次跑出 44.4%（temporal 3.8%）；根因是 Core 上下文没带 session 日期锚点，temporal 无法解析相对时间。修复：context 每条加 `[session date]` 前缀，question 追加 `(Conversation timeline: ...)`（与旧 harness 一致）→ 重跑 **QA accuracy 66.7%**（single_hop 0.659、temporal 0.846、multi_hop 0.273）。仍明显低于旧 harness 的 conv-30 基线（~85%，其含 rerank/multi-query 等）。`-qa` 模式需要 Gateway LLM。
+**LoCoMo→Core 多查询实验已作废（2026-12-17 复核）：** `mergeRetrievalItems` 有 bug——主 query 的 quota 恰为 topK，填满后 `len(out)>=topK` 即 break，变体查询从未被加入。此前记录的「multi-query 66.7→69.1 / rerank+multi-query 75.3 / K20+rerank+mq 81.5」**均是用该 bug 版本跑出的，不能作为 multi-query 有效的证据**（应为 LLM 判分波动）。已修复：主 query 保留 topK−variantQuota，变体有独立 quota（`TestMergeRetrievalItemsAllowsVariantsAfterFullPrimary` 覆盖）。修复后全量 evidence recall：baseline 0.5134 → **multi-query 0.5045（无提升，略降）**。rerank 的 72.8% 结果不依赖多查询 merge，仍成立（需单独重测确认）。
+**LoCoMo→Core QA rerank（2026-12-16，conv-30）：** 新增 `locomocore.VectorCosineReranker`（实现 Core `ports.MemoryReranker`，用 VectorEmbedder 重算 query 与候选的 cosine 排序）及 `-qa-rerank`。conv-30 QA：baseline 66.7 → rerank **72.8%**（multi_hop 0.273→0.455）。注：rerank 路径不受 multi-query bug 影响；multi-query 相关数字（75.3%、81.5%）已作废，待修复后重测。
+**LoCoMo→Core QA 修复后复测（2026-12-17，conv-30）：** 多查询 bug 修复后重跑「TopK=20 + rerank（不带 multi-query）」：**QA accuracy 82.7%（67/81，multi_hop 0.727、single_hop 0.818、temporal 0.885）**，较 TopK=10+rerank 的 72.8% 明显提升，接近旧 harness ~85%。此结果不依赖已作废的 multi-query 路径。
+**LoCoMo→Core QA 全量复测（2026-12-17，TopK=20 + rerank）**— conv-26: 68.4% · conv-41: 74.3% · conv-42: 67.3%（134/199），旧 61.3% · conv-43: 64.6%（115/178），旧 62.4% · conv-47: 72.7%（109/150），旧 70.7% · conv-48: 63.9%（122/191），旧 61.3% · conv-49: 65.4%（102/156），旧 60.9%（113/152；multi_hop 0.581、open_domain 0.375、single_hop 0.837、temporal 0.741），旧 71.1%（104/152；multi_hop 0.375、open_domain 0.615、single_hop 0.743、temporal 0.865），旧 harness conv-26 full 65.1%。
+
+**LoCoMo→Core QA 修复后复测（2026-12-17，conv-44，123 题）：** 同配置 TopK=20 + rerank：**68.3%（84/123，single_hop 0.839、multi_hop 0.600、temporal 0.583、open_domain 0）**；旧 harness 同对话 full 为 67.5% —— 基本持平。对照旧 harness 全量 10 对话平均 65.97%（conv-30 85.2% 是偏高样本），故 conv-30 的 82.7% 与 conv-44 的 68.3% 都处于旧 harness 同对话水平。未跑全量 10 对话的新 Core QA（每 123 题约 15 分钟）。
+**LoCoMo→Core QA 全量 10 对话完成（2026-12-17，TopK=20 + rerank，1540 题）：** **68.7%（1058/1540）**；旧 harness full 66.0%（1016/1540）→ 新 Core 略高 +2.7pp（9/10 对话持平或更高，仅 conv-30 85.2→82.7 低 2.5pt）。分类：single_hop 0.7705（648/841）、temporal 0.6885（221/321）、multi_hop 0.5319（150/282）、open_domain 0.4062（39/96）。汇总 `~/.hippora/evaluation/locomo-core-all-conv-qa-k20-rerank-fixed-summary.json`。
 ## 3. P1 — Retrieval 与 Vector
 
 | ID | 任务 | 状态 | 依赖 | 验收条件 |
 |---|---|---|---|---|
 | RET-001 | Exact/FTS5 正确性与基准集 | 已有基础，待扩展 | PIPE-005 | 可重复数据集、Scope/lifecycle 负例和 Recall 基线 |
-| RET-002 | 真实 Vector Retrieval 质量评测 | 待真实验收 | PIPE-006 | 真实 Ollama Embedding 与标注 Query 集评测 |
+| RET-002 | 真实 Vector Retrieval 质量评测 | 首轮人工标注 25 条已评测（样本小，待扩样） | PIPE-006 | 真实 Ollama Embedding 与标注 Query 集评测 |
 | RET-003 | RRF 融合质量评估 | 已实现，待评估 | RET-001/002 | 对比单路/多路 Recall、MRR、NDCG |
 | RET-004 | 具体 Reranker Provider | 部分实现 | RET-003 | 至少一个 Provider；错误、超时、候选完整性测试 |
-| RET-005 | HNSW ANN 准入评估 | 原型存在，待评估 | RET-002 | Exact 对照；Recall@K、MRR、NDCG、P95、内存、构建时间达标 |
+| RET-005 | HNSW ANN 准入评估 | 首轮实测未达标（Recall@10 0.72<0.95）；不切换默认 | RET-002 | Exact 对照；Recall@K、MRR、NDCG、P95、内存、构建时间达标 |
 | RET-006 | Retrieval Trace/Debug | 部分实现/待审计 | RET-003 | 追踪 Route、候选、融合、重排和过滤原因，不记录正文 |
 | RET-007 | Context Assembly 质量 | 基础实现，待评估 | RET-003/006 | Token Budget、去重、来源、截断、任务相关性可测 |
 | RET-008 | Temporal/Multi-hop Retrieval | 部分实现/未完成 | RET-007 | 历史事实、有效时间、多跳证据独立评测 |

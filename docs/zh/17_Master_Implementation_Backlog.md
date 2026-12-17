@@ -86,6 +86,8 @@
 
 **INF-001 Core Backup/Restore（2026-12-17）：** 新增 `internal/adapters/sqlitecore/backup.go`：`BackupTo(ctx, store, dest)`（SQLite `VACUUM INTO` 一致快照，拒绝覆盖已存在 dest）、`VerifyBackup`（`PRAGMA integrity_check` + `core_schema_migrations` 版本 + memories/fts/vector/operations 计数）、`RestoreBackup`（校验→写 dest→删 -wal/-shm→再校验）；`cmd/core-backup <backup|verify|restore>`。**真实备份** `~/.hippora/evaluation/core-backup-20261217.db`（55.3MB，schema 5，memories 4334 / fts 4334 / vectors 4334 / ops 4334，integrity ok），并在临时路径做恢复演练（4334/5/ok），对备份跑 `core-integrity-audit` 也 ok。单测：往返、拒绝覆盖、非 Core 文件拒绝。
 
+**INF-010 Export/Data Portability（2026-12-17）：** 新增 `internal/adapters/sqlitecore/export.go`（`ExportMemories(ctx, store, afterID, limit, includeDeleted)` 稳定 ID 分页；`ExportRelations`）+ `cmd/core-export -db -out [-include-deleted]`：`memories.jsonl`（id/type/content/scope/importance/confidence/status/tags/entities/metadata/source_ref/source_refs/valid_from/valid_until/created_at/updated_at/deleted_at）+ `relations.jsonl` + `manifest.json`（schema_version 5、exported_at、条数）。**真实导出** `~/.hippora/evaluation/core-export-20261217/`：memories 4334 行、relations 0 行。默认不导出 deleted；`-include-deleted` 可含。
+
 ## 4. P1/P2 — Memory Intelligence 与 Lifecycle
 
 | ID | 任务 | 状态 | 依赖 | 验收条件 |
@@ -155,7 +157,7 @@
 | INF-007 | Observability | 部分实现/待审计 | PIPE-007 | 结构化日志、指标、Trace 和脱敏 |
 | INF-008 | Embedding Model Migration | 未实现 | RET-002 | Namespace 隔离、重建、切换和回滚 |
 | INF-009 | Sensitive Data Policy | 部分实现/待审计 | PIPE-002 | 过滤、日志脱敏和 Provider 发送边界测试 |
-| INF-010 | Export/Data Portability | 未实现 | INF-001 | 导出规范记忆、来源引用和关系 |
+| INF-010 | Export/Data Portability | 新增 `sqlitecore.ExportMemories`/`ExportRelations` + `cmd/core-export`：JSONL memories（含 source_refs/valid 时间）+ relations + manifest；真实 4334 条导出 | INF-001 | 导出规范记忆、来源引用和关系 |
 | INF-011 | Local Data Protection | 待 ADR | ADR | 本地 DB、凭据、备份威胁模型和方案 |
 
 ## 9. P4 — Runtime / Productization

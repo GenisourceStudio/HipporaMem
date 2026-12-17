@@ -86,6 +86,8 @@ Metrics include Recall@K, Precision@K, MRR, NDCG, P50/P95, index build time, mem
 
 **INF-001 Core Backup/Restore (2026-12-17):** Added `internal/adapters/sqlitecore/backup.go`: `BackupTo(ctx, store, dest)` (SQLite `VACUUM INTO` consistent snapshot, refuses to overwrite existing dest), `VerifyBackup` (`PRAGMA integrity_check` + `core_schema_migrations` version + memories/fts/vector/operations counts), `RestoreBackup` (verify → write dest → remove -wal/-shm → verify again); `cmd/core-backup <backup|verify|restore>`. **Real backup** `~/.hippora/evaluation/core-backup-20261217.db` (55.3MB, schema 5, memories 4334 / fts 4334 / vectors 4334 / ops 4334, integrity ok), restore drill to a temp path (4334/5/ok), `core-integrity-audit` on the backup is ok. Unit tests: round-trip, refuse overwrite, non-Core rejection.
 
+**INF-010 Export/Data Portability (2026-12-17):** Added `internal/adapters/sqlitecore/export.go` (`ExportMemories(ctx, store, afterID, limit, includeDeleted)` stable-ID paging; `ExportRelations`) + `cmd/core-export -db -out [-include-deleted]`: `memories.jsonl` (id/type/content/scope/importance/confidence/status/tags/entities/metadata/source_ref/source_refs/valid_from/valid_until/created_at/updated_at/deleted_at) + `relations.jsonl` + `manifest.json` (schema_version 5, exported_at, counts). **Real export** `~/.hippora/evaluation/core-export-20261217/`: memories 4334 lines, relations 0. Deleted excluded by default; `-include-deleted` includes them.
+
 ## 4. P1/P2 — Memory Intelligence and Lifecycle
 
 | ID | Task | Status | Dependencies | Acceptance criteria |

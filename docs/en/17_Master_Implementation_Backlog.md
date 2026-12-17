@@ -50,13 +50,15 @@ Every task has a stable ID, dependencies, acceptance criteria, and evidence. Cod
 
 **LoCoMo-on-Core QA re-measure (2026-12-17, conv-44, 123 questions):** Same config TopK=20 + rerank: **68.3% (84/123; single_hop 0.839, multi_hop 0.600, temporal 0.583, open_domain 0)**; legacy harness same conversation full = 67.5% — roughly equal. For context the legacy full 10-conversation average is 65.97% (conv-30 85.2% is a high sample), so both conv-30 82.7% and conv-44 68.3% are at the legacy per-conversation level. A full 10-conversation Core QA run has not been done (~15 min per 123 questions).
 **LoCoMo-on-Core QA full 10-conversation run complete (2026-12-17, TopK=20 + rerank, 1540 questions):** **68.7% (1058/1540)**; legacy harness full 66.0% (1016/1540) → new Core is +2.7pp higher (9/10 conversations equal or better; only conv-30 85.2→82.7 is -2.5). Categories: single_hop 0.7705 (648/841), temporal 0.6885 (221/321), multi_hop 0.5319 (150/282), open_domain 0.4062 (39/96). Summary `~/.hippora/evaluation/locomo-core-all-conv-qa-k20-rerank-fixed-summary.json`.
+**RET-003 RRF fusion evaluation (2026-12-17, 25 human-labeled v2 queries, TopK=10, real Ollama nomic-embed-text + 4334 Core vectors):** Added `cmd/eval-rrf-fusion` (same db/query/cutoffs: fts5_only / vector_only / rrf_fused). FTS5-only MRR 0.4533, Recall@10 0.5367, NDCG@10 0.4482; Vector-only MRR 0.5488, Recall@10 0.8267, NDCG@10 0.6141; **RRF fused MRR 0.6026, Recall@1 0.52 (vs vector 0.40), Recall@10 0.8267, NDCG@10 0.6502**. Fusion beats single routes on MRR/NDCG/@1; Recall@10 ties vector. Report `~/.hippora/evaluation/rrf-fusion-report.human-reviewed-v2.json`.
+
 ## 3. P1 — Retrieval and Vector
 
 | ID | Task | Status | Dependencies | Acceptance criteria |
 |---|---|---|---|---|
 | RET-001 | Exact/FTS5 correctness and benchmark set | Foundation exists; extend | PIPE-005 | Reproducible dataset, Scope/lifecycle negative cases, Recall baseline |
 | RET-002 | Live Vector Retrieval evaluation | First human-labeled 25-query run complete (small sample; expand) | PIPE-006 | Real Ollama embeddings and annotated query set |
-| RET-003 | RRF fusion quality | Implemented; evaluation pending | RET-001/002 | Compare single/multi-route Recall, MRR, NDCG |
+| RET-003 | RRF fusion quality | Evaluated on the 25-query human v2 set: RRF MRR 0.6026 > vector 0.5488 > fts5 0.4533 | RET-001/002 | Compare single/multi-route Recall, MRR, NDCG |
 | RET-004 | Concrete Reranker Provider | Added `vectorreranker.CosineReranker` (Core Provider; error/timeout/integrity tests); RRF fusion evaluation still RET-003 | RET-003 | At least one provider; error, timeout, candidate integrity tests |
 | RET-005 | HNSW ANN admission evaluation | First live run failed (Recall@10 0.72<0.95); not default | RET-002 | Exact baseline; meet Recall@K, MRR, NDCG, P95, memory, build-time thresholds |
 | RET-006 | Retrieval Trace/Debug | Partial/needs audit | RET-003 | Trace routes, candidates, fusion, reranking, filters without logging content |

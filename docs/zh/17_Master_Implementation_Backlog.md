@@ -50,13 +50,15 @@
 
 **LoCoMo→Core QA 修复后复测（2026-12-17，conv-44，123 题）：** 同配置 TopK=20 + rerank：**68.3%（84/123，single_hop 0.839、multi_hop 0.600、temporal 0.583、open_domain 0）**；旧 harness 同对话 full 为 67.5% —— 基本持平。对照旧 harness 全量 10 对话平均 65.97%（conv-30 85.2% 是偏高样本），故 conv-30 的 82.7% 与 conv-44 的 68.3% 都处于旧 harness 同对话水平。未跑全量 10 对话的新 Core QA（每 123 题约 15 分钟）。
 **LoCoMo→Core QA 全量 10 对话完成（2026-12-17，TopK=20 + rerank，1540 题）：** **68.7%（1058/1540）**；旧 harness full 66.0%（1016/1540）→ 新 Core 略高 +2.7pp（9/10 对话持平或更高，仅 conv-30 85.2→82.7 低 2.5pt）。分类：single_hop 0.7705（648/841）、temporal 0.6885（221/321）、multi_hop 0.5319（150/282）、open_domain 0.4062（39/96）。汇总 `~/.hippora/evaluation/locomo-core-all-conv-qa-k20-rerank-fixed-summary.json`。
+**RET-003 RRF 融合质量评估（2026-12-17，25 条人工标注 v2，TopK=10，真实 Ollama nomic-embed-text + 4334 条 Core 向量）：** 新增 `cmd/eval-rrf-fusion`（同库、同查询、同 cutoff 比 fts5_only / vector_only / rrf_fused）。结果：FTS5-only MRR 0.4533、Recall@10 0.5367、NDCG@10 0.4482；Vector-only MRR 0.5488、Recall@10 0.8267、NDCG@10 0.6141；**RRF 融合 MRR 0.6026、Recall@1 0.52（vs vector 0.40）、Recall@10 0.8267、NDCG@10 0.6502**。融合在 MRR/NDCG/@1 上优于单路，Recall@10 与 vector 持平（仍受标注窄与弱项限制）。报告 `~/.hippora/evaluation/rrf-fusion-report.human-reviewed-v2.json`。
+
 ## 3. P1 — Retrieval 与 Vector
 
 | ID | 任务 | 状态 | 依赖 | 验收条件 |
 |---|---|---|---|---|
 | RET-001 | Exact/FTS5 正确性与基准集 | 已有基础，待扩展 | PIPE-005 | 可重复数据集、Scope/lifecycle 负例和 Recall 基线 |
 | RET-002 | 真实 Vector Retrieval 质量评测 | 首轮人工标注 25 条已评测（样本小，待扩样） | PIPE-006 | 真实 Ollama Embedding 与标注 Query 集评测 |
-| RET-003 | RRF 融合质量评估 | 已实现，待评估 | RET-001/002 | 对比单路/多路 Recall、MRR、NDCG |
+| RET-003 | RRF 融合质量评估 | 已用 25 条人工 v2 集评估：RRF 融合 MRR 0.6026 > vector 0.5488 > fts5 0.4533 | RET-001/002 | 对比单路/多路 Recall、MRR、NDCG |
 | RET-004 | 具体 Reranker Provider | 已有 `vectorreranker.CosineReranker`（Core Provider，含错误/超时/候选完整性测试）；RRF 融合仍有待评估（RET-003） | RET-003 | 至少一个 Provider；错误、超时、候选完整性测试 |
 | RET-005 | HNSW ANN 准入评估 | 首轮实测未达标（Recall@10 0.72<0.95）；不切换默认 | RET-002 | Exact 对照；Recall@K、MRR、NDCG、P95、内存、构建时间达标 |
 | RET-006 | Retrieval Trace/Debug | 部分实现/待审计 | RET-003 | 追踪 Route、候选、融合、重排和过滤原因，不记录正文 |

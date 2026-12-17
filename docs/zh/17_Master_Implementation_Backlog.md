@@ -120,6 +120,8 @@
 
 **CON-005 Decision History（2026-12-17）：** 新增 `internal/consolidation/decisions`：`Record`（id/scope/statement/rationale/alternatives/outcome pending|succeeded|failed|superseded/source_refs/memory_refs/decided_at/updated_at）+ append-only `Store`（Add/Get/ByScope 按时间排序/Supersede）；statement/rationale 长度限制防止 raw Session 内容入库。测试：按 Scope 排序、Supersede、重复/超长/非法 outcome/重复 alternative 拒绝。
 
+**CON-006 Knowledge Abstraction（2026-12-17）：** 新增 `internal/consolidation/abstraction`：`Derive(id,statement,scope,evidence,minEvidence)` 从多条独立 Evidence（id/memory_id/source_ref/claim/scope_id）派生 `Abstraction`（statement/证据链 IDs 排序/置信度 0.5+0.1*n 上限0.95/created_at）。守卫：少于 minEvidence（默认2）、重复 evidence id 或 Memory ID（重复≠独立）、越 scope、空/超长 statement、过度概括（always/never/all 需 ≥3 条证据）均拒绝；`Verify` 校验证据链仍完整。测试覆盖上述守卫与证据链。
+
 ## 4. P1/P2 — Memory Intelligence 与 Lifecycle
 
 | ID | 任务 | 状态 | 依赖 | 验收条件 |
@@ -145,7 +147,7 @@
 | CON-003 | Experience Extraction | 未完成 | CON-001 | 跨 Session 提取经验并保留来源 |
 | CON-004 | Project Summary | 部分实现/待评估 | CON-003 | 来源一致且支持增量更新 |
 | CON-005 | Decision History | 新增 `internal/consolidation/decisions`（append-only Record：statement/rationale/alternatives/outcome/source_refs/memory_refs + Store：ByScope/Supersede） | MEM-005/006 | 决策、依据、替代方案和结果可追踪 |
-| CON-006 | Knowledge Abstraction | 未实现 | CON-003/004 | 多证据抽象模式，保留证据链、防止过度概括 |
+| CON-006 | Knowledge Abstraction | 新增 `internal/consolidation/abstraction`（Derive：多独立证据+证据链+过度概括守卫；Verify） | CON-003/004 | 多证据抽象模式，保留证据链、防止过度概括 |
 | CON-007 | Memory Network Optimization | 未实现 | CON-002/006 | 冗余关系可识别，优化可评测、可回滚 |
 | CON-008 | Consolidation Lineage | 新增 `internal/consolidation/lineage`（append-only Record：derived←source IDs + plan/fingerprint/operation）+ 接入 Consolidation Service Options.Lineage | CON-002 | 派生结果可追踪输入与操作版本 |
 | CON-009 | Update Proposal Workflow | 未实现 | CON-001/002 | 高风险更新先提案、审批后执行 |

@@ -39,6 +39,10 @@ type CreateMemoryInput struct {
 	Entities []string
 	Metadata map[string]string
 	SourceRef string
+	// ValidFrom/ValidUntil are the optional factual validity window (valid
+	// time) that RetrievalInput.AsOf filters against. Nil = open-ended.
+	ValidFrom *time.Time
+	ValidUntil *time.Time
 	IdempotencyKey string
 }
 
@@ -79,7 +83,9 @@ func (s *MemoryService) Create(ctx context.Context, input CreateMemoryInput) (Me
 		Entities []string
 		Metadata map[string]string
 		SourceRef string
-	}{input.Type, input.Content, input.Scope, input.Importance, input.Confidence, input.Tags, input.Entities, input.Metadata, input.SourceRef})
+		ValidFrom *time.Time
+		ValidUntil *time.Time
+	}{input.Type, input.Content, input.Scope, input.Importance, input.Confidence, input.Tags, input.Entities, input.Metadata, input.SourceRef, input.ValidFrom, input.ValidUntil})
 	if err != nil { return MemoryResult{}, err }
 
 	var result MemoryResult
@@ -99,6 +105,7 @@ func (s *MemoryService) Create(ctx context.Context, input CreateMemoryInput) (Me
 			Scope: input.Scope, Importance: input.Importance, Confidence: input.Confidence,
 			Status: domain.MemoryActive, Tags: input.Tags, Entities: input.Entities,
 			Metadata: input.Metadata, SourceRef: input.SourceRef,
+			ValidFrom: input.ValidFrom, ValidUntil: input.ValidUntil,
 			CreatedAt: now, UpdatedAt: now,
 		}
 		if err := memory.Validate(); err != nil { return fmt.Errorf("validate new memory: %w", err) }

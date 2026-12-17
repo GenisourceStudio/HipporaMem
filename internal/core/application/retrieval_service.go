@@ -31,6 +31,11 @@ type RetrievalInput struct {
 	Query string
 	VisibleScopes []domain.Scope
 	IncludeArchived bool
+	// AsOf, when set, keeps only Memories whose factual validity window covers
+	// the instant: ValidFrom (if set) must not be after AsOf and ValidUntil
+	// (if set) must not be before AsOf. Memories with nil bounds are open-ended.
+	// This is valid time (fact validity), distinct from system-time fields.
+	AsOf *time.Time
 	DisableGraphExpansion bool
 	TopK int
 	CandidateLimit int
@@ -219,7 +224,7 @@ func (s *RetrievalService) search(ctx context.Context,input RetrievalInput,trace
 					if errors.Is(err,ports.ErrNotFound) { continue }
 					return RetrievalResult{},err
 				}
-				if !memoryVisible(memory,input.VisibleScopes) || !memorySearchable(memory,input.IncludeArchived) { continue }
+				if !memoryVisible(memory,input.VisibleScopes) || !memorySearchable(memory,input.IncludeArchived) || !memoryValidAt(memory,input.AsOf) { continue }
 
 				visited[neighborID]=true
 				graphRank++
@@ -298,6 +303,7 @@ func (s *RetrievalService) recallAndFuse(
 			// to enforce them. Optional routes are not trusted security boundaries.
 			if !memoryVisible(memory,input.VisibleScopes) { trace.addFilter("scope"); continue }
 			if !memorySearchable(memory,input.IncludeArchived) { trace.addFilter("lifecycle"); continue }
+			if !memoryValidAt(memory,input.AsOf) { trace.addFilter("validity"); continue }
 			rank++
 			item,exists:=fused[memory.ID]
 			if !exists {
@@ -347,6 +353,16 @@ func (s *RetrievalService) applyReranker(ctx context.Context,query string,items 
 		ordered=append(ordered,item)
 	}
 	return ordered,nil
+}
+
+// memoryValidAt reports whether the Memory's factual validity window covers
+// asOf. A nil asOf disables the filter; nil bounds are open-ended.
+func memoryValidAt(memory domain.Memory,asOf *time.Time)bool {
+	if asOf==nil { return true }
+	at:=asOf.UTC()
+	if memory.ValidFrom!=nil && memory.ValidFrom.After(at) { return false }
+	if memory.ValidUntil!=nil && memory.ValidUntil.Before(at) { return false }
+	return true
 }
 
 func memorySearchable(memory domain.Memory,includeArchived bool)bool {

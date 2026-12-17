@@ -6,7 +6,7 @@ import (
 	"fmt"
 )
 
-const schemaVersion = 4
+const schemaVersion = 5
 
 var schemaMigrations = []struct {
 	version int
@@ -91,6 +91,10 @@ var schemaMigrations = []struct {
 		"ALTER TABLE memories ADD COLUMN source_refs_json TEXT NOT NULL DEFAULT '[]'",
 		"UPDATE memories SET source_refs_json = CASE WHEN source_ref <> '' THEN json_array(source_ref) ELSE '[]' END",
 	}},
+	{version: 5, statements: []string{
+		"ALTER TABLE memories ADD COLUMN valid_from TEXT",
+		"ALTER TABLE memories ADD COLUMN valid_until TEXT",
+	}},
 }
 
 func migrate(ctx context.Context, db *sql.DB) error {
@@ -114,7 +118,7 @@ func migrate(ctx context.Context, db *sql.DB) error {
 				_ = tx.Rollback()
 				return fmt.Errorf("apply core schema migration %d: %w", migration.version, err)
 			}
-		} else if migration.version == 4 {
+		} else if migration.version == 4 || migration.version == 5 {
 			// Some focused migration fixtures intentionally contain only the
 			// Operation Ledger. Source lineage is applicable only when the
 			// canonical Memory table exists.

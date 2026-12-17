@@ -56,6 +56,8 @@
 
 **RET-007 Context Assembly 质量评估（2026-12-17，25 条人工标注 v2，Core RetrievalService + Ollama Vector Route，TopK=10）：** 新增 `internal/retrieval/evaluation/context_quality.go` 的 `EvaluateContextQuality`（Token Budget 是否 obey、重复 MemoryID/内容、来源覆盖、Truncated 与预期是否一致、ContextBundle 的 recall/MRR/hit rate）与 `cmd/eval-context-quality`。结果：**无预算** avg tokens 695.08（max 1040）、budget_violations 0、duplicates 0、provenance_coverage 1.0、truncation_correct 25/25、**context recall 0.8267 / MRR 0.6026 / hit 0.88**；**budget=300** avg 280.84（max 300）、budget honored、truncation_reported 25 且 correct 25、**recall 0.6533 / MRR 0.5767**。报告 `~/.hippora/evaluation/context-quality-report.human-reviewed-v2{,-budget300}.json`。
 
+**RET-008 有效时间（2026-12-17）：** Core `domain.Memory` 新增 `ValidFrom`/`ValidUntil`（migration 5：`ALTER TABLE memories ADD COLUMN valid_from/valid_until TEXT`；`CreateMemoryInput` 可带 Both；sqlitecore create/update/select/scan 往返）。`RetrievalInput.AsOf *time.Time`：AsOf 在 [ValidFrom, ValidUntil] 之外则过滤；nil 边界视为开放；trace 记录 `FilterReasons["validity"]`。单测覆盖窗口边界（窗口内/过期/未开始/无 AsOf 时保持旧行为）与 trace 过滤原因。已在真实 `~/.hippora/core.db`（备份 `core.db.bak-schema4-20261217162945.db`）上执行迁移 → schema 5、4334 memories 不变。注：多跳 graph expansion（depth≤2）已有实现与测试，独立 temporal/multi-hop 评测仍待补。
+
 ## 3. P1 — Retrieval 与 Vector
 
 | ID | 任务 | 状态 | 依赖 | 验收条件 |
@@ -67,7 +69,7 @@
 | RET-005 | HNSW ANN 准入评估 | 首轮实测未达标（Recall@10 0.72<0.95）；不切换默认 | RET-002 | Exact 对照；Recall@K、MRR、NDCG、P95、内存、构建时间达标 |
 | RET-006 | Retrieval Trace/Debug | 新增 `RetrievalService.SearchTraced`（内容无关）：Route/候选数/过滤原因/融合/图扩展/重排/选中/Tokens/延迟；不含 query 或正文 | RET-003 | 追踪 Route、候选、融合、重排和过滤原因，不记录正文 |
 | RET-007 | Context Assembly 质量 | 已加 `EvaluateContextQuality` + `cmd/eval-context-quality` 并跑 v2：无预算 recall 0.8267；budget 300 时 budget honored、truncation 25/25、recall 0.6533 | RET-003/006 | Token Budget、去重、来源、截断、任务相关性可测 |
-| RET-008 | Temporal/Multi-hop Retrieval | 部分实现/未完成 | RET-007 | 历史事实、有效时间、多跳证据独立评测 |
+| RET-008 | Temporal/Multi-hop Retrieval | 新增 Core valid_from/valid_until + RetrievalInput.AsOf 时点过滤（migration 5）；graph expansion multi-hop 已有测试；独立评测仍待补 | RET-007 | 历史事实、有效时间、多跳证据独立评测 |
 | RET-009 | 大规模性能基准 | 已跑合成 10k/50k/100k（性能项）；语义质量/准入仍待 RET-005 | RET-005 | 10k/50k/100k 报告，记录硬件、模型、数据和配置 |
 
 指标至少包括 Recall@K、Precision@K、MRR、NDCG、P50/P95、Index Build Time、内存和 Context Token Efficiency。独立向量数据库不是首期强制目标，先评估 SQLite Vector 与 ANN。

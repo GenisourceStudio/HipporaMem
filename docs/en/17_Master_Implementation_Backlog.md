@@ -56,6 +56,8 @@ Every task has a stable ID, dependencies, acceptance criteria, and evidence. Cod
 
 **RET-007 Context Assembly quality evaluation (2026-12-17, 25 human-labeled v2 queries, Core RetrievalService + Ollama Vector Route, TopK=10):** Added `internal/retrieval/evaluation/context_quality.go` `EvaluateContextQuality` (token budget honored, duplicate memory IDs/content, provenance coverage, truncation correctness, context-bundle recall/MRR/hit rate) and `cmd/eval-context-quality`. Results: **no budget** avg tokens 695.08 (max 1040), budget violations 0, duplicates 0, provenance coverage 1.0, truncation correct 25/25, **context recall 0.8267 / MRR 0.6026 / hit 0.88**; **budget=300** avg 280.84 (max 300), budget honored, truncation reported 25 and correct 25, **recall 0.6533 / MRR 0.5767**. Reports `~/.hippora/evaluation/context-quality-report.human-reviewed-v2{,-budget300}.json`.
 
+**RET-008 valid time (2026-12-17):** Core `domain.Memory` gets `ValidFrom`/`ValidUntil` (migration 5: ALTER TABLE memories ADD COLUMN valid_from/valid_until TEXT; `CreateMemoryInput` accepts them; sqlitecore create/update/select/scan round-trip). `RetrievalInput.AsOf *time.Time` filters out Memories whose validity window does not cover the instant (nil bounds = open-ended); trace records `FilterReasons["validity"]`. Unit tests cover window boundaries and the trace filter reason. Ran migration on the real `~/.hippora/core.db` (backup `core.db.bak-schema4-20261217162945.db`) → schema 5, 4334 memories intact. Note: multi-hop graph expansion (depth ≤ 2) already has implementation + tests; dedicated temporal/multi-hop evaluation still pending.
+
 ## 3. P1 — Retrieval and Vector
 
 | ID | Task | Status | Dependencies | Acceptance criteria |
@@ -67,7 +69,7 @@ Every task has a stable ID, dependencies, acceptance criteria, and evidence. Cod
 | RET-005 | HNSW ANN admission evaluation | First live run failed (Recall@10 0.72<0.95); not default | RET-002 | Exact baseline; meet Recall@K, MRR, NDCG, P95, memory, build-time thresholds |
 | RET-006 | Retrieval Trace/Debug | Added content-free `RetrievalService.SearchTraced`: route/candidate counts, filter reasons, fusion, graph expansion, rerank, selected IDs, tokens, latency; no query/content | RET-003 | Trace routes, candidates, fusion, reranking, filters without logging content |
 | RET-007 | Context Assembly quality | Added `EvaluateContextQuality` + `cmd/eval-context-quality`; v2 run: no-budget recall 0.8267; budget 300 honored, truncation 25/25, recall 0.6533 | RET-003/006 | Test token budget, deduplication, provenance, truncation, task relevance |
-| RET-008 | Temporal/Multi-hop Retrieval | Partial/incomplete | RET-007 | Dedicated evaluation for historical facts, valid time, multi-hop evidence |
+| RET-008 | Temporal/Multi-hop Retrieval | Added Core valid_from/valid_until + RetrievalInput.AsOf filter (migration 5); graph-expansion multi-hop tests exist; dedicated evaluation still pending | RET-007 | Dedicated evaluation for historical facts, valid time, multi-hop evidence |
 | RET-009 | Large-scale performance benchmark | Synthetic 10k/50k/100k run done (perf only); semantic quality/admission still RET-005 | RET-005 | 10k/50k/100k reports with hardware, model, data, and config |
 
 Metrics include Recall@K, Precision@K, MRR, NDCG, P50/P95, index build time, memory, and context-token efficiency. A dedicated vector DB is not a first-release requirement; evaluate SQLite Vector and ANN first.

@@ -98,7 +98,9 @@ func TestSearchTracedRecordsRerankInputOutputAndChanged(t *testing.T) {
 	scope := domain.Scope{Type: domain.ScopeProject, ID: "project-trace-rerank-change"}
 	first := seedCoreMemory(t, store, "trace-rr-first", "tracerankmarker first content", scope, domain.MemoryActive)
 	second := seedCoreMemory(t, store, "trace-rr-second", "tracerankmarker second content", scope, domain.MemoryActive)
-	reranker := &fixtureMemoryReranker{ordered: []domain.MemoryID{second.ID, first.ID}}
+	// A reranker that deterministically reverses whatever the input order was,
+	// so the assertion does not depend on UpdatedAt tie-breaking.
+	reranker := &reversingReranker{}
 	svc, err := application.NewRetrievalServiceWithRoutesAndReranker(store, nil, reranker)
 	if err != nil {
 		t.Fatal(err)
@@ -107,13 +109,28 @@ func TestSearchTracedRecordsRerankInputOutputAndChanged(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	_ = first
+	_ = second
 	if !trace.Reranked || len(trace.RerankInputIDs) == 0 || len(trace.RerankOutputIDs) == 0 {
 		t.Fatalf("rerank trace missing: %+v", trace)
 	}
 	if trace.RerankChanged == 0 {
 		t.Fatalf("rerank reordered candidates but changed=0: %+v", trace)
 	}
-	if trace.SelectedIDs[0] != string(second.ID) {
-		t.Fatalf("selected first = %q, want reranked %q", trace.SelectedIDs[0], second.ID)
+	if trace.SelectedIDs[0] == trace.RerankInputIDs[0] {
+		t.Fatalf("reversing reranker was not applied: %v", trace.SelectedIDs)
 	}
+	if trace.SelectedIDs[0] != trace.RerankOutputIDs[0] {
+		t.Fatalf("selected first = %q, want reranked first %q", trace.SelectedIDs[0], trace.RerankOutputIDs[0])
+	}
+}
+
+type reversingReranker struct{}
+
+func (r *reversingReranker) Rerank(_ context.Context, _ string, candidates []domain.Memory) ([]domain.MemoryID, error) {
+	out := make([]domain.MemoryID, 0, len(candidates))
+	for i := len(candidates) - 1; i >= 0; i-- {
+		out = append(out, candidates[i].ID)
+	}
+	return out, nil
 }

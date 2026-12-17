@@ -57,6 +57,11 @@ type Memory struct {
 	SourceRefs []string
 	AccessCount int64
 	LastAccessedAt *time.Time
+	// ValidFrom/ValidUntil bound the factual validity window (valid time).
+	// Nil means open-ended. They are distinct from CreatedAt/UpdatedAt
+	// (system time) and drive the RetrievalInput.AsOf point-in-time filter.
+	ValidFrom *time.Time
+	ValidUntil *time.Time
 	CreatedAt time.Time
 	UpdatedAt time.Time
 	DeletedAt *time.Time

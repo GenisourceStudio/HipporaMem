@@ -76,11 +76,13 @@
 
 指标至少包括 Recall@K、Precision@K、MRR、NDCG、P50/P95、Index Build Time、内存和 Context Token Efficiency。独立向量数据库不是首期强制目标，先评估 SQLite Vector 与 ANN。
 
+**MEM-001 Extraction Quality 评测 harness（2026-12-17）：** 新增 `internal/extractionquality`（`LoadDataset` JSONL 格式：`id`、`event`、`gold[{type,content}]`；`Evaluate` 比对 predictions：matches 按 normalized content 相等或包含；输出 precision、recall、F1、hallucinated、omitted、hallucination_rate、omission_rate、type_accuracy/wrong_type）+ `cmd/eval-extraction-quality -dataset -predictions [-out]`。含单测（完美/幻觉+遗漏+类型错/加载校验）。**仍缺人工标注的抽取标注集**，因此未做真实抽取质量评测；不宣称 MEM-001 完成。
+
 ## 4. P1/P2 — Memory Intelligence 与 Lifecycle
 
 | ID | 任务 | 状态 | 依赖 | 验收条件 |
 |---|---|---|---|---|
-| MEM-001 | Extraction Quality Evaluation | 待建立/部分实现 | PIPE-003 | 标注集评估准确率、召回率、幻觉和遗漏 |
+| MEM-001 | Extraction Quality Evaluation | 新增 `internal/extractionquality` 评测 harness + `cmd/eval-extraction-quality`（precision/recall/F1/幻觉/遗漏/类型准确率）；**缺人工标注集**，未做真实评测 | PIPE-003 | 标注集评估准确率、召回率、幻觉和遗漏 |
 | MEM-002 | Classification/Type Evolution | 部分实现 | MEM-001 | 类型边界、未知类型和演进测试 |
 | MEM-003 | Deduplication/False-Merge Evaluation | 部分实现 | MEM-001 | 同义重复可合并，近似但不同事实不误合并 |
 | MEM-004 | Semantic Conflict Resolution | 部分实现 | MEM-001/003 | 冲突识别、证据保留和人工复核 |

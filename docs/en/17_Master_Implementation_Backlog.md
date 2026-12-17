@@ -76,11 +76,13 @@ Every task has a stable ID, dependencies, acceptance criteria, and evidence. Cod
 
 Metrics include Recall@K, Precision@K, MRR, NDCG, P50/P95, index build time, memory, and context-token efficiency. A dedicated vector DB is not a first-release requirement; evaluate SQLite Vector and ANN first.
 
+**MEM-001 Extraction Quality evaluation harness (2026-12-17):** Added `internal/extractionquality` (`LoadDataset` JSONL: `id`, `event`, `gold[{type,content}]`; `Evaluate` compares predictions: normalized-content equality/containment; outputs precision, recall, F1, hallucinated, omitted, hallucination_rate, omission_rate, type_accuracy/wrong_type) + `cmd/eval-extraction-quality -dataset -predictions [-out]`. Unit tests included (perfect / hallucination+omission+wrong type / load validation). **No human-labeled extraction set yet**, so no live extraction-quality evaluation; MEM-001 is not claimed complete.
+
 ## 4. P1/P2 — Memory Intelligence and Lifecycle
 
 | ID | Task | Status | Dependencies | Acceptance criteria |
 |---|---|---|---|---|
-| MEM-001 | Extraction Quality Evaluation | To establish/partial | PIPE-003 | Labeled set for precision, recall, hallucination, omissions |
+| MEM-001 | Extraction Quality Evaluation | Added `internal/extractionquality` harness + `cmd/eval-extraction-quality` (precision/recall/F1/hallucination/omission/type accuracy); **no human-labeled dataset yet**, no live evaluation | PIPE-003 | Labeled set for precision, recall, hallucination, omissions |
 | MEM-002 | Classification/Type Evolution | Partial | MEM-001 | Type boundaries, unknown types, evolution tests |
 | MEM-003 | Deduplication/False-Merge Evaluation | Partial | MEM-001 | Merge paraphrases without merging similar but distinct facts |
 | MEM-004 | Semantic Conflict Resolution | Partial | MEM-001/003 | Detect conflicts, preserve evidence, support review |

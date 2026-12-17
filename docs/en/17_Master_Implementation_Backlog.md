@@ -122,6 +122,8 @@ Metrics include Recall@K, Precision@K, MRR, NDCG, P50/P95, index build time, mem
 
 **CON-006 Knowledge Abstraction (2026-12-17):** Added `internal/consolidation/abstraction`: `Derive(id,statement,scope,evidence,minEvidence)` derives an `Abstraction` (statement/sorted evidence chain IDs/confidence 0.5+0.1*n capped 0.95/created_at) from independent `Evidence` (id/memory_id/source_ref/claim/scope_id). Guards reject: fewer than minEvidence (default 2), duplicate evidence id or Memory ID (repetition != independence), out-of-scope, empty/long statement, over-generalization (always/never/all need >=3 evidence); `Verify` checks the evidence chain remains complete. Tests cover all guards and chain.
 
+**CON-009 Update Proposal Workflow (2026-12-17):** Added `internal/consolidation/proposal`: `Classify` (merge/conflict=high, update/relate=medium, create/noop=low, unknown fail-closed=high); `Proposal` (plan_id/fingerprint/risk/rationale/approve/reject) + Store (one proposal per plan fingerprint, idempotent create, one-time approve/reject); `Gate` (implements `ports.ExecutionPolicy`: low risk uses base policy, medium/high require an approved proposal with matching fingerprint; applied replay allowed). Tests: classification, missing/unapproved/mismatched-fingerprint blocking, approval, low-risk & replay bypass, proposal lifecycle.
+
 ## 4. P1/P2 — Memory Intelligence and Lifecycle
 
 | ID | Task | Status | Dependencies | Acceptance criteria |

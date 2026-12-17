@@ -122,6 +122,8 @@
 
 **CON-006 Knowledge Abstraction（2026-12-17）：** 新增 `internal/consolidation/abstraction`：`Derive(id,statement,scope,evidence,minEvidence)` 从多条独立 Evidence（id/memory_id/source_ref/claim/scope_id）派生 `Abstraction`（statement/证据链 IDs 排序/置信度 0.5+0.1*n 上限0.95/created_at）。守卫：少于 minEvidence（默认2）、重复 evidence id 或 Memory ID（重复≠独立）、越 scope、空/超长 statement、过度概括（always/never/all 需 ≥3 条证据）均拒绝；`Verify` 校验证据链仍完整。测试覆盖上述守卫与证据链。
 
+**CON-009 Update Proposal Workflow（2026-12-17）：** 新增 `internal/consolidation/proposal`：`Classify`（merge/conflict=high，update/relate=medium，create/noop=low，未知动作 fail-closed=high）；`Proposal`（plan_id/fingerprint/risk/rationale/approve/reject）+ Store（一 plan 一 fingerprint，幂等创建、审批/拒绝一次性）；`Gate`（实现 `ports.ExecutionPolicy`：低风险走 base policy，中/高风险必须存在匹配 fingerprint 的已批准提案；applied replay 允许）。测试：风险分级、无提案/未审批/fingerprint 不匹配拦截、审批后放行、低风险与 replay 放行、提议生命周期。
+
 ## 4. P1/P2 — Memory Intelligence 与 Lifecycle
 
 | ID | 任务 | 状态 | 依赖 | 验收条件 |
@@ -150,7 +152,7 @@
 | CON-006 | Knowledge Abstraction | 新增 `internal/consolidation/abstraction`（Derive：多独立证据+证据链+过度概括守卫；Verify） | CON-003/004 | 多证据抽象模式，保留证据链、防止过度概括 |
 | CON-007 | Memory Network Optimization | 未实现 | CON-002/006 | 冗余关系可识别，优化可评测、可回滚 |
 | CON-008 | Consolidation Lineage | 新增 `internal/consolidation/lineage`（append-only Record：derived←source IDs + plan/fingerprint/operation）+ 接入 Consolidation Service Options.Lineage | CON-002 | 派生结果可追踪输入与操作版本 |
-| CON-009 | Update Proposal Workflow | 未实现 | CON-001/002 | 高风险更新先提案、审批后执行 |
+| CON-009 | Update Proposal Workflow | 新增 `internal/consolidation/proposal`（风险分级 + Proposal Store + Gate ExecutionPolicy：中/高风险需提案且 fingerprint 匹配并审批） | CON-001/002 | 高风险更新先提案、审批后执行 |
 
 ## 6. P3 — Extensions 与知识表达
 

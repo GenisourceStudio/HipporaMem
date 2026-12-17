@@ -57,7 +57,7 @@ Every task has a stable ID, dependencies, acceptance criteria, and evidence. Cod
 | RET-001 | Exact/FTS5 correctness and benchmark set | Foundation exists; extend | PIPE-005 | Reproducible dataset, Scope/lifecycle negative cases, Recall baseline |
 | RET-002 | Live Vector Retrieval evaluation | First human-labeled 25-query run complete (small sample; expand) | PIPE-006 | Real Ollama embeddings and annotated query set |
 | RET-003 | RRF fusion quality | Implemented; evaluation pending | RET-001/002 | Compare single/multi-route Recall, MRR, NDCG |
-| RET-004 | Concrete Reranker Provider | Partial | RET-003 | At least one provider; error, timeout, candidate integrity tests |
+| RET-004 | Concrete Reranker Provider | Added `vectorreranker.CosineReranker` (Core Provider; error/timeout/integrity tests); RRF fusion evaluation still RET-003 | RET-003 | At least one provider; error, timeout, candidate integrity tests |
 | RET-005 | HNSW ANN admission evaluation | First live run failed (Recall@10 0.72<0.95); not default | RET-002 | Exact baseline; meet Recall@K, MRR, NDCG, P95, memory, build-time thresholds |
 | RET-006 | Retrieval Trace/Debug | Partial/needs audit | RET-003 | Trace routes, candidates, fusion, reranking, filters without logging content |
 | RET-007 | Context Assembly quality | Foundation exists; evaluation pending | RET-003/006 | Test token budget, deduplication, provenance, truncation, task relevance |

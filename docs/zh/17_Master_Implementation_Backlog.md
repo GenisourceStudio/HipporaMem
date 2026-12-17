@@ -57,7 +57,7 @@
 | RET-001 | Exact/FTS5 正确性与基准集 | 已有基础，待扩展 | PIPE-005 | 可重复数据集、Scope/lifecycle 负例和 Recall 基线 |
 | RET-002 | 真实 Vector Retrieval 质量评测 | 首轮人工标注 25 条已评测（样本小，待扩样） | PIPE-006 | 真实 Ollama Embedding 与标注 Query 集评测 |
 | RET-003 | RRF 融合质量评估 | 已实现，待评估 | RET-001/002 | 对比单路/多路 Recall、MRR、NDCG |
-| RET-004 | 具体 Reranker Provider | 部分实现 | RET-003 | 至少一个 Provider；错误、超时、候选完整性测试 |
+| RET-004 | 具体 Reranker Provider | 已有 `vectorreranker.CosineReranker`（Core Provider，含错误/超时/候选完整性测试）；RRF 融合仍有待评估（RET-003） | RET-003 | 至少一个 Provider；错误、超时、候选完整性测试 |
 | RET-005 | HNSW ANN 准入评估 | 首轮实测未达标（Recall@10 0.72<0.95）；不切换默认 | RET-002 | Exact 对照；Recall@K、MRR、NDCG、P95、内存、构建时间达标 |
 | RET-006 | Retrieval Trace/Debug | 部分实现/待审计 | RET-003 | 追踪 Route、候选、融合、重排和过滤原因，不记录正文 |
 | RET-007 | Context Assembly 质量 | 基础实现，待评估 | RET-003/006 | Token Budget、去重、来源、截断、任务相关性可测 |

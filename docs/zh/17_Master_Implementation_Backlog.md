@@ -118,6 +118,8 @@
 
 **CON-008 Consolidation Lineage（2026-12-17）：** 新增 `internal/consolidation/lineage`：`Record`（derived_memory / source_memories 稳定 ID 列表 / plan_id / fingerprint / operation_type / applied_at）+ append-only `Store`（ByDerived 深拷贝、重复/非法记录拒绝）；`Build` 从 plan fingerprint + decision targets 派生记录。**接入执行链**：`consolidation.application.Options.Lineage` 可选注入 Recorder，`ExecutePlan` 在 Core 执行成功（applied）后记录 lineage（失败不影响主流程语义，错误显式返回）。集成测试：真实 Service 执行后 ByDerived 返回来源+指纹一致的记录。
 
+**CON-005 Decision History（2026-12-17）：** 新增 `internal/consolidation/decisions`：`Record`（id/scope/statement/rationale/alternatives/outcome pending|succeeded|failed|superseded/source_refs/memory_refs/decided_at/updated_at）+ append-only `Store`（Add/Get/ByScope 按时间排序/Supersede）；statement/rationale 长度限制防止 raw Session 内容入库。测试：按 Scope 排序、Supersede、重复/超长/非法 outcome/重复 alternative 拒绝。
+
 ## 4. P1/P2 — Memory Intelligence 与 Lifecycle
 
 | ID | 任务 | 状态 | 依赖 | 验收条件 |
@@ -142,7 +144,7 @@
 | CON-002 | Consolidation Executor | 部分实现/待审计 | CON-001 | 幂等、事务、失败恢复和人工审批 |
 | CON-003 | Experience Extraction | 未完成 | CON-001 | 跨 Session 提取经验并保留来源 |
 | CON-004 | Project Summary | 部分实现/待评估 | CON-003 | 来源一致且支持增量更新 |
-| CON-005 | Decision History | 未实现 | MEM-005/006 | 决策、依据、替代方案和结果可追踪 |
+| CON-005 | Decision History | 新增 `internal/consolidation/decisions`（append-only Record：statement/rationale/alternatives/outcome/source_refs/memory_refs + Store：ByScope/Supersede） | MEM-005/006 | 决策、依据、替代方案和结果可追踪 |
 | CON-006 | Knowledge Abstraction | 未实现 | CON-003/004 | 多证据抽象模式，保留证据链、防止过度概括 |
 | CON-007 | Memory Network Optimization | 未实现 | CON-002/006 | 冗余关系可识别，优化可评测、可回滚 |
 | CON-008 | Consolidation Lineage | 新增 `internal/consolidation/lineage`（append-only Record：derived←source IDs + plan/fingerprint/operation）+ 接入 Consolidation Service Options.Lineage | CON-002 | 派生结果可追踪输入与操作版本 |

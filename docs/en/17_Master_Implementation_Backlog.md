@@ -118,6 +118,8 @@ Metrics include Recall@K, Precision@K, MRR, NDCG, P50/P95, index build time, mem
 
 **CON-008 Consolidation Lineage (2026-12-17):** Added `internal/consolidation/lineage`: `Record` (derived_memory / source_memories stable IDs / plan_id / fingerprint / operation_type / applied_at) + append-only `Store` (ByDerived deep copies, duplicate/invalid record rejection); `Build` derives a record from plan fingerprint + decision targets. **Wired into execution**: optional `consolidation.application.Options.Lineage` Recorder; `ExecutePlan` records lineage after successful Core execution (applied); errors surfaced explicitly. Integration test: real Service execution -> ByDerived returns a record with matching sources and fingerprint.
 
+**CON-005 Decision History (2026-12-17):** Added `internal/consolidation/decisions`: `Record` (id/scope/statement/rationale/alternatives/outcome pending|succeeded|failed|superseded/source_refs/memory_refs/decided_at/updated_at) + append-only `Store` (Add/Get/ByScope time-sorted/Supersede); statement/rationale length limits prevent raw Session content. Tests: scope ordering, Supersede, duplicate/long/invalid outcome/duplicate alternative rejection.
+
 ## 4. P1/P2 — Memory Intelligence and Lifecycle
 
 | ID | Task | Status | Dependencies | Acceptance criteria |

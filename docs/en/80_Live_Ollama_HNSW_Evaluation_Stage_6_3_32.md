@@ -84,3 +84,18 @@ Two read-only HNSW `Open` runs on the populated real Core database (4,334 `nomic
 
 - https://docs.ollama.com/api/embed
 - https://ollama.com/blog/embedding-models
+
+
+## RET-009 large-scale benchmark (10k/50k/100k, 2026-12-17)
+
+Added `internal/adapters/vectorroute/ann_scale_benchmark_test.go`: `BenchmarkRetExpr009Exact` / `BenchmarkRetExpr009HNSW` (`HIPPORA_ANN_SCALE` overrides sizes; default 10k/50k/100k). Environment: Apple M2 Pro (darwin/arm64, 12 logical cores, Go 1.27.1); fixture: deterministic 128-dim SHA-256 bag-of-words embedding (`annBenchmarkEmbedder`), single project scope, `Limit=10`, in-memory SQLite. **Synthetic-vector performance benchmark, NOT semantic quality, NOT Ollama embedding, and NOT HNSW admission.**
+
+Median ns/op over 3 runs (benchtime=1x):
+
+| vectors | Exact ns/op | HNSW ns/op | speedup |
+|---:|---:|---:|---:|
+| 10,000 | 73,274,125 | 911,375 | 80.4x |
+| 50,000 | 366,962,542 | 1,312,083 | 279.7x |
+| 100,000 | 743,023,792 | 1,460,500 | 508.7x |
+
+Alloc (median): Exact 10k 34.85 MB / 171,044 allocs, 50k 176.3 MB / 851,143, 100k 353.0 MB / 1,701,276; HNSW 10k 192 KB / 2,330, 50k 298 KB / 3,153, 100k 330 KB / 3,458. HNSW build wall: 4.79s / 35.25s / 79.5s; seed+embed: 1.4s / 7.2s / 14.7s. Reproduce: `HIPPORA_ANN_SCALE=10000,50000,100000 go test ./internal/adapters/vectorroute -run '^$' -bench '^BenchmarkRetExpr009' -benchmem -count=3 -benchtime=1x -timeout 240m`. Caveats: single-op, 3 samples, no p95 (no per-query distribution); plain `go test` skips benchmarks.

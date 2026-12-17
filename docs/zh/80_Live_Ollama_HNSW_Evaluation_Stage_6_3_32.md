@@ -84,3 +84,18 @@ Core SQLite 和 Vector Index 均以只读模式打开。评测不修改数据库
 
 - https://docs.ollama.com/api/embed
 - https://ollama.com/blog/embedding-models
+
+
+## RET-009 大规模基准（10k/50k/100k，2026-12-17）
+
+新增 `internal/adapters/vectorroute/ann_scale_benchmark_test.go`：`BenchmarkRetExpr009Exact` / `BenchmarkRetExpr009HNSW`（`HIPPORA_ANN_SCALE` 可覆盖规模，默认 10k/50k/100k）。环境：Apple M2 Pro（darwin/arm64，12 逻辑核，Go 1.27.1）；fixture：确定性 128 维 SHA-256 词袋嵌入（`annBenchmarkEmbedder`），单 project scope，`Limit=10`，内存 SQLite。**这是合成向量的性能基准，不是语义质量、不是 Ollama 嵌入，也不构成 HNSW 准入。**
+
+3 次 count（benchtime=1x）的中位 ns/op：
+
+| 向量数 | Exact ns/op | HNSW ns/op | 加速 |
+|---:|---:|---:|---:|
+| 10,000 | 73,274,125 | 911,375 | 80.4x |
+| 50,000 | 366,962,542 | 1,312,083 | 279.7x |
+| 100,000 | 743,023,792 | 1,460,500 | 508.7x |
+
+分配（中位）：Exact 10k 34.85 MB / 171,044 allocs，50k 176.3 MB / 851,143，100k 353.0 MB / 1,701,276；HNSW 10k 192 KB / 2,330，50k 298 KB / 3,153，100k 330 KB / 3,458。HNSW 构建 wall：4.79s / 35.25s / 79.5s；seed+embed：1.4s / 7.2s / 14.7s。复现：`HIPPORA_ANN_SCALE=10000,50000,100000 go test ./internal/adapters/vectorroute -run '^$' -bench '^BenchmarkRetExpr009' -benchmem -count=3 -benchtime=1x -timeout 240m`。注意：单次 op、3 次样本、无 p95（无逐 query 分布）；`go test` 的默认 profile run 会跳过 benchmark。

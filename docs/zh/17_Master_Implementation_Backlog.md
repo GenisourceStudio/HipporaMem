@@ -62,7 +62,7 @@
 | RET-006 | Retrieval Trace/Debug | 部分实现/待审计 | RET-003 | 追踪 Route、候选、融合、重排和过滤原因，不记录正文 |
 | RET-007 | Context Assembly 质量 | 基础实现，待评估 | RET-003/006 | Token Budget、去重、来源、截断、任务相关性可测 |
 | RET-008 | Temporal/Multi-hop Retrieval | 部分实现/未完成 | RET-007 | 历史事实、有效时间、多跳证据独立评测 |
-| RET-009 | 大规模性能基准 | 未验收 | RET-005 | 10k/50k/100k 报告，记录硬件、模型、数据和配置 |
+| RET-009 | 大规模性能基准 | 已跑合成 10k/50k/100k（性能项）；语义质量/准入仍待 RET-005 | RET-005 | 10k/50k/100k 报告，记录硬件、模型、数据和配置 |
 
 指标至少包括 Recall@K、Precision@K、MRR、NDCG、P50/P95、Index Build Time、内存和 Context Token Efficiency。独立向量数据库不是首期强制目标，先评估 SQLite Vector 与 ANN。
 

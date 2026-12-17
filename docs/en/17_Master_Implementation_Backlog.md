@@ -62,7 +62,7 @@ Every task has a stable ID, dependencies, acceptance criteria, and evidence. Cod
 | RET-006 | Retrieval Trace/Debug | Partial/needs audit | RET-003 | Trace routes, candidates, fusion, reranking, filters without logging content |
 | RET-007 | Context Assembly quality | Foundation exists; evaluation pending | RET-003/006 | Test token budget, deduplication, provenance, truncation, task relevance |
 | RET-008 | Temporal/Multi-hop Retrieval | Partial/incomplete | RET-007 | Dedicated evaluation for historical facts, valid time, multi-hop evidence |
-| RET-009 | Large-scale performance benchmark | Not accepted | RET-005 | 10k/50k/100k reports with hardware, model, data, and config |
+| RET-009 | Large-scale performance benchmark | Synthetic 10k/50k/100k run done (perf only); semantic quality/admission still RET-005 | RET-005 | 10k/50k/100k reports with hardware, model, data, and config |
 
 Metrics include Recall@K, Precision@K, MRR, NDCG, P50/P95, index build time, memory, and context-token efficiency. A dedicated vector DB is not a first-release requirement; evaluate SQLite Vector and ANN first.
 

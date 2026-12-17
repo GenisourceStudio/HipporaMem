@@ -36,6 +36,8 @@
 **真实人工标注集评测（2026-12-16，本地只读）：** 用户逐条审阅并确认 25 条 query→relevant_memory_ids（数据集 `~/.hippora/evaluation/retrieval-query-set.human-reviewed-v1.jsonl`，dataset_kind=human_curated，fingerprint 607d3aa3…）。对 4,334 条真实向量、project:hipporamem、TopK=10、HNSW M=16/EfSearch=128 运行 `cmd/eval-vector-ann`（报告 `~/.hippora/evaluation/vector-ann-report.human-reviewed-v1.json`）：Exact Recall@10=0.80 / MRR=0.534 / NDCG@10=0.599；HNSW Recall@10=0.72 / MRR=0.474 / NDCG@10=0.534（HNSW 对 Exact ground truth Recall@10=0.98、MRR=1.0）；p95 搜索 348.96ms → 3.52ms，HNSW cold rebuild 10.18s，heap_alloc 增量约 65MB，MaxRSS 155MB。**结论：HNSW Recall@10 0.72 未达 ≥0.95 的准入门槛，HNSW 不切换默认路径；**25 条样本量小，不能构成完整准入结论。真实质量基线可报告，但 RET-002 的标注集仍偏小、未扩样，RET-005/009 未达标。
 **仍待验收：** PIPE-007 的 audit/status/sync/search 已在真实数据上执行成功，但真实质量标注集与 HNSW 准入（RET-002/005/009）仍无；没有真实用户标注 Query 集就不能宣称语义检索质量合格。当前没有把 HNSW 设为默认。以下为本地合成向量基准，不是上述真实数据的质量验收。
 
+**RET-005 EfSearch 调参复测（2026-12-18，只读）：** 在 `~/.hippora/evaluation/retrieval-query-set.human-reviewed-v2.jsonl`（25 query）与既有 4,334 条向量上，用 `cmd/eval-vector-ann` 重跑：EfSearch=128→512 时 HNSW Recall@10 0.7467→0.7867、hnsw-vs-exact 0.98→0.996、hnsw p95 3.48→8.48ms（仍远低于 exact 350ms）；M=32/EfSearch=1024 无进一步提升（同一 0.7867）。报告 `vector-ann-report.human-reviewed-v2-ef512.json` 与 `...-m32-ef1024.json`。**结论**：提升来自搜索宽度变宽，但绝对 Recall@10 受 exact 0.8267 上限约束，仍 <0.95 门槛，**不切默认**；要达标需先提升 embedding/exact 质量。
+
 **RET-005 准入复查（不替代真实验收）：** 本地合成向量的定向探测确认，当前 HNSW 的候选集合受搜索宽度与请求 Limit 影响；低 `EfSearch` / 小 `M` 的确定性布局出现精确 TopK 与 HNSW TopK 不同的情况，且 Exact 与 HNSW 的 `Limit` 不能当作相同的候选覆盖承诺。这不证明 Scope 越权泄漏，也不关闭真实标注集评测；仍需以统一参数、隔离检查和足够宽度的评测候选池对照，未达门槛前继续使用 FTS5 和 Exact Vector，不切换默认路径。
 
 **RET-005 漏召回诊断（2026-12-16，只读）：** 对 25 条标注做逐条 Exact 排名复核：20/25 前 10 内，漏检为 draft-01（rank 25）、draft-14（17）、draft-24（62）、draft-20（145）、draft-11（561）。draft-01/14 属标注窄（库内有 5 条/2 条同义答案且部分在 top10），用户确认补充后 v2 Exact Recall@10=0.8267。余 draft-11/20/24 为真漏召回：把 query 改成原文关键词后 draft-20、24 可到 rank 1，draft-11 仍不进前 10（其相关 Memory 短、`灰度`/`单笔上限` 不被 FTS5 tokenizer 检索）。诊断结论是语义偏差而非 Scope 泄漏。
@@ -68,7 +70,7 @@
 | RET-002 | 真实 Vector Retrieval 质量评测 | 首轮人工标注 25 条已评测（样本小，待扩样） | PIPE-006 | 真实 Ollama Embedding 与标注 Query 集评测 |
 | RET-003 | RRF 融合质量评估 | 已用 25 条人工 v2 集评估：RRF 融合 MRR 0.6026 > vector 0.5488 > fts5 0.4533 | RET-001/002 | 对比单路/多路 Recall、MRR、NDCG |
 | RET-004 | 具体 Reranker Provider | 完成：`vectorreranker.CosineReranker`（Core Provider，错误/超时/候选完整性/集成测试齐备） | RET-003 | 至少一个 Provider；错误、超时、候选完整性测试 |
-| RET-005 | HNSW ANN 准入评估 | 首轮实测未达标（Recall@10 0.72<0.95）；不切换默认 | RET-002 | Exact 对照；Recall@K、MRR、NDCG、P95、内存、构建时间达标 |
+| RET-005 | HNSW ANN 准入评估 | **调参复测（2026-12-18）**：EfSearch 128→512 使 HNSW Recall@10 0.7467→0.7867（hnsw-vs-exact 0.996，仍受 exact 0.8267 上限约束）；M=32/EfSearch=1024 无进一步提升；仍 <0.95 不切默认 | RET-002 | Exact 对照；Recall@K、MRR、NDCG、P95、内存、构建时间达标 |
 | RET-006 | Retrieval Trace/Debug | 新增 `RetrievalService.SearchTraced`（内容无关）：Route/候选数/过滤原因/融合/图扩展/重排/选中/Tokens/延迟；不含 query 或正文 | RET-003 | 追踪 Route、候选、融合、重排和过滤原因，不记录正文 |
 | RET-007 | Context Assembly 质量 | 已加 `EvaluateContextQuality` + `cmd/eval-context-quality` 并跑 v2：无预算 recall 0.8267；budget 300 时 budget honored、truncation 25/25、recall 0.6533 | RET-003/006 | Token Budget、去重、来源、截断、任务相关性可测 |
 | RET-008 | Temporal/Multi-hop Retrieval | Core valid_from/valid_until + AsOf 时点过滤（migration 5）；新增独立 temporal/multi-hop 评测 fixture（AsOf 窗口 + 2-hop graph）通过 | RET-007 | 历史事实、有效时间、多跳证据独立评测 |

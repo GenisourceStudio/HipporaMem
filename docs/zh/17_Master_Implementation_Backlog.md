@@ -84,6 +84,8 @@
 
 **INF-004 FTS 重建/修复（2026-12-17）：** 补上 FTS 派生索引重建：新增 `sqlitecore.RebuildFTS(ctx, store) FTSRebuildResult`（事务内清空 `memory_fts` 并从 `memories WHERE status<>'deleted'` 重建 content/tags_json/entities_json）与 `cmd/core-fts-repair -db <path> [-out]`。单测：删一条 FTS 行 → `AuditIntegrity` 报 `missing_fts_for_live_memory` → `RebuildFTS` 后 count=2（deleted 不复活）、audit 无 FTS finding、二次重建幂等。在真实 DB 副本上干跑：Before 4334 / After 4334 / Removed 0 / Added 0，`SQLite` match 10。Vector `vectorroute.Rebuild` 已存在（ListMemoriesForVectorIndex 只取 active/archived，deleted 不复活）。
 
+**INF-001 Core Backup/Restore（2026-12-17）：** 新增 `internal/adapters/sqlitecore/backup.go`：`BackupTo(ctx, store, dest)`（SQLite `VACUUM INTO` 一致快照，拒绝覆盖已存在 dest）、`VerifyBackup`（`PRAGMA integrity_check` + `core_schema_migrations` 版本 + memories/fts/vector/operations 计数）、`RestoreBackup`（校验→写 dest→删 -wal/-shm→再校验）；`cmd/core-backup <backup|verify|restore>`。**真实备份** `~/.hippora/evaluation/core-backup-20261217.db`（55.3MB，schema 5，memories 4334 / fts 4334 / vectors 4334 / ops 4334，integrity ok），并在临时路径做恢复演练（4334/5/ok），对备份跑 `core-integrity-audit` 也 ok。单测：往返、拒绝覆盖、非 Core 文件拒绝。
+
 ## 4. P1/P2 — Memory Intelligence 与 Lifecycle
 
 | ID | 任务 | 状态 | 依赖 | 验收条件 |
@@ -144,7 +146,7 @@
 
 | ID | 任务 | 状态 | 依赖 | 验收条件 |
 |---|---|---|---|---|
-| INF-001 | Backup/Restore | 待审计 | Schema 稳定 | 一致性备份、恢复演练、校验和版本说明 |
+| INF-001 | Backup/Restore | 新增 Core `sqlitecore.BackupTo`/`VerifyBackup`/`RestoreBackup` + `cmd/core-backup`（VACUUM INTO，schema 5，4334 条）；真实备份+临时恢复演练通过 | Schema 稳定 | 一致性备份、恢复演练、校验和版本说明 |
 | INF-002 | Migration Failure Recovery | 部分实现/待审计 | INF-001 | 中断、重放、回滚/恢复策略测试 |
 | INF-003 | Integrity Audit | 新增 `sqlitecore.AuditIntegrity` + `cmd/core-integrity-audit`：孤儿关系/操作、FTS/Vector 索引漂移、vector revision、SQLite integrity/FK；真实库 OK（4334 条无 finding） | Core Schema | 检查孤儿关系、索引漂移、来源/版本一致性 |
 | INF-004 | Derived Index Rebuild/Repair | Vector`Rebuild` 已有；新增 `sqlitecore.RebuildFTS` + `cmd/core-fts-repair`（从规范 memories 重建 memory_fts，删除的不复活）| RET-002/MEM-009 | FTS/Vector 可重建，删除数据不复活 |

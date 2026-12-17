@@ -84,6 +84,8 @@ Metrics include Recall@K, Precision@K, MRR, NDCG, P50/P95, index build time, mem
 
 **INF-004 FTS rebuild/repair (2026-12-17):** Added the missing FTS derived-index rebuild: `sqlitecore.RebuildFTS(ctx, store) FTSRebuildResult` (inside a transaction wipes `memory_fts` and re-inserts from `memories WHERE status<>'deleted'` content/tags_json/entities_json) and `cmd/core-fts-repair -db <path> [-out]`. Unit test: delete one FTS row → `AuditIntegrity` reports `missing_fts_for_live_memory` → after `RebuildFTS` count=2 (deleted not re-added), no FTS findings, second rebuild idempotent. Dry run on a copy of the real DB: Before 4334 / After 4334 / Removed 0 / Added 0, `SQLite` match 10. Vector `vectorroute.Rebuild` already exists (ListMemoriesForVectorIndex only active/archived → deleted not resurrected).
 
+**INF-001 Core Backup/Restore (2026-12-17):** Added `internal/adapters/sqlitecore/backup.go`: `BackupTo(ctx, store, dest)` (SQLite `VACUUM INTO` consistent snapshot, refuses to overwrite existing dest), `VerifyBackup` (`PRAGMA integrity_check` + `core_schema_migrations` version + memories/fts/vector/operations counts), `RestoreBackup` (verify → write dest → remove -wal/-shm → verify again); `cmd/core-backup <backup|verify|restore>`. **Real backup** `~/.hippora/evaluation/core-backup-20261217.db` (55.3MB, schema 5, memories 4334 / fts 4334 / vectors 4334 / ops 4334, integrity ok), restore drill to a temp path (4334/5/ok), `core-integrity-audit` on the backup is ok. Unit tests: round-trip, refuse overwrite, non-Core rejection.
+
 ## 4. P1/P2 — Memory Intelligence and Lifecycle
 
 | ID | Task | Status | Dependencies | Acceptance criteria |

@@ -1,0 +1,96 @@
+// Command core-backup manages INF-001 Core SQLite backups: consistent
+// snapshot (VACUUM INTO), verify (integrity_check + schema/row counts) and
+// offline restore.
+//
+//	core-backup backup  -db <core.db> -dest <backup.db> [-out report.json]
+//	core-backup verify  -file <backup.db> [-out report.json]
+//	core-backup restore -file <backup.db> -dest <core.db> [-out report.json]
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"flag"
+	"fmt"
+	"os"
+
+	"hippora/internal/adapters/sqlitecore"
+)
+
+func main() {
+	if len(os.Args) < 2 {
+		fmt.Fprintln(os.Stderr, "usage: core-backup <backup|verify|restore> [flags]")
+		os.Exit(2)
+	}
+	command := os.Args[1]
+	fs := flag.NewFlagSet(command, flag.ExitOnError)
+	db := fs.String("db", "", "live Core database (backup only)")
+	dest := fs.String("dest", "", "destination path")
+	file := fs.String("file", "", "backup file (verify/restore)")
+	out := fs.String("out", "", "optional JSON report path")
+	_ = fs.Parse(os.Args[2:])
+	ctx := context.Background()
+
+	var writeJSON func(any)
+	writeJSON = func(v any) {
+		b, _ := json.MarshalIndent(v, "", "  ")
+		if *out == "" {
+			fmt.Println(string(b))
+			return
+		}
+		if err := os.WriteFile(*out, append(b, '\n'), 0o600); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		fmt.Fprintln(os.Stderr, "wrote", *out)
+	}
+
+	switch command {
+	case "backup":
+		if *db == "" || *dest == "" {
+			fmt.Fprintln(os.Stderr, "core-backup backup: -db and -dest are required")
+			os.Exit(2)
+		}
+		store, err := sqlitecore.Open(ctx, *db)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		defer store.Close()
+		if err := sqlitecore.BackupTo(ctx, store, *dest); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		info, err := sqlitecore.VerifyBackup(ctx, *dest)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		writeJSON(info)
+	case "verify":
+		if *file == "" {
+			fmt.Fprintln(os.Stderr, "core-backup verify: -file is required")
+			os.Exit(2)
+		}
+		info, err := sqlitecore.VerifyBackup(ctx, *file)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		writeJSON(info)
+	case "restore":
+		if *file == "" || *dest == "" {
+			fmt.Fprintln(os.Stderr, "core-backup restore: -file and -dest are required")
+			os.Exit(2)
+		}
+		info, err := sqlitecore.RestoreBackup(ctx, *file, *dest)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		writeJSON(info)
+	default:
+		fmt.Fprintln(os.Stderr, "unknown command; use backup, verify or restore")
+		os.Exit(2)
+	}
+}

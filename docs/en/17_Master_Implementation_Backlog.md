@@ -102,6 +102,8 @@ Metrics include Recall@K, Precision@K, MRR, NDCG, P50/P95, index build time, mem
 
 **RUN-001/002 Core Ingest seam (2026-12-17):** Removed the only blocker. `application.API` gains `IngestEvent` (transport-neutral normalized event; raw session payloads forbidden); `Orchestrator.IngestEvent` reuses Domain Policy routing + LLM extractor + `RoutedMemoryEventProcessor.ProcessCount` (returns created count; old Process signature preserved); HTTP-only `coreruntime` returns unavailable explicitly. HTTP `POST /api/v2/events/ingest` and MCP `hippora_core_ingest_event` both enforce scope write authorization; `internal/cutover` audit updated to "all legacy capabilities have Core equivalents, gaps=0". E2E test (fake LLM + policy route + workspace metadata) proves an event is extracted into a Core Memory with SourceRef. **No destructive cutover**: legacy v1 payload shape differs; client migration/compatibility acceptance is the remaining RUN-001/002 prerequisite.
 
+**EXT-001/002 Extension Contract + Static Registry (2026-12-17):** Added `internal/extensions`. Contract declares ID/Version/Capabilities (stable constants: core.memory.read/write, core.recall, core.trace, extension.evidence/versioning/notes)/Requires/Lifecycle (Initialize/Start/Stop); Validate rejects empty ID/version, duplicate capability/dependency, missing Lifecycle. Registry: explicit static registration, rejects duplicate IDs, missing deps, dep cycles; Start in dependency order, Stop reverse; Disable checks enabled dependents (disabled extension never blocks Core startup); no dynamic Go plugin. Tests cover validation, ordering, disable, cycle, contract copy.
+
 ## 4. P1/P2 — Memory Intelligence and Lifecycle
 
 | ID | Task | Status | Dependencies | Acceptance criteria |

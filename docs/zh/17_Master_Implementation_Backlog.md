@@ -102,6 +102,8 @@
 
 **RUN-001/002 Core Ingest seam（2026-12-17）：** 解除唯一阻塞点。`application.API` 增加 `IngestEvent`（transport-neutral 的 normalized event，禁止 raw session payload），`Orchestrator.IngestEvent` 复用 Domain Policy 路由 + LLM extractor + `RoutedMemoryEventProcessor.ProcessCount`（返回创建的 Memory 数；新增 ProcessCount 保持旧 Process 签名），HTTP-only `coreruntime` 明确返回 unavailable。HTTP `POST /api/v2/events/ingest`、MCP `hippora_core_ingest_event` 均做 scope 写授权；`internal/cutover` 审计更新为「legacy 能力均有 Core 等价，gaps=0」。E2E 测试（fake LLM + policy route + workspace metadata）证明事件经抽取写入带 SourceRef 的 Core Memory。**未执行破坏性切换**：旧 v1 payload 形状不同，客户端迁移/兼容验收是 RUN-001/002 剩余前置。
 
+**EXT-001/002 Extension Contract + Static Registry（2026-12-17）：** 新增 `internal/extensions`。Contract 声明 ID/Version/Capabilities（稳定 capability 常量：core.memory.read/write、core.recall、core.trace、extension.evidence/versioning/notes）/Requires/Lifecycle（Initialize/Start/Stop），Validate 检查空 ID/版本、重复 capability/dependency、无 Lifecycle。Registry：静态显式注册，拒绝重复 ID、缺失依赖、依赖环；按依赖序 Start/Stop（Stop 逆序）；Disable 需检查是否被启用扩展依赖（禁用后 Core 仍可启动）；无动态 Go plugin。测试覆盖校验、顺序、禁用、环、契约复制。
+
 ## 4. P1/P2 — Memory Intelligence 与 Lifecycle
 
 | ID | 任务 | 状态 | 依赖 | 验收条件 |
@@ -136,8 +138,8 @@
 
 | ID | 任务 | 状态 | 依赖 | 验收条件 |
 |---|---|---|---|---|
-| EXT-001 | Extension Contract | 未实现 | Core API 稳定 | Capability、依赖、生命周期和错误契约明确 |
-| EXT-002 | Static Extension Registry | 未实现 | EXT-001 | 显式注册、重复/缺失依赖校验；不做动态 Go Plugin |
+| EXT-001 | Extension Contract | 新增 `internal/extensions.Contract`：ID/Version/Capabilities/Requires/Lifecycle（Initialize/Start/Stop）+ Validate | Core API 稳定 | Capability、依赖、生命周期和错误契约明确 |
+| EXT-002 | Static Extension Registry | 新增 `internal/extensions.Registry`：静态注册、重复/缺失依赖/环检测、依赖序 Start/Stop、禁用不影响 Core；无动态 plugin | EXT-001 | 显式注册、重复/缺失依赖校验；不做动态 Go Plugin |
 | EXT-003 | Extension Migration Isolation | 未实现 | EXT-001 | 独立 Schema/Migration，禁用扩展不阻塞 Core |
 | EXT-004 | Evidence Extension | 未实现/能力边界待审计 | EXT-001 | 管理证据、引用和可信度，不复制 Raw Session |
 | EXT-005 | Versioning Extension | 未实现/能力边界待审计 | EXT-001 | 版本历史与 Core 当前态解耦 |

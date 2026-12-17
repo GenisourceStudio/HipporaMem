@@ -180,7 +180,7 @@ Metrics include Recall@K, Precision@K, MRR, NDCG, P50/P95, index build time, mem
 | AGT-005 | Cursor Adapter | Complete `adapters/cursor` (read-only/incremental/source fingerprint/conformance) | AGT-002 | Same acceptance |
 | AGT-006 | Agent Identity Registry | Complete `adapters/registry`; **wired into bootstrap**: `Config.AgentRegistry` -> Open registers Pi Identity, `Orchestrator.AgentRegistry()` | AGT-002 | Distinguish Agent identity, source, and instance |
 | AGT-007 | Scope Authorization | Complete `Guard` + `coreadapter` (Core Principal<->Guard mapping); **optional CoreServer.WithAuthorizationGuard** (nil keeps existing principal checks); called in recall/memory handlers | AGT-006 | Consistent authorization across API/MCP/retrieval; deny by default |
-| AGT-008 | Multi-Agent Concurrency | Awaiting acceptance | AGT-006/007 | Concurrent writes, duplicate sync, lock contention do not corrupt data |
+| AGT-008 | Multi-Agent Concurrency | `internal/ops/multiagent_concurrency_test.go`: 3 agents concurrent private writes + duplicate idempotency sync -> 5 unique, isolated, AuditIntegrity OK, race pass | AGT-006/007 | Concurrent writes, duplicate sync, lock contention do not corrupt data |
 
 ## 8. P4 — Reliability, Security, and Operations
 

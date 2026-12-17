@@ -212,6 +212,17 @@ func (s *MemoryService) transition(ctx context.Context, id domain.MemoryID, targ
 			}
 			if err := memory.Validate(); err != nil { return err }
 			if err := tx.Memories().UpdateMemory(ctx, memory); err != nil { return err }
+			if target == domain.MemoryDeleted {
+				// MEM-009: forgetting must not leave relations pointing at a
+				// deleted Memory. Delete the graph edges in the same
+				// transaction (the sqlite relation repo implements the
+				// merge-relation port; other storages may not).
+				if relationRepo, ok := tx.Relations().(ports.MemoryMergeRelationRepository); ok {
+					if err := relationRepo.DeleteRelationsForMemories(ctx, []domain.MemoryID{id}); err != nil {
+						return fmt.Errorf("delete relations of deleted memory %s: %w", id, err)
+					}
+				}
+			}
 		}
 		if err := s.appendOperation(ctx, tx, opType, id, key, fingerprint, summary); err != nil { return err }
 		result = MemoryResult{Memory: memory}

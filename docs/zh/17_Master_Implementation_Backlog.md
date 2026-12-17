@@ -80,6 +80,8 @@
 
 **INF-003 Integrity Audit（2026-12-17）：** 新增 `internal/adapters/sqlitecore/integrity.go` 的 `AuditIntegrity(ctx, store)` + `cmd/core-integrity-audit -db <path> [-out]`（只读 `OpenReadOnly`）。检查：SQLite `integrity_check`、`foreign_key_check`、孤儿关系（source/target 无对应 memory）、孤儿 operation target、孤儿 FTS 行、live memory 缺 FTS、deleted memory 仍有 FTS、孤儿 vector、vector revision drift（`memory_updated_at<>updated_at`，存在 memory_vectors 表时）、memory 无 `memory_created` operation。**真实 `~/.hippora/core.db` 结果：`ok: true`，无 finding**（counts: memories 4334 / memory_fts 4334 / memory_vectors 4334 / memory_operations 4334 / relations 0）。单测覆盖 clean store 与删除 FTS 后的漂移检测。报告 `~/.hippora/evaluation/core-integrity-audit.json`。
 
+**MEM-009 删除传播（2026-12-17）：** 发现并修复：`MemoryService.Delete` 后，指向该 Memory 的 `memory_relations` 仍然存在（`ListRelationsTo` 仍能查到 dangling relation）。修复：`transition(→deleted)` 在同一事务内通过 `ports.MemoryMergeRelationRepository.DeleteRelationsForMemories` 删除关系（type assertion 与 consolidation 相同路径）；新增 `TestDeleteMemoryPropagatesToRelations`。FTS 触发器和 Vector `DeleteMemory` 原本已有。注：删除后 restore 不会恢复已删关系（现语义）。
+
 ## 4. P1/P2 — Memory Intelligence 与 Lifecycle
 
 | ID | 任务 | 状态 | 依赖 | 验收条件 |
@@ -92,7 +94,7 @@
 | MEM-006 | Temporal Fact Management | 部分实现 | MEM-005 | 时间语义明确，当前事实正确解析 |
 | MEM-007 | Reinforcement/Confidence Update | 未实现 | MEM-001/004 | 新证据更新置信度，不按重复次数简单累加 |
 | MEM-008 | Decay/Expiration | 未实现 | MEM-006 | 检索降权与事实过期分离 |
-| MEM-009 | Forgetting/Deletion Propagation | 部分实现/待审计 | MEM-005/INF-004 | 删除覆盖规范数据、FTS、Vector、缓存、关系和派生内容 |
+| MEM-009 | Forgetting/Deletion Propagation | 补齐：Delete 在同一事务删除该 Memory 的关系（原来会留 dangling relation）；FTS 触发器、Vector DeleteMemory 已有 | MEM-005/INF-004 | 删除覆盖规范数据、FTS、Vector、缓存、关系和派生内容 |
 | MEM-010 | Source Attribution/Evidence | 部分实现 | PIPE-005 | 来源可追溯，证据可信度与引用边界明确 |
 | MEM-011 | Memory Quality Scoring | 未实现 | MEM-001/004/010 | 可解释质量维度和离线评测，不只依赖 LLM 自评 |
 

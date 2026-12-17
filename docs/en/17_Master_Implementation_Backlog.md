@@ -80,6 +80,8 @@ Metrics include Recall@K, Precision@K, MRR, NDCG, P50/P95, index build time, mem
 
 **INF-003 Integrity Audit (2026-12-17):** Added `internal/adapters/sqlitecore/integrity.go` `AuditIntegrity(ctx, store)` + `cmd/core-integrity-audit -db <path> [-out]` (read-only `OpenReadOnly`). Checks: SQLite `integrity_check`, `foreign_key_check`, orphan relations (source/target missing memory), orphan operation targets, orphan FTS rows, live memory missing FTS, deleted memory still in FTS, orphan vectors, vector revision drift (`memory_updated_at<>updated_at`, only when memory_vectors exists), memory without a `memory_created` operation. **Real `~/.hippora/core.db` result: `ok: true`, no findings** (counts: memories 4334 / memory_fts 4334 / memory_vectors 4334 / memory_operations 4334 / relations 0). Unit tests cover clean store and FTS-drift detection. Report `~/.hippora/evaluation/core-integrity-audit.json`.
 
+**MEM-009 deletion propagation (2026-12-17):** Found and fixed: after `MemoryService.Delete`, `memory_relations` pointing at the Memory remained (dangling relation still visible via `ListRelationsTo`). Fix: `transition(→deleted)` deletes the relations in the same transaction via `ports.MemoryMergeRelationRepository.DeleteRelationsForMemories` (same type-assertion path as consolidation); added `TestDeleteMemoryPropagatesToRelations`. FTS triggers and Vector `DeleteMemory` already existed. Note: restoring a deleted Memory does not restore its deleted relations (current semantics).
+
 ## 4. P1/P2 — Memory Intelligence and Lifecycle
 
 | ID | Task | Status | Dependencies | Acceptance criteria |

@@ -194,7 +194,7 @@ Metrics include Recall@K, Precision@K, MRR, NDCG, P50/P95, index build time, mem
 | INF-006 | Concurrency/Long-running Stress | Complete `internal/ops.RunStress`+`cmd/core-stress` (temp DB concurrent read/write/race/lock report; real DB cannot be opened) | AGT-008 | Race, lock contention, long-running, recovery report |
 | INF-007 | Observability | Core HTTP adds request structured logs + metrics (route label/status/latency, redacted) + MetricsSnapshot | PIPE-007 | Structured logs, metrics, traces, default redaction |
 | INF-008 | Embedding Model Migration | `sqlitevector.ListModels`/`DeleteModel` + `cmd/core-vector-migrate` (isolated namespace delete; real DB lists single nomic-embed-text namespace) | RET-002 | Namespace isolation, rebuild, cutover, rollback |
-| INF-009 | Sensitive Data Policy | Complete `internal/ops` redaction/scan (Trace+HTTP field allow-list/raw-route rejection/provider sanitization); runtime wiring pending | PIPE-002 | Tested filtering, log redaction, provider-send boundaries |
+| INF-009 | Sensitive Data Policy | Complete `internal/ops` redaction/scan; **wired**: HTTP log allow-list fields (`core_observability.go`), `llmcore.MemoryExtractor` provider payload via `ops.RedactText` | PIPE-002 | Tested filtering, log redaction, provider-send boundaries |
 | INF-010 | Export/Data Portability | Complete `sqlitecore.ExportMemories`/`ExportRelations` + `cmd/core-export` (JSONL memories with source_refs/valid time + relations + manifest); real 4334 export | INF-001 | Export canonical memories, provenance references, relations |
 | INF-011 | Local Data Protection | ADR required | ADR | Threat model and plan for local DB, credentials, backups |
 

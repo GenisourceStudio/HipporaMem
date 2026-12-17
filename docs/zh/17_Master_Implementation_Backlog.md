@@ -194,7 +194,7 @@
 | INF-006 | Concurrency/Long-running Stress | 完成 `internal/ops.RunStress`+`cmd/core-stress`（temp DB 并发读写/race/lock 报告；真实库不可打开） | AGT-008 | Race、锁竞争、长运行和恢复报告 |
 | INF-007 | Observability | Core HTTP 增加请求级结构化日志+metrics（route label/status/latency，脱敏：不记 query/body/Memory ID）+ MetricsSnapshot | PIPE-007 | 结构化日志、指标、Trace 和脱敏 |
 | INF-008 | Embedding Model Migration | `sqlitevector.ListModels`/`DeleteModel` + `cmd/core-vector-migrate`（namespace 隔离删除，真实库列出单一 nomic-embed-text namespace） | RET-002 | Namespace 隔离、重建、切换和回滚 |
-| INF-009 | Sensitive Data Policy | 完成 `internal/ops` redaction/scan（Trace+HTTP 字段 allow-list/raw-route 拒绝/provider 清理）；运行时接线待单独切片 | PIPE-002 | 过滤、日志脱敏和 Provider 发送边界测试 |
+| INF-009 | Sensitive Data Policy | 完成 `internal/ops` redaction/scan；**已接线**：HTTP 日志 allow-list 字段（`core_observability.go`）、`llmcore.MemoryExtractor` Provider 载荷 `ops.RedactText` | PIPE-002 | 过滤、日志脱敏和 Provider 发送边界测试 |
 | INF-010 | Export/Data Portability | 新增 `sqlitecore.ExportMemories`/`ExportRelations` + `cmd/core-export`：JSONL memories（含 source_refs/valid 时间）+ relations + manifest；真实 4334 条导出 | INF-001 | 导出规范记忆、来源引用和关系 |
 | INF-011 | Local Data Protection | ADR 已写（`internal/ops/ADR...md`）；D4 日志 allow-list、D5 Provider 脱敏已接入；**D2 备份加密/保留、D3 keyring 待产品安全决策** | ADR | 本地 DB、凭据、备份威胁模型和方案 |
 

@@ -82,6 +82,8 @@ Metrics include Recall@K, Precision@K, MRR, NDCG, P50/P95, index build time, mem
 
 **MEM-009 deletion propagation (2026-12-17):** Found and fixed: after `MemoryService.Delete`, `memory_relations` pointing at the Memory remained (dangling relation still visible via `ListRelationsTo`). Fix: `transition(→deleted)` deletes the relations in the same transaction via `ports.MemoryMergeRelationRepository.DeleteRelationsForMemories` (same type-assertion path as consolidation); added `TestDeleteMemoryPropagatesToRelations`. FTS triggers and Vector `DeleteMemory` already existed. Note: restoring a deleted Memory does not restore its deleted relations (current semantics).
 
+**INF-004 FTS rebuild/repair (2026-12-17):** Added the missing FTS derived-index rebuild: `sqlitecore.RebuildFTS(ctx, store) FTSRebuildResult` (inside a transaction wipes `memory_fts` and re-inserts from `memories WHERE status<>'deleted'` content/tags_json/entities_json) and `cmd/core-fts-repair -db <path> [-out]`. Unit test: delete one FTS row → `AuditIntegrity` reports `missing_fts_for_live_memory` → after `RebuildFTS` count=2 (deleted not re-added), no FTS findings, second rebuild idempotent. Dry run on a copy of the real DB: Before 4334 / After 4334 / Removed 0 / Added 0, `SQLite` match 10. Vector `vectorroute.Rebuild` already exists (ListMemoriesForVectorIndex only active/archived → deleted not resurrected).
+
 ## 4. P1/P2 — Memory Intelligence and Lifecycle
 
 | ID | Task | Status | Dependencies | Acceptance criteria |

@@ -82,6 +82,8 @@
 
 **MEM-009 删除传播（2026-12-17）：** 发现并修复：`MemoryService.Delete` 后，指向该 Memory 的 `memory_relations` 仍然存在（`ListRelationsTo` 仍能查到 dangling relation）。修复：`transition(→deleted)` 在同一事务内通过 `ports.MemoryMergeRelationRepository.DeleteRelationsForMemories` 删除关系（type assertion 与 consolidation 相同路径）；新增 `TestDeleteMemoryPropagatesToRelations`。FTS 触发器和 Vector `DeleteMemory` 原本已有。注：删除后 restore 不会恢复已删关系（现语义）。
 
+**INF-004 FTS 重建/修复（2026-12-17）：** 补上 FTS 派生索引重建：新增 `sqlitecore.RebuildFTS(ctx, store) FTSRebuildResult`（事务内清空 `memory_fts` 并从 `memories WHERE status<>'deleted'` 重建 content/tags_json/entities_json）与 `cmd/core-fts-repair -db <path> [-out]`。单测：删一条 FTS 行 → `AuditIntegrity` 报 `missing_fts_for_live_memory` → `RebuildFTS` 后 count=2（deleted 不复活）、audit 无 FTS finding、二次重建幂等。在真实 DB 副本上干跑：Before 4334 / After 4334 / Removed 0 / Added 0，`SQLite` match 10。Vector `vectorroute.Rebuild` 已存在（ListMemoriesForVectorIndex 只取 active/archived，deleted 不复活）。
+
 ## 4. P1/P2 — Memory Intelligence 与 Lifecycle
 
 | ID | 任务 | 状态 | 依赖 | 验收条件 |
@@ -145,7 +147,7 @@
 | INF-001 | Backup/Restore | 待审计 | Schema 稳定 | 一致性备份、恢复演练、校验和版本说明 |
 | INF-002 | Migration Failure Recovery | 部分实现/待审计 | INF-001 | 中断、重放、回滚/恢复策略测试 |
 | INF-003 | Integrity Audit | 新增 `sqlitecore.AuditIntegrity` + `cmd/core-integrity-audit`：孤儿关系/操作、FTS/Vector 索引漂移、vector revision、SQLite integrity/FK；真实库 OK（4334 条无 finding） | Core Schema | 检查孤儿关系、索引漂移、来源/版本一致性 |
-| INF-004 | Derived Index Rebuild/Repair | 部分实现 | RET-002/MEM-009 | FTS/Vector 可重建，删除数据不复活 |
+| INF-004 | Derived Index Rebuild/Repair | Vector`Rebuild` 已有；新增 `sqlitecore.RebuildFTS` + `cmd/core-fts-repair`（从规范 memories 重建 memory_fts，删除的不复活）| RET-002/MEM-009 | FTS/Vector 可重建，删除数据不复活 |
 | INF-005 | Worker Retry/Crash Recovery | 部分实现/待审计 | CON-002 | 租约、重试、幂等和关机语义明确 |
 | INF-006 | Concurrency/Long-running Stress | 未验收 | AGT-008 | Race、锁竞争、长运行和恢复报告 |
 | INF-007 | Observability | 部分实现/待审计 | PIPE-007 | 结构化日志、指标、Trace 和脱敏 |

@@ -108,6 +108,8 @@ Metrics include Recall@K, Precision@K, MRR, NDCG, P50/P95, index build time, mem
 
 **EXT-004 Evidence Extension (2026-12-17):** Added `internal/extensions/evidence`: `Record` (id/memory_id/source_ref/role supports|contradicts|context/credibility 0..1/excerpt<=200 chars), thread-safe `Store` CRUD + per-Memory grouping; `Contract` declares extension.evidence + core.memory.read. **Capability boundary**: `Validate` rejects long excerpts (>200 chars) to prevent copying Raw Session content. Tests: CRUD/per-Memory isolation, long excerpt and invalid role/credibility rejection, contract capability.
 
+**EXT-005 Versioning Extension (2026-12-17):** Added `internal/extensions/versioning`: `Snapshot` (id/memory_id/version/type/content/importance/confidence/tags/entities/metadata/source_ref/recorded_at/change_note) + append-only `Store` (per-Memory, strictly increasing versions, duplicate snapshot id rejected; History/Latest return deep copies); `RecordFromCore` captures a snapshot of Core Memory's current state, `Contract` declares extension.versioning + core.memory.read. **Decoupling verified**: after the Core Memory is mutated, recorded Snapshots are unchanged. Tests: append-only order, duplicate/non-increasing version rejection, deep-copy decoupling, contract capability.
+
 ## 4. P1/P2 — Memory Intelligence and Lifecycle
 
 | ID | Task | Status | Dependencies | Acceptance criteria |

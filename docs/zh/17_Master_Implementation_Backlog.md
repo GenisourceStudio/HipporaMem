@@ -106,6 +106,8 @@
 
 **EXT-003 Extension Migration Isolation（2026-12-17）：** 新增 `internal/extensions/migration.go`：`MigrationSet.Validate`（正版本、无重复、非空 statements）、`RunMigrations`（每扩展独立 ledger 表 `extension_migrations_<id>`，只按 enabled 扩展调用，事务应用，重放幂等）、`ExtensionVersion`（ledger 不存在返回 0）。测试：两个扩展 ledger 隔离、两次运行 n=2→0、禁用扩展不迁移且 Core 表不受影响、参数校验。
 
+**EXT-004 Evidence Extension（2026-12-17）：** 新增 `internal/extensions/evidence`：`Record`（id/memory_id/source_ref/role supports|contradicts|context/credibility 0..1/excerpt≤200字符），`Store` 线程安全 CRUD + 按 Memory 分组；`Contract` 声明 extension.evidence + core.memory.read。**能力边界**：`Validate` 拒绝超长 excerpt（>200 字符）以防复制 Raw Session 内容。测试：CRUD/按 Memory 隔离/长 excerpt 与非法 role/credibility 拒绝/契约 capability。
+
 ## 4. P1/P2 — Memory Intelligence 与 Lifecycle
 
 | ID | 任务 | 状态 | 依赖 | 验收条件 |
@@ -143,7 +145,7 @@
 | EXT-001 | Extension Contract | 新增 `internal/extensions.Contract`：ID/Version/Capabilities/Requires/Lifecycle（Initialize/Start/Stop）+ Validate | Core API 稳定 | Capability、依赖、生命周期和错误契约明确 |
 | EXT-002 | Static Extension Registry | 新增 `internal/extensions.Registry`：静态注册、重复/缺失依赖/环检测、依赖序 Start/Stop、禁用不影响 Core；无动态 plugin | EXT-001 | 显式注册、重复/缺失依赖校验；不做动态 Go Plugin |
 | EXT-003 | Extension Migration Isolation | 新增 `internal/extensions.RunMigrations`/`ExtensionVersion`（每扩展独立 ledger `extension_migrations_<id>`，事务/idempotent，禁用不迁移）；缺依赖/重复版本校验 | EXT-001 | 独立 Schema/Migration，禁用扩展不阻塞 Core |
-| EXT-004 | Evidence Extension | 未实现/能力边界待审计 | EXT-001 | 管理证据、引用和可信度，不复制 Raw Session |
+| EXT-004 | Evidence Extension | 新增 `internal/extensions/evidence`（Store + Contract）：证据指针（source_ref/role/credibility/excerpt≤200字符），按 Memory 隔离；禁止复制 Raw Session | EXT-001 | 管理证据、引用和可信度，不复制 Raw Session |
 | EXT-005 | Versioning Extension | 未实现/能力边界待审计 | EXT-001 | 版本历史与 Core 当前态解耦 |
 | EXT-006 | Notes/Wiki Extension | 未实现 | EXT-001/003 | Markdown、链接、Memory 引用和独立生命周期 |
 | EXT-007 | Unified Knowledge Retrieval | 未实现 | EXT-006/RET-007 | Memory 与 Note Passage 统一返回类型和来源 |

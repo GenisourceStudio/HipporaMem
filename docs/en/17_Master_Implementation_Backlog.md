@@ -106,6 +106,8 @@ Metrics include Recall@K, Precision@K, MRR, NDCG, P50/P95, index build time, mem
 
 **EXT-003 Extension Migration Isolation (2026-12-17):** Added `internal/extensions/migration.go`: `MigrationSet.Validate` (positive versions, no duplicates, non-empty statements), `RunMigrations` (per-extension ledger table `extension_migrations_<id>`, called only for enabled extensions, transactional, idempotent replay), `ExtensionVersion` (missing ledger returns 0). Tests: two extensions isolated ledgers, run twice n=2->0, disabled extension not migrated and Core table unaffected, validation.
 
+**EXT-004 Evidence Extension (2026-12-17):** Added `internal/extensions/evidence`: `Record` (id/memory_id/source_ref/role supports|contradicts|context/credibility 0..1/excerpt<=200 chars), thread-safe `Store` CRUD + per-Memory grouping; `Contract` declares extension.evidence + core.memory.read. **Capability boundary**: `Validate` rejects long excerpts (>200 chars) to prevent copying Raw Session content. Tests: CRUD/per-Memory isolation, long excerpt and invalid role/credibility rejection, contract capability.
+
 ## 4. P1/P2 — Memory Intelligence and Lifecycle
 
 | ID | Task | Status | Dependencies | Acceptance criteria |

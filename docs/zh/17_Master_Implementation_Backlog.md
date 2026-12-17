@@ -38,6 +38,8 @@
 
 **RET-005 EfSearch 调参复测（2026-12-18，只读）：** 在 `~/.hippora/evaluation/retrieval-query-set.human-reviewed-v2.jsonl`（25 query）与既有 4,334 条向量上，用 `cmd/eval-vector-ann` 重跑：EfSearch=128→512 时 HNSW Recall@10 0.7467→0.7867、hnsw-vs-exact 0.98→0.996、hnsw p95 3.48→8.48ms（仍远低于 exact 350ms）；M=32/EfSearch=1024 无进一步提升（同一 0.7867）。报告 `vector-ann-report.human-reviewed-v2-ef512.json` 与 `...-m32-ef1024.json`。**结论**：提升来自搜索宽度变宽，但绝对 Recall@10 受 exact 0.8267 上限约束，仍 <0.95 门槛，**不切默认**；要达标需先提升 embedding/exact 质量。
 
+**RET-005 文档前缀重建探测（2026-12-18，内存实验，不改库）：** 用 Ollama `/api/embed` 批量重嵌 4,334 条 active project:hipporamem 文档并重算 25 条 v2 标注：baseline 0.8267 → `search_document:` 文档前缀 0.8467（+0.02）；加 `search_query:` query 前缀与纯文档前缀相同 0.8467（query 前缀无额外增益）。**结论**：前缀重建有微弱增益但 0.8467 仍远 <0.95，**不值得单独重建命名空间**；要达标需更强 embedding 模型。
+
 **RET-005 exact 侧探测（2026-12-18，只读）：** 逐条复核 exact 漏检为 draft-01(2/6)、draft-14(1/3)、draft-11(0/4)、draft-20(0/1)、draft-24(0/4) 5 条 query，属语义长尾，非 Scope 过滤丢失。试了 nomic-embed-text 的 `search_query:` / `query:` 查询前缀：无提升（`search_query:` 反而 0.8267→0.7867，因库内文档向量未加前缀）；RRF 融合只提 MRR 0.5488→0.6026，recall@10 仍 0.8267。当前 embedding 模型下 exact Recall@10 0.8267 即天花板，HNSW 绝对准入 <0.95 **不切默认**；要达标需换更强 embedding 模型或重建带前缀的文档向量。
 
 **RET-005 准入复查（不替代真实验收）：** 本地合成向量的定向探测确认，当前 HNSW 的候选集合受搜索宽度与请求 Limit 影响；低 `EfSearch` / 小 `M` 的确定性布局出现精确 TopK 与 HNSW TopK 不同的情况，且 Exact 与 HNSW 的 `Limit` 不能当作相同的候选覆盖承诺。这不证明 Scope 越权泄漏，也不关闭真实标注集评测；仍需以统一参数、隔离检查和足够宽度的评测候选池对照，未达门槛前继续使用 FTS5 和 Exact Vector，不切换默认路径。

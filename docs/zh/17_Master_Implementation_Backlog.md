@@ -96,6 +96,8 @@
 
 **MEM-011 Memory Quality Scoring（2026-12-17）：** 新增 `internal/memoryquality`（确定性、可解释评分：source_attribution/content_specificity/temporal_clarity/provenance_density/confidence_calibration 五个 0..1 维度，权重 .25/.25/.15/.20/.15；`signals` 短标签解释评分）+ `cmd/core-memory-quality -db <path> [-top N] [-out]`（只读 Core，ExportMemories 分页）。**真实 4334 条**：mean 0.796 / min 0.597 / max 0.820 / low_quality(<0.4) 0；最低 10 条主要信号 `single_source_ref`/`thin_or_unstructured_content`/`weak_temporal_clarity`。报告 `~/.hippora/evaluation/memory-quality-report-20261217.json`。
 
+**MEM-007 Confidence Update（2026-12-17）：** 新增 `internal/memoryconfidence`：确定性证据更新模型。每条证据必须有唯一 ID（同 ID 重复被忽略，不计入）；supporting 证据以 `c += (1-c)*0.15*strength` 饱和上升，contradicting 以 `c -= c*0.25*strength` 下降，结果 clamp [0,1]。`UpdateResult` 给出 confidence/delta/supporting/contradicting/ignored_duplicates。单测：相同 ID 重复不改变结果、不同证据单调提升但不过快饱和、反对证据降低且边界、参数校验。
+
 ## 4. P1/P2 — Memory Intelligence 与 Lifecycle
 
 | ID | 任务 | 状态 | 依赖 | 验收条件 |
@@ -106,7 +108,7 @@
 | MEM-004 | Semantic Conflict Resolution | 部分实现 | MEM-001/003 | 冲突识别、证据保留和人工复核 |
 | MEM-005 | Memory Versioning | 部分实现/待审计 | MEM-004 | 历史、前后版本、来源和回滚可追溯 |
 | MEM-006 | Temporal Fact Management | 部分实现 | MEM-005 | 时间语义明确，当前事实正确解析 |
-| MEM-007 | Reinforcement/Confidence Update | 未实现 | MEM-001/004 | 新证据更新置信度，不按重复次数简单累加 |
+| MEM-007 | Reinforcement/Confidence Update | 新增 `internal/memoryconfidence.Update`：按证据 ID 去重、支持/反对分别以饱和公式更新置信度（非重复计数）；单元测试 | MEM-001/004 | 新证据更新置信度，不按重复次数简单累加 |
 | MEM-008 | Decay/Expiration | `RetrievalInput.RecencyHalfLifeDays>0` 时启用指数时间衰减（默认关闭，不改变原排序）；AsOf 作为衰减参照点；测试验证旧事实降级但不消失 | MEM-006 | 检索降权与事实过期分离 |
 | MEM-009 | Forgetting/Deletion Propagation | 补齐：Delete 在同一事务删除该 Memory 的关系（原来会留 dangling relation）；FTS 触发器、Vector DeleteMemory 已有 | MEM-005/INF-004 | 删除覆盖规范数据、FTS、Vector、缓存、关系和派生内容 |
 | MEM-010 | Source Attribution/Evidence | 部分实现 | PIPE-005 | 来源可追溯，证据可信度与引用边界明确 |

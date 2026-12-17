@@ -96,6 +96,8 @@ Metrics include Recall@K, Precision@K, MRR, NDCG, P50/P95, index build time, mem
 
 **MEM-011 Memory Quality Scoring (2026-12-17):** Added `internal/memoryquality` (deterministic explainable scoring: source_attribution/content_specificity/temporal_clarity/provenance_density/confidence_calibration each 0..1, weights .25/.25/.15/.20/.15; short `signals` explain each dimension) + `cmd/core-memory-quality -db <path> [-top N] [-out]` (read-only Core, ExportMemories paging). **Real 4334**: mean 0.796 / min 0.597 / max 0.820 / low_quality(<0.4) 0; lowest signals `single_source_ref`/`thin_or_unstructured_content`/`weak_temporal_clarity`. Report `~/.hippora/evaluation/memory-quality-report-20261217.json`.
 
+**MEM-007 Confidence Update (2026-12-17):** Added `internal/memoryconfidence`: deterministic evidence-based update. Each evidence must have a unique ID (duplicates ignored, not counted); supporting evidence raises confidence via `c += (1-c)*0.15*strength`, contradicting lowers via `c -= c*0.25*strength`, clamped to [0,1]. `UpdateResult` exposes confidence/delta/supporting/contradicting/ignored_duplicates. Tests: duplicate ID no-op, distinct evidence monotonically increases without fast saturation, contradiction decreases with bounds, validation.
+
 ## 4. P1/P2 — Memory Intelligence and Lifecycle
 
 | ID | Task | Status | Dependencies | Acceptance criteria |

@@ -52,6 +52,8 @@
 **LoCoMo→Core QA 全量 10 对话完成（2026-12-17，TopK=20 + rerank，1540 题）：** **68.7%（1058/1540）**；旧 harness full 66.0%（1016/1540）→ 新 Core 略高 +2.7pp（9/10 对话持平或更高，仅 conv-30 85.2→82.7 低 2.5pt）。分类：single_hop 0.7705（648/841）、temporal 0.6885（221/321）、multi_hop 0.5319（150/282）、open_domain 0.4062（39/96）。汇总 `~/.hippora/evaluation/locomo-core-all-conv-qa-k20-rerank-fixed-summary.json`。
 **RET-003 RRF 融合质量评估（2026-12-17，25 条人工标注 v2，TopK=10，真实 Ollama nomic-embed-text + 4334 条 Core 向量）：** 新增 `cmd/eval-rrf-fusion`（同库、同查询、同 cutoff 比 fts5_only / vector_only / rrf_fused）。结果：FTS5-only MRR 0.4533、Recall@10 0.5367、NDCG@10 0.4482；Vector-only MRR 0.5488、Recall@10 0.8267、NDCG@10 0.6141；**RRF 融合 MRR 0.6026、Recall@1 0.52（vs vector 0.40）、Recall@10 0.8267、NDCG@10 0.6502**。融合在 MRR/NDCG/@1 上优于单路，Recall@10 与 vector 持平（仍受标注窄与弱项限制）。报告 `~/.hippora/evaluation/rrf-fusion-report.human-reviewed-v2.json`。
 
+**RET-006 检索追踪（2026-12-17）：** 新增 `internal/core/application/retrieval_trace.go` 的 `RetrievalTrace` + `RetrievalService.SearchTraced(ctx, input) (RetrievalResult, RetrievalTrace, error)`。记录 `QueryHash`（sha256 前 8 字节，不存原 query）、Scopes、RouteNames、每 route returned/accepted 计数、Filtered/FilterReasons（scope/lifecycle）、FusedCount/FusedIDs、GraphExpansion、Reranked/RerankInputIDs/RerankOutputIDs/RerankChanged、SelectedIDs、TokenBudget/EstimatedTokens/Truncated、LatencyMS。**不记录 query 文本或 Memory 正文。** Search 行为不变（委托同一个内部 search）；5 个新单测覆盖 route 计数、scope 过滤原因、rerank 追踪、无内容泄漏、Search/SearchTraced 一致。
+
 ## 3. P1 — Retrieval 与 Vector
 
 | ID | 任务 | 状态 | 依赖 | 验收条件 |
@@ -61,7 +63,7 @@
 | RET-003 | RRF 融合质量评估 | 已用 25 条人工 v2 集评估：RRF 融合 MRR 0.6026 > vector 0.5488 > fts5 0.4533 | RET-001/002 | 对比单路/多路 Recall、MRR、NDCG |
 | RET-004 | 具体 Reranker Provider | 已有 `vectorreranker.CosineReranker`（Core Provider，含错误/超时/候选完整性测试）；RRF 融合仍有待评估（RET-003） | RET-003 | 至少一个 Provider；错误、超时、候选完整性测试 |
 | RET-005 | HNSW ANN 准入评估 | 首轮实测未达标（Recall@10 0.72<0.95）；不切换默认 | RET-002 | Exact 对照；Recall@K、MRR、NDCG、P95、内存、构建时间达标 |
-| RET-006 | Retrieval Trace/Debug | 部分实现/待审计 | RET-003 | 追踪 Route、候选、融合、重排和过滤原因，不记录正文 |
+| RET-006 | Retrieval Trace/Debug | 新增 `RetrievalService.SearchTraced`（内容无关）：Route/候选数/过滤原因/融合/图扩展/重排/选中/Tokens/延迟；不含 query 或正文 | RET-003 | 追踪 Route、候选、融合、重排和过滤原因，不记录正文 |
 | RET-007 | Context Assembly 质量 | 基础实现，待评估 | RET-003/006 | Token Budget、去重、来源、截断、任务相关性可测 |
 | RET-008 | Temporal/Multi-hop Retrieval | 部分实现/未完成 | RET-007 | 历史事实、有效时间、多跳证据独立评测 |
 | RET-009 | 大规模性能基准 | 已跑合成 10k/50k/100k（性能项）；语义质量/准入仍待 RET-005 | RET-005 | 10k/50k/100k 报告，记录硬件、模型、数据和配置 |

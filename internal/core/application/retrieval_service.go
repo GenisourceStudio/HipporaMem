@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"time"
 
 	"hippora/internal/core/domain"
 	"hippora/internal/core/ports"
@@ -111,6 +112,43 @@ func NewRetrievalServiceWithRoutesAndReranker(
 }
 
 func (s *RetrievalService) Search(ctx context.Context,input RetrievalInput)(RetrievalResult,error) {
+	return s.search(ctx, input, &traceBuilder{})
+}
+
+// SearchTraced runs the same retrieval as Search and also returns a
+// content-free RetrievalTrace of the decision pipeline (RET-006): routes,
+// candidate counts, filter reasons, fusion, graph expansion, reranking and the
+// final selection. It never records the query text or Memory content.
+func (s *RetrievalService) SearchTraced(ctx context.Context, input RetrievalInput) (RetrievalResult, RetrievalTrace, error) {
+	builder := &traceBuilder{on: true, trace: RetrievalTrace{
+		QueryHash:     HashQuery(input.Query),
+		Scopes:        append([]domain.Scope(nil), input.VisibleScopes...),
+		CreatedAt:     time.Now().UTC(),
+		RouteCandidates: map[string]int{},
+		RouteAccepted:   map[string]int{},
+		FilterReasons:   map[string]int{},
+	}}
+	start := time.Now()
+	result, err := s.search(ctx, input, builder)
+	if err == nil {
+		builder.trace.LatencyMS = time.Since(start).Milliseconds()
+		builder.trace.TokenBudget = input.TokenBudget
+		builder.trace.EstimatedTokens = result.Context.EstimatedTokens
+		builder.trace.Truncated = result.Context.Truncated
+		builder.trace.SelectedIDs = selectedIDs(result, input)
+	}
+	return result, builder.trace, err
+}
+
+func selectedIDs(result RetrievalResult, input RetrievalInput) []string {
+	ids := make([]string, 0, len(result.Items))
+	for _, item := range result.Items {
+		ids = append(ids, string(item.Memory.ID))
+	}
+	return ids
+}
+
+func (s *RetrievalService) search(ctx context.Context,input RetrievalInput,trace *traceBuilder)(RetrievalResult,error) {
 	if s==nil || s.store==nil { return RetrievalResult{},errors.New("Core storage is not configured") }
 	if s.estimateTokens==nil { return RetrievalResult{},errors.New("Core token estimator is not configured") }
 	if len(s.routes)==0 { return RetrievalResult{},errors.New("no Retrieval routes are configured") }
@@ -140,8 +178,16 @@ func (s *RetrievalService) Search(ctx context.Context,input RetrievalInput)(Retr
 
 	directLimit:=topK
 	if s.reranker!=nil { directLimit=candidateLimit }
-	direct,err:=s.recallAndFuse(ctx,input,directLimit,candidateLimit,rrfConstant)
+	if trace!=nil && trace.on {
+		trace.trace.RouteNames = make([]string, 0, len(s.routes))
+		for _, route := range s.routes { trace.trace.RouteNames = append(trace.trace.RouteNames, route.Name()) }
+	}
+	direct,err:=s.recallAndFuse(ctx,input,directLimit,candidateLimit,rrfConstant,trace)
 	if err!=nil { return RetrievalResult{},err }
+	if trace!=nil && trace.on {
+		trace.trace.FusedCount = len(direct)
+		for _,it := range direct { trace.trace.FusedIDs = append(trace.trace.FusedIDs, string(it.Memory.ID)) }
+	}
 
 	items:=make(map[domain.MemoryID]RetrievalItem,topK*2)
 	visited:=make(map[domain.MemoryID]bool,topK*4)
@@ -177,6 +223,7 @@ func (s *RetrievalService) Search(ctx context.Context,input RetrievalInput)(Retr
 
 				visited[neighborID]=true
 				graphRank++
+				if trace!=nil && trace.on { trace.trace.GraphExpansion++ }
 				items[neighborID]=RetrievalItem{
 					Memory:memory,
 					Score:reciprocalRank(graphRank,rrfConstant)*relation.Weight,
@@ -193,8 +240,18 @@ func (s *RetrievalService) Search(ctx context.Context,input RetrievalInput)(Retr
 	result:=make([]RetrievalItem,0,len(items))
 	for _,item:=range items { result=append(result,item) }
 	if s.reranker!=nil && len(result)>0 {
+		var rerankInput []string
+		if trace!=nil && trace.on {
+			for _, it := range result { rerankInput = append(rerankInput, string(it.Memory.ID)) }
+			trace.trace.Reranked = true
+			trace.trace.RerankInputIDs = rerankInput
+		}
 		result,err=s.applyReranker(ctx,input.Query,result)
 		if err!=nil { return RetrievalResult{},err }
+		if trace!=nil && trace.on {
+			for _, it := range result { trace.trace.RerankOutputIDs = append(trace.trace.RerankOutputIDs, string(it.Memory.ID)) }
+			for i := range rerankInput { if i < len(trace.trace.RerankOutputIDs) && rerankInput[i] != trace.trace.RerankOutputIDs[i] { trace.trace.RerankChanged++ } }
+		}
 	} else {
 		sort.Slice(result,func(i,j int)bool{
 		if result[i].Score!=result[j].Score { return result[i].Score>result[j].Score }
@@ -218,6 +275,7 @@ func (s *RetrievalService) recallAndFuse(
 	topK int,
 	candidateLimit int,
 	rrfConstant int,
+	trace *traceBuilder,
 )([]RetrievalItem,error) {
 	request:=domain.MemorySearchRequest{
 		Query:input.Query,
@@ -231,12 +289,15 @@ func (s *RetrievalService) recallAndFuse(
 		if err!=nil { return nil,fmt.Errorf("run Retrieval route %q: %w",route.Name(),err) }
 		seenInRoute:=make(map[domain.MemoryID]bool,len(memories))
 		rank:=0
+		returned := 0
 		for _,memory:=range memories {
 			if seenInRoute[memory.ID] { continue }
 			seenInRoute[memory.ID]=true
+			returned++
 			// Re-apply security and lifecycle filters even when a route claims
 			// to enforce them. Optional routes are not trusted security boundaries.
-			if !memoryVisible(memory,input.VisibleScopes) || !memorySearchable(memory,input.IncludeArchived) { continue }
+			if !memoryVisible(memory,input.VisibleScopes) { trace.addFilter("scope"); continue }
+			if !memorySearchable(memory,input.IncludeArchived) { trace.addFilter("lifecycle"); continue }
 			rank++
 			item,exists:=fused[memory.ID]
 			if !exists {
@@ -246,6 +307,7 @@ func (s *RetrievalService) recallAndFuse(
 			item.MatchedRoutes=append(item.MatchedRoutes,route.Name())
 			fused[memory.ID]=item
 		}
+		trace.setRoute(route.Name(), returned, rank)
 	}
 	result:=make([]RetrievalItem,0,len(fused))
 	for _,item:=range fused { result=append(result,item) }

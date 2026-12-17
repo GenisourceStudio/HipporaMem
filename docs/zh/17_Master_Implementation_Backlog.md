@@ -124,6 +124,8 @@
 
 **CON-009 Update Proposal Workflow（2026-12-17）：** 新增 `internal/consolidation/proposal`：`Classify`（merge/conflict=high，update/relate=medium，create/noop=low，未知动作 fail-closed=high）；`Proposal`（plan_id/fingerprint/risk/rationale/approve/reject）+ Store（一 plan 一 fingerprint，幂等创建、审批/拒绝一次性）；`Gate`（实现 `ports.ExecutionPolicy`：低风险走 base policy，中/高风险必须存在匹配 fingerprint 的已批准提案；applied replay 允许）。测试：风险分级、无提案/未审批/fingerprint 不匹配拦截、审批后放行、低风险与 replay 放行、提议生命周期。
 
+**CON-003 Experience Extraction（2026-12-17）：** 新增 `internal/consolidation/experience`：`Extract` 从多条 Observation（id/session_id/memory_id/source_ref/content≤500）派生 Experience（statement/session_ids/memory_refs/source_refs/confidence 0.5+0.1*n 上限0.95/extracted_at）。守卫：至少跨 2 个 session、重复 observation id、重复 Memory（非独立）、超长 raw-like content、空 id/statement 均拒绝；证据链排序去重保留全部来源。测试覆盖跨 session、证据保留与守卫。
+
 ## 4. P1/P2 — Memory Intelligence 与 Lifecycle
 
 | ID | 任务 | 状态 | 依赖 | 验收条件 |
@@ -146,7 +148,7 @@
 |---|---|---|---|---|
 | CON-001 | Consolidation Planner | 部分实现/待审计 | MEM-003/004 | 生成可审查、可追溯计划 |
 | CON-002 | Consolidation Executor | 部分实现/待审计 | CON-001 | 幂等、事务、失败恢复和人工审批 |
-| CON-003 | Experience Extraction | 未完成 | CON-001 | 跨 Session 提取经验并保留来源 |
+| CON-003 | Experience Extraction | 新增 `internal/consolidation/experience`（Extract：跨≥2 session 的独立 Observation→Experience，保留 source_refs/memory_refs/session_ids） | CON-001 | 跨 Session 提取经验并保留来源 |
 | CON-004 | Project Summary | 部分实现/待评估 | CON-003 | 来源一致且支持增量更新 |
 | CON-005 | Decision History | 新增 `internal/consolidation/decisions`（append-only Record：statement/rationale/alternatives/outcome/source_refs/memory_refs + Store：ByScope/Supersede） | MEM-005/006 | 决策、依据、替代方案和结果可追踪 |
 | CON-006 | Knowledge Abstraction | 新增 `internal/consolidation/abstraction`（Derive：多独立证据+证据链+过度概括守卫；Verify） | CON-003/004 | 多证据抽象模式，保留证据链、防止过度概括 |

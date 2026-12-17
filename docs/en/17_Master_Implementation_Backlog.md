@@ -124,6 +124,8 @@ Metrics include Recall@K, Precision@K, MRR, NDCG, P50/P95, index build time, mem
 
 **CON-009 Update Proposal Workflow (2026-12-17):** Added `internal/consolidation/proposal`: `Classify` (merge/conflict=high, update/relate=medium, create/noop=low, unknown fail-closed=high); `Proposal` (plan_id/fingerprint/risk/rationale/approve/reject) + Store (one proposal per plan fingerprint, idempotent create, one-time approve/reject); `Gate` (implements `ports.ExecutionPolicy`: low risk uses base policy, medium/high require an approved proposal with matching fingerprint; applied replay allowed). Tests: classification, missing/unapproved/mismatched-fingerprint blocking, approval, low-risk & replay bypass, proposal lifecycle.
 
+**CON-003 Experience Extraction (2026-12-17):** Added `internal/consolidation/experience`: `Extract` derives an Experience (statement/session_ids/memory_refs/source_refs/confidence 0.5+0.1*n capped 0.95/extracted_at) from Observations (id/session_id/memory_id/source_ref/content<=500). Guards: at least 2 sessions, duplicate observation id, repeated Memory (not independent), long raw-like content, empty id/statement all rejected; evidence chain sorted+deduped with all sources preserved. Tests cover cross-session, evidence preservation and guards.
+
 ## 4. P1/P2 — Memory Intelligence and Lifecycle
 
 | ID | Task | Status | Dependencies | Acceptance criteria |

@@ -70,6 +70,9 @@ func (f *coreAPIFake) DeleteMemory(_ context.Context, _ domain.MemoryID, _ strin
 	f.deleted = true
 	return coreapp.MemoryResult{Memory: f.memory}, nil
 }
+func (f *coreAPIFake) IngestEvent(_ context.Context, _ appapi.IngestEventInput) (appapi.IngestEventResult, error) {
+	return appapi.IngestEventResult{Status: "processed"}, nil
+}
 func (f *coreAPIFake) Recall(_ context.Context, input coreapp.RetrievalInput) (coreapp.RetrievalResult, error) {
 	f.recallInput = input
 	return coreapp.RetrievalResult{}, nil
@@ -170,7 +173,7 @@ func TestCoreMCPServeStdioLifecycleAndToolResults(t *testing.T) {
 	initialize := responses[0]["result"].(map[string]any)
 	if initialize["protocolVersion"] != "2024-11-05" { t.Fatalf("unexpected initialize result: %#v", initialize) }
 	list := responses[2]["result"].(map[string]any)
-	if len(list["tools"].([]any)) != 7 { t.Fatalf("expected seven advertised tools: %#v", list) }
+	if len(list["tools"].([]any)) != 8 { t.Fatalf("expected eight advertised tools: %#v", list) }
 
 	failedCall := responses[3]
 	failedResult, ok := failedCall["result"].(map[string]any)
@@ -283,8 +286,8 @@ func TestCoreMCPUpdateArchiveRestoreRequireWritableScope(t *testing.T) {
 func TestCoreMCPToolSchemasAreStrictAndMatchMutationContracts(t *testing.T) {
 	server := NewCore(&coreAPIFake{}, nil, "", nil, nil)
 	tools := server.tools()
-	if len(tools) != 7 {
-		t.Fatalf("tool count=%d, want 7", len(tools))
+	if len(tools) != 8 {
+		t.Fatalf("tool count=%d, want 8", len(tools))
 	}
 	byName := make(map[string]tool, len(tools))
 	for _, item := range tools {
@@ -297,6 +300,11 @@ func TestCoreMCPToolSchemasAreStrictAndMatchMutationContracts(t *testing.T) {
 	}{
 		{name: "hippora_core_recall", required: []string{"query"}, properties: map[string]string{
 			"query": "string", "top_k": "integer",
+		}},
+		{name: "hippora_core_ingest_event", required: []string{"event_id", "agent_id", "session_id", "event_type", "content", "source_record_id", "scope"}, properties: map[string]string{
+			"event_id": "string", "agent_id": "string", "session_id": "string", "event_type": "string",
+			"content": "string", "actor": "string", "occurred_at": "string", "source_uri": "string",
+			"source_record_id": "string", "scope": "object", "metadata": "object",
 		}},
 		{name: "hippora_core_create_memory", required: []string{"type", "content", "scope", "idempotency_key"}, properties: map[string]string{
 			"type": "string", "content": "string", "scope": "object", "importance": "number",

@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net/http"
 	"strings"
+	"time"
 
 	"hippora/internal/application"
 	coreapp "hippora/internal/core/application"
@@ -54,6 +55,8 @@ func (s *CoreServer) serveCore(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w,http.StatusOK,map[string]string{"status":"ok","service":"hippora-core"})
 	case r.URL.Path == "/api/v2/recall":
 		s.handleCoreRecall(w,r)
+	case r.URL.Path == "/api/v2/events/ingest":
+		s.handleCoreIngest(w,r)
 	case r.URL.Path == "/api/v2/memories":
 		s.handleCoreMemories(w,r)
 	case strings.HasPrefix(r.URL.Path,"/api/v2/memories/"):
@@ -84,6 +87,22 @@ type coreUpdateMemoryRequest struct {
 	Entities *[]string `json:"entities"`
 	Metadata *map[string]string `json:"metadata"`
 	SourceRef *string `json:"source_ref"`
+}
+
+// coreIngestRequest is the normalized-event payload for the Core ingest seam.
+// It deliberately does not carry raw session payloads.
+type coreIngestRequest struct {
+	EventID string `json:"event_id"`
+	AgentID string `json:"agent_id"`
+	SessionID string `json:"session_id"`
+	EventType string `json:"event_type"`
+	Actor string `json:"actor"`
+	Content string `json:"content"`
+	OccurredAt string `json:"occurred_at"`
+	SourceURI string `json:"source_uri"`
+	SourceRecordID string `json:"source_record_id"`
+	Scope domain.Scope `json:"scope"`
+	Metadata map[string]string `json:"metadata"`
 }
 
 type coreRecallRequest struct {
@@ -141,6 +160,29 @@ func (s *CoreServer) handleCoreRecall(w http.ResponseWriter,r *http.Request) {
 	})
 	if err!=nil { s.writeCoreError(w,err,"recall"); return }
 	writeJSON(w,http.StatusOK,result)
+}
+
+func (s *CoreServer) handleCoreIngest(w http.ResponseWriter,r *http.Request) {
+	if r.Method!=http.MethodPost { writeError(w,http.StatusMethodNotAllowed,"METHOD_NOT_ALLOWED","method not allowed"); return }
+	principal,ok:=s.principal(w,r); if !ok { return }
+	var req coreIngestRequest
+	if err:=decodeCoreJSON(r,&req); err!=nil { writeError(w,http.StatusBadRequest,"INVALID_ARGUMENT","invalid JSON body"); return }
+	// The Domain Policy resolves the final write scope; require that the
+	// caller can write to the scope they declared for this event.
+	if !principal.CanWrite(req.Scope) { writeError(w,http.StatusForbidden,"FORBIDDEN","caller cannot write to this scope"); return }
+	var occurred time.Time
+	if strings.TrimSpace(req.OccurredAt)!="" {
+		parsed,err:=time.Parse(time.RFC3339Nano,req.OccurredAt)
+		if err!=nil { writeError(w,http.StatusBadRequest,"INVALID_ARGUMENT","invalid occurred_at"); return }
+		occurred=parsed
+	}
+	result,err:=s.api.IngestEvent(r.Context(),application.IngestEventInput{
+		EventID:req.EventID,AgentID:req.AgentID,SessionID:req.SessionID,
+		EventType:req.EventType,Actor:req.Actor,Content:req.Content,OccurredAt:occurred,
+		SourceURI:req.SourceURI,SourceRecordID:req.SourceRecordID,Metadata:req.Metadata,
+	})
+	if err!=nil { s.writeCoreError(w,err,"ingest event"); return }
+	writeJSON(w,http.StatusAccepted,result)
 }
 
 func (s *CoreServer) handleCoreMemory(w http.ResponseWriter,r *http.Request) {

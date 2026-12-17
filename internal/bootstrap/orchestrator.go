@@ -82,6 +82,7 @@ type Orchestrator struct {
 	consolidation *consolidationapp.Service
 	planRepository *sqliteplan.Repository
 	runtime *agentruntime.Runtime
+	processor *agentapp.RoutedMemoryEventProcessor
 	closed bool
 	mu sync.RWMutex
 }
@@ -188,6 +189,7 @@ func Open(ctx context.Context,config Config)(*Orchestrator,error) {
 		consolidation:consolidationService,
 		planRepository:planRepository,
 		runtime:runtime,
+		processor:processor,
 	},nil
 }
 
@@ -432,6 +434,25 @@ func (o *Orchestrator) DeleteMemory(ctx context.Context, id domain.MemoryID, key
 	o.mu.RLock(); defer o.mu.RUnlock()
 	if o.closed { return coreapp.MemoryResult{}, errors.New("Agent Orchestrator is closed") }
 	return o.memories.Delete(ctx, id, key)
+}
+
+// IngestEvent is the Core-backed ingest seam (RUN-001/002): it accepts a
+// normalized event, runs the same Domain Policy + LLM extraction pipeline used
+// by Pi Sync, and writes durable Memories through the Core MemoryService.
+// Raw session payloads must never be passed here.
+func (o *Orchestrator) IngestEvent(ctx context.Context, input application.IngestEventInput) (application.IngestEventResult, error) {
+	if o == nil { return application.IngestEventResult{}, errors.New("Agent Orchestrator is nil") }
+	o.mu.RLock(); defer o.mu.RUnlock()
+	if o.closed { return application.IngestEventResult{}, errors.New("Agent Orchestrator is closed") }
+	if strings.TrimSpace(input.EventID)=="" || strings.TrimSpace(input.AgentID)=="" ||
+		strings.TrimSpace(input.SessionID)=="" || strings.TrimSpace(input.EventType)=="" ||
+		strings.TrimSpace(input.Content)=="" || strings.TrimSpace(input.SourceRecordID)=="" {
+		return application.IngestEventResult{}, errors.New("normalized event is missing stable identity, type, content or source locator")
+	}
+	if o.processor==nil { return application.IngestEventResult{}, errors.New("Core ingest processor is not configured") }
+	created, err := o.processor.ProcessCount(ctx, input.ToSessionEvent())
+	if err != nil { return application.IngestEventResult{}, err }
+	return application.IngestEventResult{EventID: input.EventID, Created: created, Status: "processed"}, nil
 }
 
 func (o *Orchestrator) Close() error {

@@ -54,26 +54,16 @@ func TestHTTPInventoryMatchesRegisteredRoutes(t *testing.T) {
 	}
 }
 
-func TestGapsIdentifiesEventIngestionBlocker(t *testing.T) {
-	gaps := Gaps()
-	if len(gaps) == 0 {
-		t.Fatal("expected cutover gaps")
-	}
-	found := false
-	for _, g := range gaps {
-		if strings.Contains(g, "POST /api/v1/events") || strings.Contains(g, "hippora_ingest_event") {
-			found = true
-		}
-	}
-	if !found {
-		t.Fatalf("event-ingestion blocker not recorded: %v", gaps)
+func TestAllLegacyCapabilitiesHaveCoreCounterparts(t *testing.T) {
+	if gaps := Gaps(); len(gaps) != 0 {
+		t.Fatalf("cutover gaps remain: %v", gaps)
 	}
 }
 
-func TestNoSilentCoverageClaimForIngest(t *testing.T) {
+func TestIngestSeamIsDeclaredCovered(t *testing.T) {
 	for _, r := range HTTPRoutes {
-		if strings.Contains(r.Legacy, "/api/v1/events") && r.Status == "covered" {
-			t.Fatal("event ingestion must not be claimed covered without a Core equivalent")
+		if strings.Contains(r.Legacy, "/api/v1/events") && r.Status != "covered" {
+			t.Fatal("Core IngestEvent seam exists; inventory must reflect coverage")
 		}
 	}
 }

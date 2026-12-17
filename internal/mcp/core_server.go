@@ -9,9 +9,10 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"time"
 	"unicode/utf8"
 
-	"hippora/internal/application"
+	appapi "hippora/internal/application"
 	coreapp "hippora/internal/core/application"
 	"hippora/internal/core/domain"
 	"hippora/internal/httpapi"
@@ -25,7 +26,7 @@ var errCoreMCPMessageTooLarge = errors.New("Core MCP stdio message exceeds 1 MiB
 // grants are resolved from the same protected credential registry as HTTP;
 // tool arguments can select a scope only when the principal has that grant.
 type CoreServer struct {
-	api application.API
+	api appapi.API
 	authorizer httpapi.Authorizer
 	token string
 	in *bufio.Reader
@@ -38,7 +39,7 @@ type CoreServer struct {
 	writeErr error
 }
 
-func NewCore(api application.API, authorizer httpapi.Authorizer, token string, in io.Reader, out io.Writer) *CoreServer {
+func NewCore(api appapi.API, authorizer httpapi.Authorizer, token string, in io.Reader, out io.Writer) *CoreServer {
 	return &CoreServer{api:api,authorizer:authorizer,token:token,in:bufio.NewReader(in),input:in,out:out}
 }
 
@@ -258,6 +259,22 @@ func (s *CoreServer) tools() []tool {
 			"query":map[string]any{"type":"string"},
 			"top_k":map[string]any{"type":"integer","minimum":1,"maximum":100},
 		},"query")},
+		{Name:"hippora_core_ingest_event",Description:"Ingest a normalized event through Domain Policy + LLM extraction into Core Memory.",InputSchema:objectInputSchema(map[string]any{
+			"event_id":map[string]any{"type":"string"},
+			"agent_id":map[string]any{"type":"string"},
+			"session_id":map[string]any{"type":"string"},
+			"event_type":map[string]any{"type":"string"},
+			"content":map[string]any{"type":"string"},
+			"actor":map[string]any{"type":"string"},
+			"occurred_at":map[string]any{"type":"string"},
+			"source_uri":map[string]any{"type":"string"},
+			"source_record_id":map[string]any{"type":"string"},
+			"scope":objectInputSchema(map[string]any{
+				"type":map[string]any{"type":"string","enum":[]string{"personal","project","agent_private"}},
+				"id":map[string]any{"type":"string"},
+			},"type"),
+			"metadata":map[string]any{"type":"object","additionalProperties":map[string]any{"type":"string"}},
+		},"event_id","agent_id","session_id","event_type","content","source_record_id","scope")},
 		{Name:"hippora_core_create_memory",Description:"Create a memory in an explicitly granted scope.",InputSchema:objectInputSchema(map[string]any{
 			"type":map[string]any{"type":"string"},
 			"content":map[string]any{"type":"string"},
@@ -344,6 +361,26 @@ func (s *CoreServer) dispatch(ctx context.Context,p httpapi.Principal,name strin
 		if strings.TrimSpace(input.Query)=="" {return nil,errors.New("query is required")}
 		result,err:=s.api.Recall(ctx,coreapp.RetrievalInput{Query:input.Query,TopK:input.TopK,VisibleScopes:append([]domain.Scope(nil),p.ReadableScopes...)})
 		return result,err
+	case "hippora_core_ingest_event":
+		var input struct {
+			EventID string `json:"event_id"`; AgentID string `json:"agent_id"`
+			SessionID string `json:"session_id"`; EventType string `json:"event_type"`
+			Content string `json:"content"`; Actor string `json:"actor"`
+			OccurredAt string `json:"occurred_at"`; SourceURI string `json:"source_uri"`
+			SourceRecordID string `json:"source_record_id"`; Scope domain.Scope `json:"scope"`; Metadata map[string]string `json:"metadata"`
+		}
+		if err:=decodeStrict(args,&input);err!=nil{return nil,err}
+		if err:=input.Scope.Validate();err!=nil{return nil,err}
+		if !p.CanWrite(input.Scope) {return nil,httpapi.ErrForbidden}
+		var occurred time.Time
+		if strings.TrimSpace(input.OccurredAt)!="" {
+			parsed,err:=time.Parse(time.RFC3339Nano,input.OccurredAt); if err!=nil{return nil,err}; occurred=parsed
+		}
+		return s.api.IngestEvent(ctx,appapi.IngestEventInput{
+			EventID:input.EventID,AgentID:input.AgentID,SessionID:input.SessionID,
+			EventType:input.EventType,Content:input.Content,Actor:input.Actor,OccurredAt:occurred,
+			SourceURI:input.SourceURI,SourceRecordID:input.SourceRecordID,Metadata:input.Metadata,
+		})
 	case "hippora_core_create_memory":
 		var input struct{
 			Type string `json:"type"`; Content string `json:"content"`

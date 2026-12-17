@@ -75,6 +75,13 @@ func (r *Runtime) Sync(context.Context) ([]agentruntime.SessionSyncResult, error
 	return nil, errors.New("Agent session sync is unavailable in the HTTP-only Core runtime")
 }
 
+// IngestEvent is not part of the HTTP-only Core runtime: event extraction
+// requires the Domain Policy router and an LLM extractor, which live in the
+// full Agent Orchestrator composition root.
+func (r *Runtime) IngestEvent(context.Context, application.IngestEventInput) (application.IngestEventResult, error) {
+	return application.IngestEventResult{}, errors.New("event ingestion is unavailable in the HTTP-only Core runtime; use the Agent Orchestrator")
+}
+
 func (r *Runtime) Close() error {
 	if r == nil || r.store == nil { return nil }
 	store := r.store

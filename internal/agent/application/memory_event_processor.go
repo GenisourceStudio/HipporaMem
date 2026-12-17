@@ -63,19 +63,26 @@ func (p *MemoryEventProcessor) WithMaxCandidates(limit int) *MemoryEventProcesso
 // event replay after a partial failure does not duplicate already-written
 // memories. Raw event content is passed to the extractor but is not persisted.
 func (p *MemoryEventProcessor) Process(ctx context.Context,event contract.SessionEvent) error {
+	_,err:=p.ProcessCount(ctx,event)
+	return err
+}
+
+// ProcessCount behaves like Process and additionally returns the number of
+// durable Memories created for the event (idempotent replays return 0).
+func (p *MemoryEventProcessor) ProcessCount(ctx context.Context,event contract.SessionEvent) (int,error) {
 	if p==nil || p.memories==nil || p.extractor==nil || p.policy==nil {
-		return errors.New("Agent Memory Event Processor is not configured")
+		return 0,errors.New("Agent Memory Event Processor is not configured")
 	}
 	if event.EventID=="" || event.AgentID=="" || event.SessionID=="" || event.EventType=="" || event.Source.RecordID=="" {
-		return errors.New("Unified Session Event is missing stable identity or source locator")
+		return 0,errors.New("Unified Session Event is missing stable identity or source locator")
 	}
-	if !p.policy.ShouldProcess(toPolicyContext(event)) { return nil }
-	if strings.TrimSpace(event.Content)=="" { return nil }
+	if !p.policy.ShouldProcess(toPolicyContext(event)) { return 0,nil }
+	if strings.TrimSpace(event.Content)=="" { return 0,nil }
 
 	contextValue:=toPolicyContext(event)
 	scope,err:=p.policy.ResolveScope(contextValue)
-	if err!=nil { return fmt.Errorf("resolve %s Domain Policy scope: %w",p.policy.Name(),err) }
-	if err:=scope.Validate();err!=nil { return fmt.Errorf("Domain Policy returned invalid scope: %w",err) }
+	if err!=nil { return 0,fmt.Errorf("resolve %s Domain Policy scope: %w",p.policy.Name(),err) }
+	if err:=scope.Validate();err!=nil { return 0,fmt.Errorf("Domain Policy returned invalid scope: %w",err) }
 
 	candidates,err:=p.extractor.Extract(ctx,domain.MemoryExtractionRequest{
 		Instruction:p.policy.ExtractionGuidance(),
@@ -84,19 +91,20 @@ func (p *MemoryEventProcessor) Process(ctx context.Context,event contract.Sessio
 		Content:event.Content,
 		Metadata:safeExtractionMetadata(event.Metadata),
 	})
-	if err!=nil { return fmt.Errorf("extract memory candidates using %s policy: %w",p.policy.Name(),err) }
+	if err!=nil { return 0,fmt.Errorf("extract memory candidates using %s policy: %w",p.policy.Name(),err) }
 	if len(candidates)>p.maxCandidates {
-		return fmt.Errorf("extractor returned %d candidates; maximum is %d",len(candidates),p.maxCandidates)
+		return 0,fmt.Errorf("extractor returned %d candidates; maximum is %d",len(candidates),p.maxCandidates)
 	}
 
 	candidates=stableCandidates(candidates)
+	created:=0
 	sourceRef:=event.Source.URI
 	if sourceRef!="" { sourceRef+="#" }
 	sourceRef+=event.Source.RecordID
 
 	for index,candidate:=range candidates {
 		if err:=p.policy.ValidateCandidate(candidate);err!=nil {
-			return fmt.Errorf("candidate %d rejected by %s Domain Policy: %w",index,p.policy.Name(),err)
+			return 0,fmt.Errorf("candidate %d rejected by %s Domain Policy: %w",index,p.policy.Name(),err)
 		}
 		// Only trusted integration metadata is persisted. Provider-generated
 		// free-form metadata is intentionally excluded until a typed Extension
@@ -111,7 +119,7 @@ func (p *MemoryEventProcessor) Process(ctx context.Context,event contract.Sessio
 		
 
 		idempotencyKey:=candidateIdempotencyKey(event,candidate)
-		_,err:=p.memories.Create(ctx,coreapp.CreateMemoryInput{
+		result,err:=p.memories.Create(ctx,coreapp.CreateMemoryInput{
 			Type:candidate.Type,
 			Content:candidate.Content,
 			Scope:scope,
@@ -123,9 +131,10 @@ func (p *MemoryEventProcessor) Process(ctx context.Context,event contract.Sessio
 			SourceRef:sourceRef,
 			IdempotencyKey:idempotencyKey,
 		})
-		if err!=nil { return fmt.Errorf("persist candidate %d from event %q: %w",index,event.EventID,err) }
+		if err!=nil { return 0,fmt.Errorf("persist candidate %d from event %q: %w",index,event.EventID,err) }
+		if !result.Duplicate { created++ }
 	}
-	return nil
+	return created,nil
 }
 
 func toPolicyContext(event contract.SessionEvent) policycontract.EventContext {

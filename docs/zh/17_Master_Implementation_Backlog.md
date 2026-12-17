@@ -100,6 +100,8 @@
 
 **RUN-001/002 运行时切换覆盖审计（2026-12-17）：** 新增 `internal/cutover/parity.go` + `cmd/core-runtime-audit`。审计结果：HTTP v1 6 路由中 5 项已有 Core 等价（health / memories CRUD / search→recall / context/build→recall.Context），**唯一 gap 是 `POST /api/v1/events`**（旧 LLM formation pipeline，Core API 无 IngestEvent）；MCP legacy 6 工具中 5 项有 Core 等价，`hippora_ingest_event` 同样缺 Core 等价。测试将清单与实际注册路由绑定，防漂移。**结论**：不执行破坏性切换（RUN-001/002 仍未完成），旧入口保留；切换到 RUN-003 的前置条件是先为 Core 增加 ingest seam 并完成客户端兼容验收。报告：`go run ./cmd/core-runtime-audit`。
 
+**RUN-001/002 Core Ingest seam（2026-12-17）：** 解除唯一阻塞点。`application.API` 增加 `IngestEvent`（transport-neutral 的 normalized event，禁止 raw session payload），`Orchestrator.IngestEvent` 复用 Domain Policy 路由 + LLM extractor + `RoutedMemoryEventProcessor.ProcessCount`（返回创建的 Memory 数；新增 ProcessCount 保持旧 Process 签名），HTTP-only `coreruntime` 明确返回 unavailable。HTTP `POST /api/v2/events/ingest`、MCP `hippora_core_ingest_event` 均做 scope 写授权；`internal/cutover` 审计更新为「legacy 能力均有 Core 等价，gaps=0」。E2E 测试（fake LLM + policy route + workspace metadata）证明事件经抽取写入带 SourceRef 的 Core Memory。**未执行破坏性切换**：旧 v1 payload 形状不同，客户端迁移/兼容验收是 RUN-001/002 剩余前置。
+
 ## 4. P1/P2 — Memory Intelligence 与 Lifecycle
 
 | ID | 任务 | 状态 | 依赖 | 验收条件 |
@@ -176,8 +178,8 @@
 
 | ID | 任务 | 状态 | 依赖 | 验收条件 |
 |---|---|---|---|---|
-| RUN-001 | New Core HTTP Runtime Cutover | 已做覆盖审计：v1 6 路由中 5 有 Core 等价；**唯一 gap：`POST /api/v1/events` 无 Core IngestEvent**，故不切换、保留旧入口 | PIPE-007/AGT-007 | HTTP API 全部走新 Core Application |
-| RUN-002 | New Core MCP Runtime Cutover | 已做覆盖审计：legacy 6 工具中 5 有 Core 等价；**唯一 gap：`hippora_ingest_event`**，客户端验收仍缺 | PIPE-007/AGT-007 | MCP 工具、权限、错误语义和客户端验收 |
+| RUN-001 | New Core HTTP Runtime Cutover | 已补 Core IngestEvent seam：`POST /api/v2/events/ingest` + `hippora_core_ingest_event`；审计显示 v1 6 路由均有 Core 等价（**schema 不同，客户端迁移仍待**）；未执行切换 | PIPE-007/AGT-007 | HTTP API 全部走新 Core Application |
+| RUN-002 | New Core MCP Runtime Cutover | 已补 `hippora_core_ingest_event`（scope 授权）；legacy 6 工具均有 Core 等价；客户端兼容验收仍缺，未切换 | PIPE-007/AGT-007 | MCP 工具、权限、错误语义和客户端验收 |
 | RUN-003 | Legacy Runtime Retirement | 未实现 | RUN-001/002 | 旧能力承接、客户端迁移、独立 Breaking Change 批准 |
 | UX-001 | Memory Inspector | 部分实现/待审计 | Core API | 查看 Memory、来源、状态和版本 |
 | UX-002 | Memory Explorer | 未实现 | Graph API | 浏览实体、关系和 Scope |

@@ -19,7 +19,7 @@ var HTTPRoutes = []Route{
 	{"GET /api/v1/memories/{id}", "GET /api/v2/memories/{id}", "covered", "Core GetMemory + scope check."},
 	{"POST /api/v1/memories/search", "POST /api/v2/recall", "covered", "Core Recall returns items + Context bundle."},
 	{"POST /api/v1/context/build", "POST /api/v2/recall (Context field)", "covered", "ContextBundle is part of RetrievalResult."},
-	{"POST /api/v1/events", "-", "gap", "Legacy event ingestion runs the old LLM formation pipeline; Core API has no IngestEvent. A Core ingest/seam is required before RUN-001 can be accepted."},
+	{"POST /api/v1/events", "POST /api/v2/events/ingest", "covered", "Core IngestEvent seam runs the same Domain Policy + LLM extraction pipeline; legacy payload shape differs (normalized event fields required). Client migration still needed for RUN-001 acceptance."},
 }
 
 // MCPTool is one legacy MCP tool and its Core counterpart.
@@ -37,7 +37,7 @@ var MCPTools = []MCPTool{
 	{"hippora_delete_memory", "hippora_core_delete_memory", "covered", "Core scope-authorized delete."},
 	{"hippora_search_memories", "hippora_core_recall", "covered", "Core Recall supersedes legacy search."},
 	{"hippora_build_context", "hippora_core_recall (Context)", "covered", "ContextBundle returned by Core Recall."},
-	{"hippora_ingest_event", "-", "gap", "No Core equivalent; same blocker as HTTP /api/v1/events."},
+	{"hippora_ingest_event", "hippora_core_ingest_event", "covered", "Core ingest tool with scope authorization; client migration still needed."},
 	{"-", "hippora_core_update_memory", "covered", "New Core capability."},
 	{"-", "hippora_core_archive_memory", "covered", "New Core capability."},
 	{"-", "hippora_core_restore_memory", "covered", "New Core capability."},
@@ -45,7 +45,7 @@ var MCPTools = []MCPTool{
 
 // Gaps returns all uncovered legacy capabilities (RUN-001/002 blockers).
 func Gaps() []string {
-	var out []string
+	out := []string{}
 	for _, r := range HTTPRoutes {
 		if r.Status != "covered" {
 			out = append(out, "HTTP "+r.Legacy+": "+r.Note)

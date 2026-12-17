@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	coreapp "hippora/internal/core/application"
+	"hippora/internal/application"
 	"hippora/internal/core/domain"
 	agentruntime "hippora/internal/agent/runtime"
 )
@@ -40,6 +41,10 @@ func (f *coreAPIFake) DeleteMemory(context.Context,domain.MemoryID,string)(corea
 	f.deleted++
 	return coreapp.MemoryResult{Memory:f.memory},nil
 }
+func (f *coreAPIFake) IngestEvent(_ context.Context, _ application.IngestEventInput) (application.IngestEventResult, error) {
+	return application.IngestEventResult{Status: "processed"}, nil
+}
+
 func (f *coreAPIFake) Recall(_ context.Context,input coreapp.RetrievalInput)(coreapp.RetrievalResult,error) {
 	f.recalled++
 	f.recallInput=input

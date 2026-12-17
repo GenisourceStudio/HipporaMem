@@ -55,8 +55,15 @@ func (p *RoutedMemoryEventProcessor) WithMaxCandidates(limit int) *RoutedMemoryE
 }
 
 func (p *RoutedMemoryEventProcessor) Process(ctx context.Context,event contract.SessionEvent) error {
+	_,err:=p.ProcessCount(ctx,event)
+	return err
+}
+
+// ProcessCount routes the event and returns the number of durable Memories
+// created (idempotent replays return 0).
+func (p *RoutedMemoryEventProcessor) ProcessCount(ctx context.Context,event contract.SessionEvent) (int,error) {
 	if p==nil || p.memories==nil || p.extractor==nil || p.router==nil {
-		return errors.New("Routed Agent Memory Event Processor is not configured")
+		return 0,errors.New("Routed Agent Memory Event Processor is not configured")
 	}
 	policy,err:=p.router.Resolve(policycontract.EventContext{
 		AgentID:event.AgentID,
@@ -68,11 +75,11 @@ func (p *RoutedMemoryEventProcessor) Process(ctx context.Context,event contract.
 		SourceRef:event.Source.URI+"#"+event.Source.RecordID,
 		Metadata:copyMetadata(event.Metadata),
 	})
-	if err!=nil { return err }
+	if err!=nil { return 0,err }
 	processor,err:=NewMemoryEventProcessor(p.memories,p.extractor,policy)
-	if err!=nil { return err }
+	if err!=nil { return 0,err }
 	processor.WithMaxCandidates(p.maxCandidates)
-	return processor.Process(ctx,event)
+	return processor.ProcessCount(ctx,event)
 }
 
 var _ contract.EventProcessor = (*RoutedMemoryEventProcessor)(nil)

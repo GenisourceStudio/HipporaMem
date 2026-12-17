@@ -104,6 +104,8 @@ Metrics include Recall@K, Precision@K, MRR, NDCG, P50/P95, index build time, mem
 
 **EXT-001/002 Extension Contract + Static Registry (2026-12-17):** Added `internal/extensions`. Contract declares ID/Version/Capabilities (stable constants: core.memory.read/write, core.recall, core.trace, extension.evidence/versioning/notes)/Requires/Lifecycle (Initialize/Start/Stop); Validate rejects empty ID/version, duplicate capability/dependency, missing Lifecycle. Registry: explicit static registration, rejects duplicate IDs, missing deps, dep cycles; Start in dependency order, Stop reverse; Disable checks enabled dependents (disabled extension never blocks Core startup); no dynamic Go plugin. Tests cover validation, ordering, disable, cycle, contract copy.
 
+**EXT-003 Extension Migration Isolation (2026-12-17):** Added `internal/extensions/migration.go`: `MigrationSet.Validate` (positive versions, no duplicates, non-empty statements), `RunMigrations` (per-extension ledger table `extension_migrations_<id>`, called only for enabled extensions, transactional, idempotent replay), `ExtensionVersion` (missing ledger returns 0). Tests: two extensions isolated ledgers, run twice n=2->0, disabled extension not migrated and Core table unaffected, validation.
+
 ## 4. P1/P2 — Memory Intelligence and Lifecycle
 
 | ID | Task | Status | Dependencies | Acceptance criteria |

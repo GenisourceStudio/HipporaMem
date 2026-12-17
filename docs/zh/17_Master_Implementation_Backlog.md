@@ -104,6 +104,8 @@
 
 **EXT-001/002 Extension Contract + Static Registry（2026-12-17）：** 新增 `internal/extensions`。Contract 声明 ID/Version/Capabilities（稳定 capability 常量：core.memory.read/write、core.recall、core.trace、extension.evidence/versioning/notes）/Requires/Lifecycle（Initialize/Start/Stop），Validate 检查空 ID/版本、重复 capability/dependency、无 Lifecycle。Registry：静态显式注册，拒绝重复 ID、缺失依赖、依赖环；按依赖序 Start/Stop（Stop 逆序）；Disable 需检查是否被启用扩展依赖（禁用后 Core 仍可启动）；无动态 Go plugin。测试覆盖校验、顺序、禁用、环、契约复制。
 
+**EXT-003 Extension Migration Isolation（2026-12-17）：** 新增 `internal/extensions/migration.go`：`MigrationSet.Validate`（正版本、无重复、非空 statements）、`RunMigrations`（每扩展独立 ledger 表 `extension_migrations_<id>`，只按 enabled 扩展调用，事务应用，重放幂等）、`ExtensionVersion`（ledger 不存在返回 0）。测试：两个扩展 ledger 隔离、两次运行 n=2→0、禁用扩展不迁移且 Core 表不受影响、参数校验。
+
 ## 4. P1/P2 — Memory Intelligence 与 Lifecycle
 
 | ID | 任务 | 状态 | 依赖 | 验收条件 |
@@ -140,7 +142,7 @@
 |---|---|---|---|---|
 | EXT-001 | Extension Contract | 新增 `internal/extensions.Contract`：ID/Version/Capabilities/Requires/Lifecycle（Initialize/Start/Stop）+ Validate | Core API 稳定 | Capability、依赖、生命周期和错误契约明确 |
 | EXT-002 | Static Extension Registry | 新增 `internal/extensions.Registry`：静态注册、重复/缺失依赖/环检测、依赖序 Start/Stop、禁用不影响 Core；无动态 plugin | EXT-001 | 显式注册、重复/缺失依赖校验；不做动态 Go Plugin |
-| EXT-003 | Extension Migration Isolation | 未实现 | EXT-001 | 独立 Schema/Migration，禁用扩展不阻塞 Core |
+| EXT-003 | Extension Migration Isolation | 新增 `internal/extensions.RunMigrations`/`ExtensionVersion`（每扩展独立 ledger `extension_migrations_<id>`，事务/idempotent，禁用不迁移）；缺依赖/重复版本校验 | EXT-001 | 独立 Schema/Migration，禁用扩展不阻塞 Core |
 | EXT-004 | Evidence Extension | 未实现/能力边界待审计 | EXT-001 | 管理证据、引用和可信度，不复制 Raw Session |
 | EXT-005 | Versioning Extension | 未实现/能力边界待审计 | EXT-001 | 版本历史与 Core 当前态解耦 |
 | EXT-006 | Notes/Wiki Extension | 未实现 | EXT-001/003 | Markdown、链接、Memory 引用和独立生命周期 |

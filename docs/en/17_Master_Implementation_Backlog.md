@@ -92,6 +92,8 @@ Metrics include Recall@K, Precision@K, MRR, NDCG, P50/P95, index build time, mem
 
 **INF-008 Embedding Model Migration (2026-12-17):** Added `sqlitevector.Index.ListModels`/`DeleteModel` (model namespace isolation: delete only affects the given embedding_model) and `cmd/core-vector-migrate -action list|delete -model <id>`. Unit test verifies two namespaces coexisting, old deleted while new remains, empty model rejected. `list` on a real DB copy shows a single namespace `ollama:nomic-embed-text:latest@cda52e5…`. Rebuild uses existing `vectorroute.Rebuild` (builds a new namespace in the same DB for the current embedder ID).
 
+**MEM-008 Decay/Expiration (2026-12-17):** `RetrievalInput.RecencyHalfLifeDays` (float64, 0=disabled default) multiplies Score by `2^(-ageDays/halfLife)` after RRF/graph expansion; `AsOf` supplies the reference time (else now). **Decay only re-ranks, never expires**: test shows an older high-importance fact first without decay, demoted but still present with strong decay, and restored to first when AsOf points to its time. Distinct from MEM-006 `ValidFrom/ValidUntil` + RET-008 AsOf filtering (validity).
+
 ## 4. P1/P2 — Memory Intelligence and Lifecycle
 
 | ID | Task | Status | Dependencies | Acceptance criteria |

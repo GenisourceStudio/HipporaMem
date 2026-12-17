@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"sort"
 	"strings"
 	"time"
@@ -36,6 +37,11 @@ type RetrievalInput struct {
 	// (if set) must not be before AsOf. Memories with nil bounds are open-ended.
 	// This is valid time (fact validity), distinct from system-time fields.
 	AsOf *time.Time
+	// RecencyHalfLifeDays enables exponential recency decay as a score
+	// multiplier (2^(-ageDays/halfLife)) when > 0. It is opt-in: default 0
+	// keeps the deterministic RRF/Importance/UpdatedAt ordering unchanged.
+	// Decay ranks older facts lower without expiring them (MEM-008).
+	RecencyHalfLifeDays float64
 	DisableGraphExpansion bool
 	TopK int
 	CandidateLimit int
@@ -244,6 +250,17 @@ func (s *RetrievalService) search(ctx context.Context,input RetrievalInput,trace
 
 	result:=make([]RetrievalItem,0,len(items))
 	for _,item:=range items { result=append(result,item) }
+	if input.RecencyHalfLifeDays>0 && len(result)>0 {
+		now:=time.Now().UTC()
+		if input.AsOf!=nil { now=input.AsOf.UTC() }
+		for i:=range result {
+			updated:=result[i].Memory.UpdatedAt
+			if updated.IsZero() { updated=result[i].Memory.CreatedAt }
+			ageDays:=now.Sub(updated).Hours()/24
+			if ageDays<0 { ageDays=0 }
+			result[i].Score *= math.Pow(2, -ageDays/input.RecencyHalfLifeDays)
+		}
+	}
 	if s.reranker!=nil && len(result)>0 {
 		var rerankInput []string
 		if trace!=nil && trace.on {

@@ -92,6 +92,8 @@
 
 **INF-008 Embedding Model Migration（2026-12-17）：** 新增 `sqlitevector.Index.ListModels`/`DeleteModel`（model namespace 隔离：删除只影响指定 embedding_model），`cmd/core-vector-migrate -action list|delete -model <id>`。单测验证两个 namespace 共存、删除 old 后 new 保留、空 model 拒绝。真实 DB 副本上 `list` 显示单一 namespace `ollama:nomic-embed-text:latest@cda52e5…`。重建走已有 `vectorroute.Rebuild`（按当前 embedder ID 在同一 DB 建立新 namespace）。
 
+**MEM-008 Decay/Expiration（2026-12-17）：** `RetrievalInput.RecencyHalfLifeDays`（float64，0=关闭默认）在 RRF 融合/Graph 扩展后对 Score 乘 `2^(-ageDays/halfLife)`；`AsOf` 提供时间参考点（无 AsOf 用当前时间）。**衰减只排序、不过期**：测试验证旧高重要度事实在无衰减时第一、强衰减后排后但仍在结果中；AsOf 指向旧时间时旧事实恢复第一。与 MEM-006 的 `ValidFrom/ValidUntil` + RET-008 AsOf 过滤（时效性）分离。
+
 ## 4. P1/P2 — Memory Intelligence 与 Lifecycle
 
 | ID | 任务 | 状态 | 依赖 | 验收条件 |
@@ -103,7 +105,7 @@
 | MEM-005 | Memory Versioning | 部分实现/待审计 | MEM-004 | 历史、前后版本、来源和回滚可追溯 |
 | MEM-006 | Temporal Fact Management | 部分实现 | MEM-005 | 时间语义明确，当前事实正确解析 |
 | MEM-007 | Reinforcement/Confidence Update | 未实现 | MEM-001/004 | 新证据更新置信度，不按重复次数简单累加 |
-| MEM-008 | Decay/Expiration | 未实现 | MEM-006 | 检索降权与事实过期分离 |
+| MEM-008 | Decay/Expiration | `RetrievalInput.RecencyHalfLifeDays>0` 时启用指数时间衰减（默认关闭，不改变原排序）；AsOf 作为衰减参照点；测试验证旧事实降级但不消失 | MEM-006 | 检索降权与事实过期分离 |
 | MEM-009 | Forgetting/Deletion Propagation | 补齐：Delete 在同一事务删除该 Memory 的关系（原来会留 dangling relation）；FTS 触发器、Vector DeleteMemory 已有 | MEM-005/INF-004 | 删除覆盖规范数据、FTS、Vector、缓存、关系和派生内容 |
 | MEM-010 | Source Attribution/Evidence | 部分实现 | PIPE-005 | 来源可追溯，证据可信度与引用边界明确 |
 | MEM-011 | Memory Quality Scoring | 未实现 | MEM-001/004/010 | 可解释质量维度和离线评测，不只依赖 LLM 自评 |

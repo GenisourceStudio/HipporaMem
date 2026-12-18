@@ -64,7 +64,7 @@ These are design boundaries or external-input dependencies, not unfinished tasks
 3. RUN-003 legacy entry points remain; retirement requires explicit removal/redirection.
 4. The labeled set has only 25 queries; expanding it would increase statistical confidence.
 5. Evaluations accessed `~/.hippora/core.db` read-only and did not modify the real DB; reports were written to `~/.hippora/evaluation/`.
-6. Untracked files not created by this task (e.g. `cdp-vis.mjs`, `docs/*/82_Enterprise_*`, `Memory-R1_*`) were left untouched and uncommitted.
+6. Untracked files not created by this task (`cdp-vis.mjs`, `docs/*/82_Enterprise_PRD.md`, the enterprise confidentiality docs, `Memory-R1_images/`, `Memory-R1_论文中文翻译.md`). Re-checked 2026-12-19: all belong to unrelated other work (enterprise PRD/security docs, paper materials, a CDP debug helper) — left untouched, uncommitted and not added to .gitignore; ownership remains with their owners.
 
 ## 5. Conclusion
 

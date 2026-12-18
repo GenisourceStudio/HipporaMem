@@ -246,6 +246,8 @@
 5. PIPE-006/007：Ollama Vector 初始化和完整 Bootstrap 验收。
 6. RET-002/003：真实检索质量评估，再决定 HNSW 是否启用。
 
+**最终验收报告（2026-12-18）：** 见 `docs/zh/FINAL_ACCEPTANCE_REPORT.md`（中英同步）；82 项状态无 pending，测试/构建/race/vet 全通过。
+
 ## 12. Backlog 治理
 
 Backlog ID 表示可独立验收的交付结果，Stage 表示实施批次；一个 Stage 可以完成多个 ID，一个 ID 也可以跨多个 Stage，但必须在关闭时满足完整验收条件。每个 Stage 声明处理的 Backlog IDs；完成后更新状态、Commit、CI、测试证据和真实环境限制。已完成项保留历史；范围变化时标记 Superseded 并关联替代 ID。新增任务前先检查是否属于既有任务的验收补充。中英文版本同步更新。本文件是任务状态唯一权威来源。

@@ -33,7 +33,7 @@ summary:
 # 新 Core HTTP / MCP Runtime 的显式配置。默认关闭，不复用 storage.db_path。
 # Core MCP 还要求通过 HIPPORA_AGENT_TOKEN 环境变量提供 Agent 凭据。
 core_server:
-  enabled: false
+  enabled: true
   addr: "127.0.0.1:8788"
   db_path: "~/.hippora/core.db"
   credential_registry: "~/.hippora/agents.json"

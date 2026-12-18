@@ -6,8 +6,10 @@ package coreruntime
 import (
 	"context"
 	"errors"
+	"fmt"
 
 	"hippora/internal/adapters/sqlitecore"
+	"hippora/internal/adapters/sqlitevector"
 	"hippora/internal/application"
 	agentruntime "hippora/internal/agent/runtime"
 	coreapp "hippora/internal/core/application"
@@ -21,7 +23,10 @@ type Runtime struct {
 	store *sqlitecore.Store
 	memories *coreapp.MemoryService
 	retrieval *coreapp.RetrievalService
+	vectorIndex *sqlitevector.Index
 }
+
+var _ = sqlitevector.Index{}
 
 var _ application.API = (*Runtime)(nil)
 
@@ -30,6 +35,9 @@ var _ application.API = (*Runtime)(nil)
 type Options struct {
 	// Reranker optionally reorders the fused candidate set after RRF.
 	Reranker ports.MemoryReranker
+	// Vector optionally adds a semantic vector retrieval route (plus the
+	// metadata routes) to the standalone Core HTTP runtime.
+	Vector VectorOptions
 }
 
 // Open initializes the Core schema and builds the canonical FTS5-backed
@@ -45,18 +53,43 @@ func OpenWithOptions(ctx context.Context, databasePath string, options Options) 
 	if err != nil {
 		return nil, err
 	}
+	var vectorIndex *sqlitevector.Index
+	var vectorRoute ports.MemorySearchRoute
+	if options.Vector.enabled() {
+		idx, adapter, err := openVectorRoute(ctx, databasePath, options.Vector, store)
+		if err != nil { _ = store.Close(); return nil, fmt.Errorf("initialize optional Vector Retrieval: %w", err) }
+		vectorIndex = idx
+		vectorRoute = adapter
+	}
 	var retrieval *coreapp.RetrievalService
-	if options.Reranker != nil {
-		var err error
+	if vectorRoute != nil {
+		// Vector enabled: mirror bootstrap's route set (metadata routes + vector).
+		metadataRoutes, err := coreapp.NewMetadataSearchRoutes(store)
+		if err != nil { _ = vectorIndex.Close(); _ = store.Close(); return nil, err }
+		routes := make([]ports.MemorySearchRoute, 0, len(metadataRoutes)+1)
+		routes = append(routes, metadataRoutes...)
+		routes = append(routes, vectorRoute)
+		if options.Reranker != nil {
+			retrieval, err = coreapp.NewRetrievalServiceWithRoutesAndReranker(store, routes, options.Reranker)
+		} else {
+			retrieval, err = coreapp.NewRetrievalServiceWithRoutes(store, routes)
+		}
+		if err != nil { _ = vectorIndex.Close(); _ = store.Close(); return nil, err }
+	} else if options.Reranker != nil {
 		retrieval, err = coreapp.NewRetrievalServiceWithRoutesAndReranker(store, nil, options.Reranker)
-		if err != nil { return nil, err }
+		if err != nil { _ = store.Close(); return nil, err }
 	} else {
 		retrieval = coreapp.NewRetrievalService(store)
 	}
+	var memoryOptions []ports.MemoryVectorIndexer
+	if vectorRoute != nil {
+		if idx, ok := vectorRoute.(ports.MemoryVectorIndexer); ok { memoryOptions = append(memoryOptions, idx) }
+	}
 	return &Runtime{
 		store: store,
-		memories: coreapp.NewMemoryService(store, nil),
+		memories: coreapp.NewMemoryService(store, nil, memoryOptions...),
 		retrieval: retrieval,
+		vectorIndex: vectorIndex,
 	}, nil
 }
 
@@ -108,5 +141,6 @@ func (r *Runtime) Close() error {
 	r.store = nil
 	r.memories = nil
 	r.retrieval = nil
+	if r.vectorIndex != nil { _ = r.vectorIndex.Close(); r.vectorIndex = nil }
 	return store.Close()
 }

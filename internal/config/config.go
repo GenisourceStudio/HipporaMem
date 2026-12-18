@@ -36,6 +36,10 @@ type CoreServerConfig struct {
 	// Reranker optionally enables a cross-encoder reranker after RRF fusion
 	// (RET-005). Disabled by default: the Core retrieval order is unchanged.
 	Reranker RerankerConfig `yaml:"reranker"`
+	// VectorEnabled adds a semantic vector retrieval route (using the
+	// top-level embedding provider settings) to the Core HTTP runtime.
+	// Disabled by default: the runtime keeps its FTS5-only default.
+	VectorEnabled bool `yaml:"vector_enabled"`
 }
 
 // RerankerConfig points at a local cross-encoder HTTP service

@@ -15,6 +15,7 @@ core_server:
   addr: "127.0.0.1:8788"
   db_path: "/tmp/core.db"
   credential_registry: "/tmp/agents.json"
+  vector_enabled: true
   reranker:
     enabled: true
     base_url: "http://127.0.0.1:8765"

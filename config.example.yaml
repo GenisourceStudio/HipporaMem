@@ -37,6 +37,9 @@ core_server:
   addr: "127.0.0.1:8788"
   db_path: "~/.hippora/core.db"
   credential_registry: "~/.hippora/agents.json"
+  # Optional semantic vector retrieval route for the Core HTTP runtime.
+  # Uses the top-level embedding provider settings (provider/base_url/model).
+  vector_enabled: false
   # Optional cross-encoder reranker (RET-005, opt-in). Requires the local
   # HTTP reranker service: python3 scripts/reranker_service.py --port 8765
   reranker:

@@ -48,6 +48,15 @@ func main() {
 		runtimeOptions.Reranker = ports.MemoryReranker(reranker)
 		logger.Info("cross-encoder reranker enabled", "base_url", cfg.CoreServer.Reranker.BaseURL)
 	}
+	if cfg.CoreServer.VectorEnabled {
+		runtimeOptions.Vector = coreruntime.VectorOptions{
+			Provider: cfg.Embedding.Provider,
+			BaseURL:  cfg.Embedding.BaseURL,
+			Model:    cfg.Embedding.Model,
+			Timeout:  60 * time.Second,
+		}
+		logger.Info("vector retrieval route enabled", "provider", cfg.Embedding.Provider, "model", cfg.Embedding.Model)
+	}
 	// OpenHTTP validates credentials before opening storage or binding a socket.
 	handler, closeRuntime, err := coreruntime.OpenHTTPWithOptions(context.Background(), cfg.CoreServer.DBPath, cfg.CoreServer.CredentialRegistryPath, logger, runtimeOptions)
 	if err != nil {

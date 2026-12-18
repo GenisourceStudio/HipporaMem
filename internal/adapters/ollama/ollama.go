@@ -73,6 +73,10 @@ func NewEmbedder(opts Options) *Embedder {
 // Initialize must succeed before this ID is used to construct a persistent
 // vector index. Including the manifest digest prevents different weights
 // behind the same mutable tag from sharing one vector namespace.
+// ModelName returns the configured model tag (without digest). It is used by
+// evaluation tooling to name vector caches deterministically.
+func (e *Embedder) ModelName() string { return normalizeModelName(e.model) }
+
 func (e *Embedder) ID() string {
 	e.mu.RLock()
 	defer e.mu.RUnlock()

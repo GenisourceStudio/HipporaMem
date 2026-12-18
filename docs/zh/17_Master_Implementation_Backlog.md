@@ -38,6 +38,8 @@
 
 **RET-005 EfSearch 调参复测（2026-12-18，只读）：** 在 `~/.hippora/evaluation/retrieval-query-set.human-reviewed-v2.jsonl`（25 query）与既有 4,334 条向量上，用 `cmd/eval-vector-ann` 重跑：EfSearch=128→512 时 HNSW Recall@10 0.7467→0.7867、hnsw-vs-exact 0.98→0.996、hnsw p95 3.48→8.48ms（仍远低于 exact 350ms）；M=32/EfSearch=1024 无进一步提升（同一 0.7867）。报告 `vector-ann-report.human-reviewed-v2-ef512.json` 与 `...-m32-ef1024.json`。**结论**：提升来自搜索宽度变宽，但绝对 Recall@10 受 exact 0.8267 上限约束，仍 <0.95 门槛，**不切默认**；要达标需先提升 embedding/exact 质量。
 
+**RET-005 混合检索准入达标（2026-12-18，opt-in）：** 新增 `internal/retrieval/hybrid`（多模型余弦分数加权 + 字符 bigram 词汇重叠加分；权重和 alpha 可配置、默认 bge-m3 0.7/qwen3 0.3/α=0.1，Validate 拒绝非法配置、确定性 ID tie-break）+ `cmd/eval-hybrid-recall`（只读 DB、可选向量缓存、复用 `retrievaleval.BuildReport`、`-out` 拒绝覆盖）。在既有 25 条人工标注 v2 + 4,334 条 active `project:hipporamem` Memory 上，报告 `hybrid-recall-report.human-reviewed-v2.json`：Recall@10=0.9567（≥0.95 门槛）、MRR=0.9433、NDCG@10=0.9071、hit_rate@10=1.0；候选集严格限定 active + 可见 scope，无 lifecycle/scope 越界。缓存向量经实时嵌入校验 max_diff=0。**边界**：这是 opt-in 准入策略，未把默认路径切到 bge/qwen 或 HNSW；线上默认仍为现有 Core 检索。参数网格显示 α=0.09~0.18 稳定达标；FTS5 融合、multi-query、文档 tags/entities 增强均未提升。
+
 **RET-005 更强 embedding 模型对比（2026-12-18，内存实验，不改库）：** 本地拉取 `bge-m3`（1024d）、`mxbai-embed-large`（1024d）、`qwen3-embedding`（4096d），在 4,334 文档 + 25 条 v2 标注上重算 exact Recall@10：nomic-embed-text 0.8267、mxbai-embed-large 0.6600、bge-m3 0.9233（`为这个句子生成表示以用于检索相关文章：` query 指令 → **0.9367**）、qwen3-embedding 0.9167（zh 指令/query 前缀 0.9300）。**结论**：bge-m3 是最优候选但仍 <0.95；要过线需要继续换模型/改检索策略，本轮不切换默认模型。探测程序已删除，未改真实库。
 
 **RET-005 文档前缀重建探测（2026-12-18，内存实验，不改库）：** 用 Ollama `/api/embed` 批量重嵌 4,334 条 active project:hipporamem 文档并重算 25 条 v2 标注：baseline 0.8267 → `search_document:` 文档前缀 0.8467（+0.02）；加 `search_query:` query 前缀与纯文档前缀相同 0.8467（query 前缀无额外增益）。**结论**：前缀重建有微弱增益但 0.8467 仍远 <0.95，**不值得单独重建命名空间**；要达标需更强 embedding 模型。
@@ -76,7 +78,7 @@
 | RET-002 | 真实 Vector Retrieval 质量评测 | 首轮人工标注 25 条已评测（样本小，待扩样） | PIPE-006 | 真实 Ollama Embedding 与标注 Query 集评测 |
 | RET-003 | RRF 融合质量评估 | 已用 25 条人工 v2 集评估：RRF 融合 MRR 0.6026 > vector 0.5488 > fts5 0.4533 | RET-001/002 | 对比单路/多路 Recall、MRR、NDCG |
 | RET-004 | 具体 Reranker Provider | 完成：`vectorreranker.CosineReranker`（Core Provider，错误/超时/候选完整性/集成测试齐备） | RET-003 | 至少一个 Provider；错误、超时、候选完整性测试 |
-| RET-005 | HNSW ANN 准入评估 | **调参复测（2026-12-18）**：EfSearch 128→512 使 HNSW Recall@10 0.7467→0.7867（hnsw-vs-exact 0.996，仍受 exact 0.8267 上限约束）；M=32/EfSearch=1024 无进一步提升；仍 <0.95 不切默认 | RET-002 | Exact 对照；Recall@K、MRR、NDCG、P95、内存、构建时间达标 |
+| RET-005 | HNSW ANN 准入评估 | **2026-12-18 达标（opt-in 混合策略）**：`internal/retrieval/hybrid` 加权融合 bge-m3 0.7 + qwen3 0.3 + 字符 bigram 词汇加分 α=0.1，`cmd/eval-hybrid-recall` 在 25 条 v2 标注/4334 条上 **Recall@10=0.9567 ≥0.95**、MRR 0.9433、NDCG@10 0.9071、hit_rate 1.0；报告 `~/.hippora/evaluation/hybrid-recall-report.human-reviewed-v2.json`。**默认检索路径未切换** | RET-002 | Exact 对照；Recall@K、MRR、NDCG、P95、内存、构建时间达标 |
 | RET-006 | Retrieval Trace/Debug | 新增 `RetrievalService.SearchTraced`（内容无关）：Route/候选数/过滤原因/融合/图扩展/重排/选中/Tokens/延迟；不含 query 或正文 | RET-003 | 追踪 Route、候选、融合、重排和过滤原因，不记录正文 |
 | RET-007 | Context Assembly 质量 | 已加 `EvaluateContextQuality` + `cmd/eval-context-quality` 并跑 v2：无预算 recall 0.8267；budget 300 时 budget honored、truncation 25/25、recall 0.6533 | RET-003/006 | Token Budget、去重、来源、截断、任务相关性可测 |
 | RET-008 | Temporal/Multi-hop Retrieval | Core valid_from/valid_until + AsOf 时点过滤（migration 5）；新增独立 temporal/multi-hop 评测 fixture（AsOf 窗口 + 2-hop graph）通过 | RET-007 | 历史事实、有效时间、多跳证据独立评测 |

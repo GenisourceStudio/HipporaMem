@@ -73,6 +73,10 @@ type Config struct {
 	Policies []policycontract.Policy
 	Routes []policyregistry.Route
 
+	// RetrievalReranker is an optional, opt-in reranker applied after RRF
+	// fusion. Nil keeps the existing retrieval order (default).
+	RetrievalReranker ports.MemoryReranker
+
 	// AgentRegistry, when supplied, receives the deterministic Identity for
 	// the configured Pi adapter/source root during Open. It is optional so
 	// existing composition roots are unchanged (AGT-006 runtime wiring).
@@ -172,7 +176,7 @@ func Open(ctx context.Context,config Config)(*Orchestrator,error) {
 	vectorRoutes:=make([]ports.MemorySearchRoute,0,len(metadataRoutes)+1)
 	vectorRoutes=append(vectorRoutes,metadataRoutes...)
 	if vectorAdapter!=nil { vectorRoutes=append(vectorRoutes,vectorAdapter) }
-	retrieval,err:=coreapp.NewRetrievalServiceWithRoutes(core,vectorRoutes)
+	retrieval,err:=coreapp.NewRetrievalServiceWithRoutesAndReranker(core,vectorRoutes,config.RetrievalReranker)
 	if err!=nil { return nil,fmt.Errorf("create Core Retrieval Service: %w",err) }
 
 	matcher,err:=coreretrieval.NewMatcher(retrieval)

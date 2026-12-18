@@ -107,3 +107,14 @@
 - 要让 HTTP 端到端达到 0.9633，请求需带 `"candidate_limit": 100`（默认 topK*5=50 → 0.93）。
 - 启用前提：本机 Ollama 的 bge-m3 模型；`python3 scripts/reranker_service.py --port 8765` 服务；`cmd/core-vector-rebuild -model bge-m3` 先建向量。
 - 凭据 rotate 后 authorizer 每 1s 刷新，生效需约 1–3s。
+
+---
+
+## 附录 B（2026-12-19）：GitHub Actions CI 结果
+
+- 本地逐条复现 `.github/workflows/go.yml` 的全部 run 步骤（含 5 个 smoke 测试、`go test ./...`、`go test -race ./...`、`go vet ./...`）→ 全部通过（exit 0）。
+- 推送分支（`refactor/breaking-cognitive-core`，PR #29）触发 GitHub Actions：
+  - 第一次：**Go CI 成功**；**Core MCP Interoperability 失败** —— 原因是旧测试脚本 `scripts/test-core-mcp-pi.sh` 的期望工具列表没有 `hippora_core_ingest_event`（Stage 6.3.54 新增的 MCP 工具），属于测试预期过时。
+  - 修复：`scripts/test-core-mcp-pi.sh` 两处工具列表加入 `hippora_core_ingest_event`（commit `861f050`）。
+  - 重跑后：**Go CI 成功 + Core MCP Interoperability 成功**（push 与 PR 两条都绿，head `861f050`）。
+- 结论：GitHub Actions CI 已通过。

@@ -107,3 +107,14 @@ Reports: `~/.hippora/evaluation/reranker-recall-report.human-reviewed-v2.json` (
 - To hit 0.9633 over HTTP the request must pass `"candidate_limit": 100` (default topK*5=50 -> 0.93).
 - Prerequisites: local Ollama bge-m3; `python3 scripts/reranker_service.py --port 8765`; run `cmd/core-vector-rebuild -model bge-m3` first.
 - After credential rotate, the authorizer refreshes every 1s (takes ~1-3s to take effect).
+
+---
+
+## Appendix B (2026-12-19): GitHub Actions CI result
+
+- Reproduced every `.github/workflows/go.yml` run step locally (5 smoke tests, `go test ./...`, `go test -race ./...`, `go vet ./...`) -> all passed (exit 0).
+- Pushed the branch (`refactor/breaking-cognitive-core`, PR #29) to trigger GitHub Actions:
+  - First run: **Go CI success**; **Core MCP Interoperability failed** — the stale `scripts/test-core-mcp-pi.sh` expected tool list lacked `hippora_core_ingest_event` (added in Stage 6.3.54).
+  - Fix: added `hippora_core_ingest_event` to both tool lists in `scripts/test-core-mcp-pi.sh` (commit `861f050`).
+  - Re-run: **Go CI success + Core MCP Interoperability success** (both push and PR runs green, head `861f050`).
+- Conclusion: GitHub Actions CI is green.

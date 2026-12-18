@@ -33,6 +33,17 @@ type CoreServerConfig struct {
 	Addr string `yaml:"addr"`
 	DBPath string `yaml:"db_path"`
 	CredentialRegistryPath string `yaml:"credential_registry"`
+	// Reranker optionally enables a cross-encoder reranker after RRF fusion
+	// (RET-005). Disabled by default: the Core retrieval order is unchanged.
+	Reranker RerankerConfig `yaml:"reranker"`
+}
+
+// RerankerConfig points at a local cross-encoder HTTP service
+// (scripts/reranker_service.py: POST /rerank).
+type RerankerConfig struct {
+	Enabled bool `yaml:"enabled"`
+	BaseURL string `yaml:"base_url"`
+	TimeoutSeconds int `yaml:"timeout_seconds"`
 }
 
 // SummaryConfig configures when pending turns are distilled into summaries.

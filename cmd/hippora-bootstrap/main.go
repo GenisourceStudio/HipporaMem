@@ -21,10 +21,12 @@ import (
 
 	_ "modernc.org/sqlite"
 
+	"hippora/internal/adapters/crossencoder"
 	piadapter "hippora/internal/agent/adapters/pi"
 	"hippora/internal/agent/contract"
 	"hippora/internal/bootstrap"
 	"hippora/internal/core/domain"
+	"hippora/internal/core/ports"
 	"hippora/internal/domainpolicy/builtin/project"
 	policycontract "hippora/internal/domainpolicy/contract"
 	"hippora/internal/domainpolicy/registry"
@@ -86,6 +88,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	embeddingBaseURL := flags.String("embedding-base-url", "http://127.0.0.1:11434", "Ollama base URL")
 	embeddingModel := flags.String("embedding-model", "nomic-embed-text", "Ollama embedding model")
 	embeddingTimeout := flags.Duration("embedding-timeout", 60*time.Second, "Ollama request timeout")
+	rerankURL := flags.String("rerank-url", "", "optional cross-encoder reranker service base URL (e.g. http://127.0.0.1:8765); empty disables reranking")
+	rerankTimeout := flags.Duration("rerank-timeout", 60*time.Second, "cross-encoder reranker request timeout")
 
 	if err := flags.Parse(args); err != nil {
 		return err
@@ -172,6 +176,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 			maxRounds: *maxRounds,
 			maxCandidates: *maxCandidates,
 			extractionMaxTokens: *extractionMaxTokens,
+			rerankURL: strings.TrimSpace(*rerankURL),
+			rerankTimeout: *rerankTimeout,
 		})
 	default:
 		return errors.New("unknown action; use -action audit, -action sync, or -action status")
@@ -302,6 +308,8 @@ type syncOptions struct {
 	maxRounds int
 	maxCandidates int
 	extractionMaxTokens int
+	rerankURL string
+	rerankTimeout time.Duration
 }
 
 func runSync(ctx context.Context, stdout io.Writer, opts syncOptions) (runErr error) {
@@ -332,6 +340,13 @@ func runSync(ctx context.Context, stdout io.Writer, opts syncOptions) (runErr er
 	if err != nil {
 		return fmt.Errorf("configure Project Development policy: %w", err)
 	}
+	var reranker ports.MemoryReranker
+	if opts.rerankURL != "" {
+		rr, err := crossencoder.New(crossencoder.Options{BaseURL: opts.rerankURL, Timeout: opts.rerankTimeout})
+		if err != nil { return fmt.Errorf("configure cross-encoder reranker: %w", err) }
+		reranker = rr
+	}
+
 	orchestrator, err := bootstrap.Open(ctx, bootstrap.Config{
 		DatabasePath: opts.databasePath,
 		PiSessionDir: opts.sessionDir,
@@ -350,6 +365,7 @@ func runSync(ctx context.Context, stdout io.Writer, opts syncOptions) (runErr er
 		EmbeddingTimeoutSeconds: int(opts.embeddingTimeout / time.Second),
 		Policies: []policycontract.Policy{policy},
 		Routes: routes,
+		RetrievalReranker: reranker,
 	})
 	if err != nil {
 		return fmt.Errorf("open Core bootstrap: %w", err)

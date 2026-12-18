@@ -13,8 +13,10 @@ import (
 	"syscall"
 	"time"
 
+	"hippora/internal/adapters/crossencoder"
 	"hippora/internal/config"
 	"hippora/internal/coreruntime"
+	"hippora/internal/core/ports"
 )
 
 func main() {
@@ -35,8 +37,19 @@ func main() {
 		os.Exit(1)
 	}
 
+	// Optionally attach a cross-encoder reranker (RET-005, opt-in via config).
+	var runtimeOptions coreruntime.Options
+	if cfg.CoreServer.Reranker.Enabled {
+		reranker, err := crossencoder.New(crossencoder.Options{
+			BaseURL: cfg.CoreServer.Reranker.BaseURL,
+			Timeout: time.Duration(cfg.CoreServer.Reranker.TimeoutSeconds) * time.Second,
+		})
+		if err != nil { logger.Error("invalid reranker config", "err", err); os.Exit(1) }
+		runtimeOptions.Reranker = ports.MemoryReranker(reranker)
+		logger.Info("cross-encoder reranker enabled", "base_url", cfg.CoreServer.Reranker.BaseURL)
+	}
 	// OpenHTTP validates credentials before opening storage or binding a socket.
-	handler, closeRuntime, err := coreruntime.OpenHTTP(context.Background(), cfg.CoreServer.DBPath, cfg.CoreServer.CredentialRegistryPath, logger)
+	handler, closeRuntime, err := coreruntime.OpenHTTPWithOptions(context.Background(), cfg.CoreServer.DBPath, cfg.CoreServer.CredentialRegistryPath, logger, runtimeOptions)
 	if err != nil {
 		logger.Error("open authenticated Core HTTP runtime", "err", err)
 		os.Exit(1)

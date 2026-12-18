@@ -12,6 +12,7 @@ import (
 	agentruntime "hippora/internal/agent/runtime"
 	coreapp "hippora/internal/core/application"
 	"hippora/internal/core/domain"
+	"hippora/internal/core/ports"
 )
 
 // Runtime owns the Core SQLite connection and implements the transport-neutral
@@ -24,15 +25,34 @@ type Runtime struct {
 
 var _ application.API = (*Runtime)(nil)
 
+// Options configures optional Core runtime features. The zero value is the
+// default runtime (no reranker; retrieval order unchanged).
+type Options struct {
+	// Reranker optionally reorders the fused candidate set after RRF.
+	Reranker ports.MemoryReranker
+}
+
 // Open initializes the Core schema and builds the canonical FTS5-backed
 // application services. Optional vector routes can be added by a richer
 // composition root without changing the transport contract.
 func Open(ctx context.Context, databasePath string) (*Runtime, error) {
+	return OpenWithOptions(ctx, databasePath, Options{})
+}
+
+// OpenWithOptions is Open plus optional behavior (for example a reranker).
+func OpenWithOptions(ctx context.Context, databasePath string, options Options) (*Runtime, error) {
 	store, err := sqlitecore.Open(ctx, databasePath)
 	if err != nil {
 		return nil, err
 	}
-	retrieval := coreapp.NewRetrievalService(store)
+	var retrieval *coreapp.RetrievalService
+	if options.Reranker != nil {
+		var err error
+		retrieval, err = coreapp.NewRetrievalServiceWithRoutesAndReranker(store, nil, options.Reranker)
+		if err != nil { return nil, err }
+	} else {
+		retrieval = coreapp.NewRetrievalService(store)
+	}
 	return &Runtime{
 		store: store,
 		memories: coreapp.NewMemoryService(store, nil),

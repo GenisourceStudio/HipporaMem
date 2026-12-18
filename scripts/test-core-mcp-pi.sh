@@ -68,6 +68,7 @@ jq -e '
   .servers[0].state == "connected" and
   (.servers[0].tools | sort) == ([
     "hippora_core_recall",
+    "hippora_core_ingest_event",
     "hippora_core_create_memory",
     "hippora_core_get_memory",
     "hippora_core_update_memory",
@@ -98,6 +99,7 @@ const cwd = process.cwd();
 const mode = process.argv[2] ?? "crud";
 const serverToolNames = [
   "hippora_core_recall",
+  "hippora_core_ingest_event",
   "hippora_core_create_memory",
   "hippora_core_get_memory",
   "hippora_core_update_memory",

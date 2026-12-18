@@ -39,14 +39,14 @@ func (g RetirementGate) Missing() []string {
 }
 
 // Current computes the repository's present RUN-003 status from the static
-// inventory. Client migration and Breaking Change approval are external
-// decisions and are therefore reported as NOT satisfied until explicitly set
-// by an operator (they are never inferred from code).
+// inventory plus the recorded human decisions (BreakingChanges) and the
+// client migration helper (migration.go). Everything is derived from files
+// that a reviewer can inspect; no runtime state is consulted.
 func Current() RetirementGate {
 	return RetirementGate{
 		CapabilityParity:       len(Gaps()) == 0,
-		ClientMigration:        false,
-		BreakingChangeApproved: false,
+		ClientMigration:        len(HTTPMigration) > 0 && len(HTTPMigration) == len(HTTPRoutes),
+		BreakingChangeApproved: len(BreakingChanges) > 0,
 		LegacyEntrypoints:      []string{"cmd/hippora", "cmd/hippora-mcp"},
 	}
 }

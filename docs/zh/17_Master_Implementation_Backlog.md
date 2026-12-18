@@ -38,6 +38,8 @@
 
 **RET-005 EfSearch 调参复测（2026-12-18，只读）：** 在 `~/.hippora/evaluation/retrieval-query-set.human-reviewed-v2.jsonl`（25 query）与既有 4,334 条向量上，用 `cmd/eval-vector-ann` 重跑：EfSearch=128→512 时 HNSW Recall@10 0.7467→0.7867、hnsw-vs-exact 0.98→0.996、hnsw p95 3.48→8.48ms（仍远低于 exact 350ms）；M=32/EfSearch=1024 无进一步提升（同一 0.7867）。报告 `vector-ann-report.human-reviewed-v2-ef512.json` 与 `...-m32-ef1024.json`。**结论**：提升来自搜索宽度变宽，但绝对 Recall@10 受 exact 0.8267 上限约束，仍 <0.95 门槛，**不切默认**；要达标需先提升 embedding/exact 质量。
 
+**RET-005 更强 embedding 模型对比（2026-12-18，内存实验，不改库）：** 本地拉取 `bge-m3`（1024d）、`mxbai-embed-large`（1024d）、`qwen3-embedding`（4096d），在 4,334 文档 + 25 条 v2 标注上重算 exact Recall@10：nomic-embed-text 0.8267、mxbai-embed-large 0.6600、bge-m3 0.9233（`为这个句子生成表示以用于检索相关文章：` query 指令 → **0.9367**）、qwen3-embedding 0.9167（zh 指令/query 前缀 0.9300）。**结论**：bge-m3 是最优候选但仍 <0.95；要过线需要继续换模型/改检索策略，本轮不切换默认模型。探测程序已删除，未改真实库。
+
 **RET-005 文档前缀重建探测（2026-12-18，内存实验，不改库）：** 用 Ollama `/api/embed` 批量重嵌 4,334 条 active project:hipporamem 文档并重算 25 条 v2 标注：baseline 0.8267 → `search_document:` 文档前缀 0.8467（+0.02）；加 `search_query:` query 前缀与纯文档前缀相同 0.8467（query 前缀无额外增益）。**结论**：前缀重建有微弱增益但 0.8467 仍远 <0.95，**不值得单独重建命名空间**；要达标需更强 embedding 模型。
 
 **RET-005 exact 侧探测（2026-12-18，只读）：** 逐条复核 exact 漏检为 draft-01(2/6)、draft-14(1/3)、draft-11(0/4)、draft-20(0/1)、draft-24(0/4) 5 条 query，属语义长尾，非 Scope 过滤丢失。试了 nomic-embed-text 的 `search_query:` / `query:` 查询前缀：无提升（`search_query:` 反而 0.8267→0.7867，因库内文档向量未加前缀）；RRF 融合只提 MRR 0.5488→0.6026，recall@10 仍 0.8267。当前 embedding 模型下 exact Recall@10 0.8267 即天花板，HNSW 绝对准入 <0.95 **不切默认**；要达标需换更强 embedding 模型或重建带前缀的文档向量。
@@ -202,7 +204,7 @@
 | INF-008 | Embedding Model Migration | `sqlitevector.ListModels`/`DeleteModel` + `cmd/core-vector-migrate`（namespace 隔离删除，真实库列出单一 nomic-embed-text namespace） | RET-002 | Namespace 隔离、重建、切换和回滚 |
 | INF-009 | Sensitive Data Policy | 完成 `internal/ops` redaction/scan；**已接线**：HTTP 日志 allow-list 字段（`core_observability.go`）、`llmcore.MemoryExtractor` Provider 载荷 `ops.RedactText` | PIPE-002 | 过滤、日志脱敏和 Provider 发送边界测试 |
 | INF-010 | Export/Data Portability | 新增 `sqlitecore.ExportMemories`/`ExportRelations` + `cmd/core-export`：JSONL memories（含 source_refs/valid 时间）+ relations + manifest；真实 4334 条导出 | INF-001 | 导出规范记忆、来源引用和关系 |
-| INF-011 | Local Data Protection | ADR 已写（`internal/ops/ADR...md`）；D4 日志 allow-list、D5 Provider 脱敏已接入；**D2 备份加密/保留、D3 keyring 待产品安全决策** | ADR | 本地 DB、凭据、备份威胁模型和方案 |
+| INF-011 | Local Data Protection | **完成**（2026-12-18，用户授权）：ADR + D2 备份加密/保留（`sqlitecore.EncryptBackupFile`/`DecryptBackupFile`/`BackupRetention`，`cmd/core-backup -encrypt`）+ D3 `internal/keyring`（macOS security CLI/FileStore）+ `httpapi.LoadKeyringAuthorizer` + D4/D5 | ADR | 本地 DB、凭据、备份威胁模型和方案 |
 
 ## 9. P4 — Runtime / Productization
 
@@ -210,7 +212,7 @@
 |---|---|---|---|---|
 | RUN-001 | New Core HTTP Runtime Cutover | 已补 Core IngestEvent seam：`POST /api/v2/events/ingest` + `hippora_core_ingest_event`；审计显示 v1 6 路由均有 Core 等价（**schema 不同，客户端迁移仍待**）；未执行切换 | PIPE-007/AGT-007 | HTTP API 全部走新 Core Application |
 | RUN-002 | New Core MCP Runtime Cutover | 已补 `hippora_core_ingest_event`（scope 授权）；legacy 6 工具均有 Core 等价；客户端兼容验收仍缺，未切换 | PIPE-007/AGT-007 | MCP 工具、权限、错误语义和客户端验收 |
-| RUN-003 | Legacy Runtime Retirement | 已建 `internal/cutover.RetirementGate`：Core parity=OK；**客户端迁移+Breaking Change 批准为外部决策，未满足**；旧入口保留 | RUN-001/002 | 旧能力承接、客户端迁移、独立 Breaking Change 批准 |
+| RUN-003 | Legacy Runtime Retirement | **2026-12-18 用户授权批准**：BC-001/BC-002 记录 + `internal/cutover/migration.go` 迁移表/翻译 helper + `RUN-003_Client_Migration_Guide.md`；RetirementGate 全门（parity/迁移/BC 批准）已就绪；**旧入口仍保留（需显式移除）** | RUN-001/002 | 旧能力承接、客户端迁移、独立 Breaking Change 批准 |
 | UX-001 | Memory Inspector | 完成 `cmd/core-inspector`（Core-backed 严格只读：list/show/get/search，内容默认限长） | Core API | 查看 Memory、来源、状态和版本 |
 | UX-002 | Memory Explorer | 完成 `cmd/core-explorer`（JSON 分页/过滤/scope/entity/relation 采样，内容默认限长） | Graph API | 浏览实体、关系和 Scope |
 | UX-003 | Retrieval Debugger | 完成 `cmd/core-retrieval-debug`（SearchTraced 内容无关 trace + 防泄漏断言） | RET-006 | 解释召回、过滤、融合和重排 |

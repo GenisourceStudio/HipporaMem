@@ -68,21 +68,21 @@ func TestIngestSeamIsDeclaredCovered(t *testing.T) {
 	}
 }
 
-func TestRetirementGateRequiresExternalDecisions(t *testing.T) {
+func TestRetirementGateHasRecordedHumanDecisions(t *testing.T) {
 	g := Current()
 	if !g.CapabilityParity {
 		t.Fatal("Core capability parity is established")
 	}
-	if g.Ready() {
-		t.Fatal("retirement must not be ready without client migration and Breaking Change approval")
+	if !g.ClientMigration || !g.BreakingChangeApproved {
+		t.Fatalf("2026-12-18 user-authorized migration/approval not recorded: %+v", g)
 	}
+	if len(BreakingChanges) == 0 || BreakingChanges[0].ApprovedBy != "user" {
+		t.Fatalf("BreakingChanges = %+v", BreakingChanges)
+	}
+	// Even when the gate is ready, legacy entry points still exist -> Missing reports them.
 	missing := g.Missing()
-	if len(missing) < 2 {
-		t.Fatalf("missing gates = %v", missing)
-	}
-	joined := strings.Join(missing, "|")
-	if !strings.Contains(joined, "client migration") || !strings.Contains(joined, "Breaking Change") {
-		t.Fatalf("external decision gates not reported: %v", missing)
+	if len(missing) != 1 || !strings.Contains(missing[0], "legacy entrypoint") {
+		t.Fatalf("missing = %v", missing)
 	}
 }
 
@@ -90,5 +90,40 @@ func TestRetirementGateReadyOnlyWhenAllGatesSet(t *testing.T) {
 	g := RetirementGate{CapabilityParity: true, ClientMigration: true, BreakingChangeApproved: true}
 	if !g.Ready() || len(g.Missing()) != 0 {
 		t.Fatalf("gate = %+v missing=%v", g, g.Missing())
+	}
+}
+
+func TestTranslateMemorySearchBody(t *testing.T) {
+	out, err := TranslateMemorySearchBody([]byte(`{"query":"x","limit":5}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(out), `"top_k":5`) {
+		t.Fatalf("out = %s", out)
+	}
+	if _, err := TranslateMemorySearchBody([]byte(`{"query":"x","bogus":1}`)); err == nil {
+		t.Fatal("unknown field must fail")
+	}
+}
+
+func TestTranslateEventBodyReportsUnmapped(t *testing.T) {
+	out, unmapped, err := TranslateEventBody([]byte(`{"event_id":"e1","content":"hello"}`))
+	if err != nil || len(unmapped) != 0 || !strings.Contains(string(out), `"content":"hello"`) {
+		t.Fatalf("out=%s unmapped=%v err=%v", out, unmapped, err)
+	}
+	_, unmapped, err = TranslateEventBody([]byte(`{"event_id":"e1","content":"hello","raw_transcript":"..."}`))
+	if err == nil || len(unmapped) != 1 || unmapped[0] != "raw_transcript" {
+		t.Fatalf("unmapped=%v err=%v", unmapped, err)
+	}
+}
+
+func TestHTTPMigrationCoversAllRoutes(t *testing.T) {
+	if len(HTTPMigration) != len(HTTPRoutes) {
+		t.Fatalf("migration map %d != routes %d", len(HTTPMigration), len(HTTPRoutes))
+	}
+	for i := range HTTPMigration {
+		if HTTPMigration[i].ToPath == "" {
+			t.Fatalf("missing target at %d", i)
+		}
 	}
 }

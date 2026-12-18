@@ -17,6 +17,25 @@ import (
 	"hippora/internal/adapters/sqlitecore"
 )
 
+func verifyEncryptedBackup(ctx context.Context, path string) (sqlitecore.BackupInfo, error) {
+	key, err := sqlitecore.LoadBackupKeyFromEnv()
+	if err != nil {
+		return sqlitecore.BackupInfo{}, err
+	}
+	tmp, err := os.CreateTemp("", "core-backup-verify-*.db")
+	if err != nil {
+		return sqlitecore.BackupInfo{}, err
+	}
+	tmpName := tmp.Name()
+	tmp.Close()
+	_ = os.Remove(tmpName)
+	defer os.Remove(tmpName)
+	if err := sqlitecore.DecryptBackupFile(path, tmpName, key); err != nil {
+		return sqlitecore.BackupInfo{}, err
+	}
+	return sqlitecore.VerifyBackup(ctx, tmpName)
+}
+
 func main() {
 	if len(os.Args) < 2 {
 		fmt.Fprintln(os.Stderr, "usage: core-backup <backup|verify|restore> [flags]")
@@ -28,6 +47,7 @@ func main() {
 	dest := fs.String("dest", "", "destination path")
 	file := fs.String("file", "", "backup file (verify/restore)")
 	out := fs.String("out", "", "optional JSON report path")
+	encrypt := fs.Bool("encrypt", false, "encrypt the backup with HIPPORA_BACKUP_KEY (AES-256-GCM, HPB1 container)")
 	_ = fs.Parse(os.Args[2:])
 	ctx := context.Background()
 
@@ -61,6 +81,19 @@ func main() {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
 		}
+		if *encrypt {
+			key, err := sqlitecore.LoadBackupKeyFromEnv()
+			if err != nil {
+				fmt.Fprintln(os.Stderr, err)
+				os.Exit(1)
+			}
+			encDest := *dest + ".enc"
+			if err := sqlitecore.EncryptBackupFile(*dest, encDest, key, true); err != nil {
+				fmt.Fprintln(os.Stderr, err)
+				os.Exit(1)
+			}
+			*dest = encDest
+		}
 		info, err := sqlitecore.VerifyBackup(ctx, *dest)
 		if err != nil {
 			fmt.Fprintln(os.Stderr, err)
@@ -72,6 +105,15 @@ func main() {
 			fmt.Fprintln(os.Stderr, "core-backup verify: -file is required")
 			os.Exit(2)
 		}
+		if enc, _ := sqlitecore.IsEncryptedBackup(*file); enc {
+			info, err := verifyEncryptedBackup(ctx, *file)
+			if err != nil {
+				fmt.Fprintln(os.Stderr, err)
+				os.Exit(1)
+			}
+			writeJSON(info)
+			return
+		}
 		info, err := sqlitecore.VerifyBackup(ctx, *file)
 		if err != nil {
 			fmt.Fprintln(os.Stderr, err)
@@ -82,6 +124,26 @@ func main() {
 		if *file == "" || *dest == "" {
 			fmt.Fprintln(os.Stderr, "core-backup restore: -file and -dest are required")
 			os.Exit(2)
+		}
+		if enc, _ := sqlitecore.IsEncryptedBackup(*file); enc {
+			key, err := sqlitecore.LoadBackupKeyFromEnv()
+			if err != nil {
+				fmt.Fprintln(os.Stderr, err)
+				os.Exit(1)
+			}
+			tmp := *dest + ".decrypt.tmp"
+			if err := sqlitecore.DecryptBackupFile(*file, tmp, key); err != nil {
+				fmt.Fprintln(os.Stderr, err)
+				os.Exit(1)
+			}
+			info, err := sqlitecore.RestoreBackup(ctx, tmp, *dest)
+			_ = os.Remove(tmp)
+			if err != nil {
+				fmt.Fprintln(os.Stderr, err)
+				os.Exit(1)
+			}
+			writeJSON(info)
+			return
 		}
 		info, err := sqlitecore.RestoreBackup(ctx, *file, *dest)
 		if err != nil {

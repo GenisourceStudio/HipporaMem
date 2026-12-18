@@ -1,6 +1,6 @@
 # ADR: Local Data Protection (INF-011)
 
-- Status: **ADR written; D4/D5 runtime enforcement wired; D2/D3 pending product decisions**
+- Status: **ADR written; D2/D3/D4/D5 all implemented (2026-12-18, user-authorized)**
 - Date: 2026-12-17
 - Scope: Core SQLite database, credential registry, backups, logs/traces, and
   the provider-send boundary for the local-first HipporaMem desktop runtime.
@@ -50,14 +50,12 @@ their fixtures are created under `t.TempDir()` / `os.MkdirTemp`.
 `BackupTo` uses `VACUUM INTO` under WAL, refuses to overwrite, and sets `0600`.
 `VerifyBackup` checks `integrity_check`, schema version and row counts.
 `RestoreBackup` is an offline operation that removes stale `-wal`/`-shm` files.
-No network upload or cloud sync is part of the backup path. Encrypting backups
-and defining retention are follow-up work.
+No network upload or cloud sync is part of the backup path. **Implemented 2026-12-18 (user-authorized)**: `sqlitecore.EncryptBackupFile`/`DecryptBackupFile` (AES-256-GCM, `HPB1` container, `HIPPORA_BACKUP_KEY` 32-byte hex/base64, key-id check before decrypt) + `BackupRetention(dir,prefix,keep)`; `cmd/core-backup -encrypt` and encrypted-aware verify/restore.
 
 ### D3 — Credentials stay in `0600` files until a keyring port exists
 
 The credential registry already rejects group/other-readable files and uses
-secure temp files. Replacing this with OS keychain storage is a separate
-product decision; until then the `0600` contract is the protection boundary.
+secure temp files. **Implemented 2026-12-18 (user-authorized)**: new `internal/keyring` port with `MacOSKeychain` (uses `/usr/bin/security` generic-password items) and a `FileStore` 0600 fallback; `httpapi.LoadKeyringAuthorizer(ctx, kr, account)` loads the same registry JSON from the keyring. The `0600` file registry remains supported.
 
 ### D4 — Observability uses allow-lists
 
@@ -98,14 +96,15 @@ be revisited if the product targets regulated environments.
 
 | Decision | Code state |
 |---|---|
-| D1, D2 | File permissions and verified backup/restore already implemented in `sqlitecore` |
-| D3 | `0600` registry implemented; keyring pending |
+| D1, D2 | File permissions + verified backup/restore in `sqlitecore`; **D2 encryption/retention implemented** (`backup_crypto.go`) |
+| D3 | **keyring port implemented** (`internal/keyring` + `httpapi.LoadKeyringAuthorizer`); `0600` file registry remains fallback |
 | D4 | Content-free traces implemented; runtime HTTP logger now emits allow-listed fields only (`internal/httpapi/core_observability.go`) |
 | D5 | `ops.RedactText` wired into `llmcore.MemoryExtractor` provider payload (content/actor/metadata) |
 | D6 | Authorization implemented elsewhere; out of scope here |
 | D7 | Accepted risk |
 
-**Conclusion:** ADR written; D4 runtime log allow-list and D5 provider-boundary
-redaction are now wired and tested. D2 (backup encryption/retention) and D3 (OS
-keyring) require explicit product/security decisions and remain pending; INF-011
-must stay "partial" until they are decided and landed.
+**Conclusion (2026-12-18, user-authorized):** all four decision areas landed:
+D2 encrypted backups + retention (`sqlitecore/backup_crypto.go`), D3 keyring
+(`internal/keyring`, `httpapi.LoadKeyringAuthorizer`), D4 log allow-list, D5
+provider-boundary redaction. INF-011 can be considered implemented for the
+designed scope; D1 file-permission model and D7 accepted risk unchanged.

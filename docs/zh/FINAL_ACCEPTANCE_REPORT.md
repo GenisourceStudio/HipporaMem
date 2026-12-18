@@ -2,7 +2,7 @@
 
 - 日期：2026-12-18（Asia/Shanghai）
 - 分支：`refactor/breaking-cognitive-core`
-- HEAD：`1d02bae`（Stage 6.3.75）
+- HEAD：`b69291d`（含 2026-12-19 增补；见附录 A）
 - 基线：`15b765d` 之后共 45 个提交
 - 结论：**既定 backlog 全部完成，验收通过**
 
@@ -69,3 +69,41 @@
 ## 5. 结论
 
 所有 82 个 backlog ID 均有实现或审计证据，测试与构建全绿。该里程碑可关闭；后续如要默认化 hybrid/HNSW、扩样标注集或清理未跟踪文件，应作为新任务立项。
+
+
+---
+
+## 附录 A（2026-12-19 增补）：cross-encoder reranker + Core HTTP 向量 route
+
+最终验收后，按用户授权继续把「跨模型 reranker 检索」做到了可配置的 Core HTTP 运行时路径，并做了全量 25 条 HTTP 复测（HEAD `b69291d`，在 `e7984c7` 之后共 6 个提交）。
+
+### A.1 新增能力
+- `internal/adapters/crossencoder`：`ports.MemoryReranker` 的 HTTP 客户端；`scripts/reranker_service.py`：本地 CrossEncoder 服务（`BAAI/bge-reranker-v2-m3`）；`cmd/eval-reranker-recall`：可复现评测 CLI。
+- `coreruntime.Options.Vector`：为 Core HTTP 运行时增加语义向量 route（sqlitevector + vectorroute + metadata routes，memory service 挂 vectorIndexer）；`config.CoreServerConfig.VectorEnabled`。
+- `config.CoreServerConfig.Reranker`（enabled/base_url/timeout_seconds）+ `coreruntime.OpenHTTPWithOptions` + `cmd/hippora-core` 启动接线。
+- `cmd/core-vector-rebuild`：为指定模型（如 bge-m3）重建向量 namespace。
+- `config.example.yaml` 示例默认改为：`embedding` ollama/bge-m3、`core_server.enabled: true`、`vector_enabled: true`、`reranker.enabled: true`。
+
+### A.2 评测数字（25 条人工标注 v2，4,334 条 active project:hipporamem）
+| 方案 | Recall@10 |
+|---|---:|
+| nomic（原默认） | 0.8267 |
+| bge-m3 | 0.9367 |
+| bge-m3 + cross-encoder（离线 eval，候选 pool 100） | **0.9633** |
+| **经 hippora-core HTTP /api/v2/recall，candidate_limit=100** | **0.9633** |
+| 同上，candidate_limit 默认（topK*5=50） | 0.93 |
+| bge-m3+qwen3 双模型融合（此前 opt-in 试验） | 0.9567 |
+| nomic + reranker | 0.89 |
+
+报告：`~/.hippora/evaluation/reranker-recall-report.human-reviewed-v2.json`（pool 100 → 0.9633；pool 50 → 0.9533）、`reranker-recall-report.human-reviewed-v2-pool50.json`、`http-recall-report.human-reviewed-v2.json`（25 条 HTTP 复测，含 candidate_limit=100 与默认 50 两组）。
+
+### A.3 端到端验收（隔离 HOME，未改真实库）
+- 复制 `config.example.yaml` → `hippora-credentials create` → `core-vector-rebuild -model bge-m3`（4,334 条） → `scripts/reranker_service.py --port 8765` → `hippora-core -config`。
+- 启动日志确认 `cross-encoder reranker enabled` + `vector retrieval route enabled provider=ollama model=bge-m3` + `Core HTTP listening 127.0.0.1:8788`。
+- `POST /api/v2/recall` 返回 10 条，`MatchedRoutes` 含 `fts5` + `vector`。
+- **全量 25 条 HTTP 复测 = 0.9633（candidate_limit=100）**；默认 candidate_limit（50）为 0.93。
+
+### A.4 需注意
+- 要让 HTTP 端到端达到 0.9633，请求需带 `"candidate_limit": 100`（默认 topK*5=50 → 0.93）。
+- 启用前提：本机 Ollama 的 bge-m3 模型；`python3 scripts/reranker_service.py --port 8765` 服务；`cmd/core-vector-rebuild -model bge-m3` 先建向量。
+- 凭据 rotate 后 authorizer 每 1s 刷新，生效需约 1–3s。

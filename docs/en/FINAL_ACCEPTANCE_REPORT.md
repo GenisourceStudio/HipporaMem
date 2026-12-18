@@ -2,7 +2,7 @@
 
 - Date: 2026-12-18 (Asia/Shanghai)
 - Branch: `refactor/breaking-cognitive-core`
-- HEAD: `1d02bae` (Stage 6.3.75)
+- HEAD: `b69291d` (with 2026-12-19 addendum; see Appendix A)
 - Baseline: 45 commits after `15b765d`
 - Conclusion: **all planned backlog items are complete; acceptance passed**
 
@@ -69,3 +69,41 @@ These are design boundaries or external-input dependencies, not unfinished tasks
 ## 5. Conclusion
 
 All 82 backlog IDs have implementation or audit evidence, and tests/builds are green. This milestone can be closed. Making hybrid/HNSW the default, expanding the labeled set, or handling untracked files should be opened as new tasks.
+
+
+---
+
+## Appendix A (2026-12-19 addendum): cross-encoder reranker + Core HTTP vector route
+
+After the final acceptance, per user authorization we took the cross-model reranker path to a configurable Core HTTP runtime path, and ran a full 25-query HTTP re-measure (HEAD `b69291d`, 6 commits after `e7984c7`).
+
+### A.1 Additions
+- `internal/adapters/crossencoder`: HTTP client for `ports.MemoryReranker`; `scripts/reranker_service.py`: local CrossEncoder service (`BAAI/bge-reranker-v2-m3`); `cmd/eval-reranker-recall`: reproducible eval CLI.
+- `coreruntime.Options.Vector`: semantic vector route for Core HTTP (sqlitevector + vectorroute + metadata routes; memory service vectorIndexer); `config.CoreServerConfig.VectorEnabled`.
+- `config.CoreServerConfig.Reranker` (enabled/base_url/timeout_seconds) + `coreruntime.OpenHTTPWithOptions` + `cmd/hippora-core` startup wiring.
+- `cmd/core-vector-rebuild`: rebuild a model namespace (e.g. bge-m3).
+- `config.example.yaml` defaults set to: `embedding` ollama/bge-m3, `core_server.enabled: true`, `vector_enabled: true`, `reranker.enabled: true`.
+
+### A.2 Metrics (25 human-reviewed v2 cases, 4,334 active project:hipporamem memories)
+| option | Recall@10 |
+|---|---:|
+| nomic (previous default) | 0.8267 |
+| bge-m3 | 0.9367 |
+| bge-m3 + cross-encoder (offline eval, pool 100) | **0.9633** |
+| **via hippora-core HTTP /api/v2/recall, candidate_limit=100** | **0.9633** |
+| same, default candidate_limit (topK*5=50) | 0.93 |
+| bge-m3+qwen3 dual-model fusion (earlier opt-in probe) | 0.9567 |
+| nomic + reranker | 0.89 |
+
+Reports: `~/.hippora/evaluation/reranker-recall-report.human-reviewed-v2.json` (pool 100 -> 0.9633; pool 50 -> 0.9533), `...-pool50.json`, `http-recall-report.human-reviewed-v2.json` (25-query HTTP re-measure, both candidate_limit=100 and default 50).
+
+### A.3 End-to-end acceptance (isolated HOME, real DB untouched)
+- Copy `config.example.yaml` -> `hippora-credentials create` -> `core-vector-rebuild -model bge-m3` (4,334) -> `scripts/reranker_service.py --port 8765` -> `hippora-core -config`.
+- Startup log confirms `cross-encoder reranker enabled` + `vector retrieval route enabled provider=ollama model=bge-m3` + `Core HTTP listening 127.0.0.1:8788`.
+- `POST /api/v2/recall` returns 10 items; `MatchedRoutes` includes `fts5` + `vector`.
+- **Full 25-query HTTP re-measure = 0.9633 (candidate_limit=100)**; default candidate_limit (50) gives 0.93.
+
+### A.4 Notes
+- To hit 0.9633 over HTTP the request must pass `"candidate_limit": 100` (default topK*5=50 -> 0.93).
+- Prerequisites: local Ollama bge-m3; `python3 scripts/reranker_service.py --port 8765`; run `cmd/core-vector-rebuild -model bge-m3` first.
+- After credential rotate, the authorizer refreshes every 1s (takes ~1-3s to take effect).

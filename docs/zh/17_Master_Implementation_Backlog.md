@@ -38,6 +38,8 @@
 
 **RET-005 EfSearch 调参复测（2026-12-18，只读）：** 在 `~/.hippora/evaluation/retrieval-query-set.human-reviewed-v2.jsonl`（25 query）与既有 4,334 条向量上，用 `cmd/eval-vector-ann` 重跑：EfSearch=128→512 时 HNSW Recall@10 0.7467→0.7867、hnsw-vs-exact 0.98→0.996、hnsw p95 3.48→8.48ms（仍远低于 exact 350ms）；M=32/EfSearch=1024 无进一步提升（同一 0.7867）。报告 `vector-ann-report.human-reviewed-v2-ef512.json` 与 `...-m32-ef1024.json`。**结论**：提升来自搜索宽度变宽，但绝对 Recall@10 受 exact 0.8267 上限约束，仍 <0.95 门槛，**不切默认**；要达标需先提升 embedding/exact 质量。
 
+**RET-005 全量 25 条 HTTP 复测（2026-12-19）：** 经 `hippora-core` 的 `POST /api/v2/recall`（示例配置：bge-m3 vector route + cross-encoder reranker）：`candidate_limit=100` → **Recall@10 0.9633**（与离线一致）；默认 candidate_limit（topK*5=50）→ 0.93。报告 `~/.hippora/evaluation/http-recall-report.human-reviewed-v2.json`。启用需带 candidate_limit=100。
+
 **RET-005 Core HTTP 向量 route 接入（2026-12-19）：** `coreruntime.Options.Vector`（VectorOptions：Provider/BaseURL/Model/Timeout）→ 打开 sqlitevector + vectorroute（含 metadata routes），`NewMemoryService` 挂 vectorIndexer；`config.CoreServerConfig.VectorEnabled` 在 `cmd/hippora-core` 中启用（沿用顶层 embedding provider 配置）；新增 `cmd/core-vector-rebuild`（为指定模型重建向量 namespace，例如 bge-m3）。默认仍 disabled（零值行为不变）。E2E：临时库副本重建 4334 条 bge-m3 向量 → 启 vector+reranker 的 hippora-core → `POST /api/v2/recall` draft-01 命中 5/6。
 
 **RET-005 reranker 配置接入（2026-12-19）：** `config.CoreServerConfig.Reranker`（enabled/base_url/timeout_seconds）+ `coreruntime.OpenHTTPWithOptions`/`OpenWithOptions`（Options.Reranker，零值即原行为）+ `cmd/hippora-core` 启动时若启用则构造 `crossencoder.New` 并注入；`config.example.yaml` 有示例。**默认 disabled**：开启需配 `core_server.reranker.enabled: true` 并启动 `python3 scripts/reranker_service.py --port 8765`。

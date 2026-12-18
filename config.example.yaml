@@ -19,9 +19,9 @@ llm:
 
 # 向量嵌入提供方（Vector Port）：lexvec = 内置词法基线；ollama = 本地语义模型
 embedding:
-  provider: "lexvec"                    # lexvec | ollama
+  provider: "ollama"                    # lexvec | ollama
   base_url: "http://127.0.0.1:11434"    # provider=ollama 时生效
-  model: "nomic-embed-text"             # 768 维语义嵌入；Ollama digest 用于隔离模型版本
+  model: "bge-m3"                       # RET-005: 1024 维语义嵌入（配 reranker 达 0.9633 Recall@10）
 
 # 对话摘要归纳（旧版 Runtime 可选功能，默认关闭）
 summary:
@@ -37,12 +37,13 @@ core_server:
   addr: "127.0.0.1:8788"
   db_path: "~/.hippora/core.db"
   credential_registry: "~/.hippora/agents.json"
-  # Optional semantic vector retrieval route for the Core HTTP runtime.
+  # Semantic vector retrieval route for the Core HTTP runtime (RET-005).
   # Uses the top-level embedding provider settings (provider/base_url/model).
-  vector_enabled: false
-  # Optional cross-encoder reranker (RET-005, opt-in). Requires the local
-  # HTTP reranker service: python3 scripts/reranker_service.py --port 8765
+  # Example default: on, with bge-m3 (measured 0.9633 Recall@10 with the reranker).
+  vector_enabled: true
+  # Cross-encoder reranker (RET-005). Requires the local HTTP reranker service:
+  #   python3 scripts/reranker_service.py --port 8765
   reranker:
-    enabled: false
+    enabled: true
     base_url: "http://127.0.0.1:8765"
     timeout_seconds: 60

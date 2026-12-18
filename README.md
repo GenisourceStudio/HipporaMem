@@ -64,7 +64,8 @@ cp config.example.yaml ~/.hippora/config.yaml
 - `gateway.token`：该网关的访问令牌；也可通过 `HIPPORA_GATEWAY_TOKEN` 环境变量提供，环境变量优先级更高。
 - `gateway.model`：网关可用的模型 ID。
 - `storage.db_path`：默认 `./hippora.db`，相对于配置文件所在目录解析。使用同一配置文件的 HTTP / MCP 进程会打开同一份数据库。
-- `embedding.provider`：默认 `lexvec`；使用 Ollama 时改为 `ollama`，并配置 `base_url` 和 `model`。
+- `embedding.provider`：代码默认 `lexvec`；示例配置（config.example.yaml）已设为 `ollama` + `bge-m3`（RET-005 混合检索准入模型，配 cross-encoder reranker 达 0.9633 Recall@10）。
+- `core_server.vector_enabled` / `core_server.reranker.enabled`：示例配置已设为 `true`；启用前需先跑 `cmd/core-vector-rebuild -model bge-m3` 建向量，并启动 `python3 scripts/reranker_service.py --port 8765`。若不想用可改回 `false`。
 
 默认数据库位置为 `~/.hippora/hippora.db`。Hippora 会自动创建数据库目录和文件。若使用自定义配置文件中的相对数据库路径，该路径始终以配置文件目录为基准，而不是以进程当前工作目录为基准。
 

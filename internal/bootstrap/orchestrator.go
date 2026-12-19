@@ -76,6 +76,8 @@ type Config struct {
 	// RetrievalReranker is an optional, opt-in reranker applied after RRF
 	// fusion. Nil keeps the existing retrieval order (default).
 	RetrievalReranker ports.MemoryReranker
+	// IntentWeighting enables lightweight intent-weighted RRF (opt-in).
+	IntentWeighting bool
 
 	// AgentRegistry, when supplied, receives the deterministic Identity for
 	// the configured Pi adapter/source root during Open. It is optional so
@@ -192,6 +194,7 @@ func Open(ctx context.Context,config Config)(*Orchestrator,error) {
 	if vectorAdapter!=nil { vectorRoutes=append(vectorRoutes,vectorAdapter) }
 	retrieval,err:=coreapp.NewRetrievalServiceWithRoutesAndReranker(core,vectorRoutes,config.RetrievalReranker)
 	if err!=nil { return nil,fmt.Errorf("create Core Retrieval Service: %w",err) }
+	if config.IntentWeighting { retrieval.WithIntentWeighting(true) }
 
 	matcher,err:=coreretrieval.NewMatcher(retrieval)
 	if err!=nil { return nil,fmt.Errorf("create Consolidation Matcher: %w",err) }

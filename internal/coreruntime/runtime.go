@@ -38,6 +38,8 @@ type Options struct {
 	// Vector optionally adds a semantic vector retrieval route (plus the
 	// metadata routes) to the standalone Core HTTP runtime.
 	Vector VectorOptions
+	// IntentWeighting enables intent-weighted RRF (opt-in; default unchanged).
+	IntentWeighting bool
 }
 
 // Open initializes the Core schema and builds the canonical FTS5-backed
@@ -81,6 +83,7 @@ func OpenWithOptions(ctx context.Context, databasePath string, options Options) 
 	} else {
 		retrieval = coreapp.NewRetrievalService(store)
 	}
+	if options.IntentWeighting && retrieval != nil { retrieval.WithIntentWeighting(true) }
 	var memoryOptions []ports.MemoryVectorIndexer
 	if vectorRoute != nil {
 		if idx, ok := vectorRoute.(ports.MemoryVectorIndexer); ok { memoryOptions = append(memoryOptions, idx) }

@@ -40,6 +40,9 @@ type CoreServerConfig struct {
 	// top-level embedding provider settings) to the Core HTTP runtime.
 	// Disabled by default: the runtime keeps its FTS5-only default.
 	VectorEnabled bool `yaml:"vector_enabled"`
+	// IntentWeighting enables the lightweight intent-weighted RRF
+	// (WHY/WHEN/ENTITY/GENERAL). Disabled by default; GENERAL is equal weight.
+	IntentWeighting bool `yaml:"intent_weighting"`
 }
 
 // RerankerConfig points at a local cross-encoder HTTP service

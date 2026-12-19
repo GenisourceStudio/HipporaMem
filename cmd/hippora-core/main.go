@@ -57,6 +57,7 @@ func main() {
 		}
 		logger.Info("vector retrieval route enabled", "provider", cfg.Embedding.Provider, "model", cfg.Embedding.Model)
 	}
+	if cfg.CoreServer.IntentWeighting { runtimeOptions.IntentWeighting = true; logger.Info("intent-weighted RRF enabled") }
 	// OpenHTTP validates credentials before opening storage or binding a socket.
 	handler, closeRuntime, err := coreruntime.OpenHTTPWithOptions(context.Background(), cfg.CoreServer.DBPath, cfg.CoreServer.CredentialRegistryPath, logger, runtimeOptions)
 	if err != nil {

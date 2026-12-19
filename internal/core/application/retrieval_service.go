@@ -26,6 +26,14 @@ type RetrievalService struct {
 	routes []ports.MemorySearchRoute
 	reranker ports.MemoryReranker
 	estimateTokens TokenEstimator
+	intentWeighting bool
+}
+
+// WithIntentWeighting enables intent-weighted RRF (WHY/WHEN/ENTITY). Default
+// false: GENERAL weights (all 1.0) = current behavior.
+func (s *RetrievalService) WithIntentWeighting(on bool) *RetrievalService {
+	if s != nil { s.intentWeighting = on }
+	return s
 }
 
 type RetrievalInput struct {
@@ -49,6 +57,9 @@ type RetrievalInput struct {
 	MaxGraphDepth int
 	MaxNeighborsPerNode int
 	TokenBudget int
+	// Intent optionally overrides the auto-detected query intent
+	// ("why"|"when"|"entity"|"general"). Empty = auto-detect from the query.
+	Intent string
 }
 
 type RetrievalItem struct {
@@ -187,13 +198,26 @@ func (s *RetrievalService) search(ctx context.Context,input RetrievalInput,trace
 	if neighbors<=0 { neighbors=5 }
 	if neighbors>50 { neighbors=50 }
 
+	// Lightweight intent detection: only when intent weighting is enabled.
+	resolvedIntent:=IntentGeneral
+	intentSource:=""
+	if s.intentWeighting {
+		resolvedIntent,intentSource=ResolveIntent(input.Intent,input.Query)
+		if trace!=nil && trace.on {
+			trace.trace.Intent=string(resolvedIntent)
+			trace.trace.IntentSource=intentSource
+		}
+	}
+	var intentWeights IntentRouteWeights
+	if s.intentWeighting { intentWeights=IntentWeights(resolvedIntent) }
+
 	directLimit:=topK
 	if s.reranker!=nil { directLimit=candidateLimit }
 	if trace!=nil && trace.on {
 		trace.trace.RouteNames = make([]string, 0, len(s.routes))
 		for _, route := range s.routes { trace.trace.RouteNames = append(trace.trace.RouteNames, route.Name()) }
 	}
-	direct,err:=s.recallAndFuse(ctx,input,directLimit,candidateLimit,rrfConstant,trace)
+	direct,err:=s.recallAndFuse(ctx,input,directLimit,candidateLimit,rrfConstant,intentWeights,trace)
 	if err!=nil { return RetrievalResult{},err }
 	if trace!=nil && trace.on {
 		trace.trace.FusedCount = len(direct)
@@ -297,6 +321,7 @@ func (s *RetrievalService) recallAndFuse(
 	topK int,
 	candidateLimit int,
 	rrfConstant int,
+	weights IntentRouteWeights,
 	trace *traceBuilder,
 )([]RetrievalItem,error) {
 	request:=domain.MemorySearchRequest{
@@ -326,7 +351,9 @@ func (s *RetrievalService) recallAndFuse(
 			if !exists {
 				item=RetrievalItem{Memory:memory,Depth:0,MatchedRoutes:make([]string,0,len(s.routes))}
 			}
-			item.Score+=reciprocalRank(rank,rrfConstant)
+			routeW:=1.0
+			if weights!=nil { if w,ok:=weights[route.Name()]; ok { routeW=w } }
+			item.Score+=reciprocalRank(rank,rrfConstant)*routeW
 			item.MatchedRoutes=append(item.MatchedRoutes,route.Name())
 			fused[memory.ID]=item
 		}

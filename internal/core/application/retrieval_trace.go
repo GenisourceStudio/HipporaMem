@@ -21,6 +21,9 @@ type RetrievalTrace struct {
 	RouteCandidates map[string]int `json:"route_candidates,omitempty"` // route -> candidates returned
 	RouteAccepted   map[string]int `json:"route_accepted,omitempty"`   // route -> after scope/lifecycle filter
 
+	Intent       string `json:"intent,omitempty"`        // why|when|entity|general (only when intent weighting on)
+	IntentSource string `json:"intent_source,omitempty"` // auto|override
+
 	Filtered       int            `json:"filtered"`                 // candidates dropped by safety/lifecycle filters
 	FilterReasons  map[string]int `json:"filter_reasons,omitempty"` // reason -> count
 	FusedCount     int            `json:"fused_count"`

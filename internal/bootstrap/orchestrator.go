@@ -165,11 +165,25 @@ func Open(ctx context.Context,config Config)(*Orchestrator,error) {
 	} else {
 		memories=coreapp.NewMemoryService(core,nil)
 	}
+	// Background Worker design: automatic weak-edge builder at write time.
+	relationBuilder:=coreapp.NewRelationBuilder(core,nil,coreapp.DefaultRelationBuilderConfig()).
+		WithFacetSearch(core).
+		WithSourceRecordLookup(core)
+	if vectorAdapter!=nil && vectorAdapter.Embedder()!=nil {
+		embedder:=vectorAdapter.Embedder()
+		relationBuilder.WithEmbedder(func(ctx context.Context,text string)(ports.Vector,error){
+			return embedder.Embed(ctx,text)
+		})
+	}
+	memories.WithRelationBuilder(relationBuilder)
 	processor,err:=agentapp.NewRoutedMemoryEventProcessor(memories,extractor,router)
 	if err!=nil { return nil,fmt.Errorf("create routed Memory Event Processor: %w",err) }
 	processor.WithMaxCandidates(config.ExtractionMaxCandidates)
 	runtime,err:=agentruntime.New(piAdapter,checkpoints,processor)
 	if err!=nil { return nil,fmt.Errorf("create Agent Runtime: %w",err) }
+	// Dual-layer storage: persist the lossless raw source record before it is
+	// normalized (Core keeps the original turn text).
+	runtime.WithRawRecordSink(sqlitecore.NewRawRecordSink(core))
 
 	metadataRoutes,err:=coreapp.NewMetadataSearchRoutes(core)
 	if err!=nil { return nil,fmt.Errorf("create metadata Retrieval routes: %w",err) }

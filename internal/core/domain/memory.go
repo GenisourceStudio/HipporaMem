@@ -63,6 +63,9 @@ type Memory struct {
 	Metadata map[string]string
 	SourceRef string
 	SourceRefs []string
+	// SourceRecordID links to the stored RawRecord (dual-layer storage); empty
+	// for Memories created before raw records or without a source record.
+	SourceRecordID string
 	AccessCount int64
 	LastAccessedAt *time.Time
 	// ValidFrom/ValidUntil bound the factual validity window (valid time).

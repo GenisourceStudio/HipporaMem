@@ -71,3 +71,6 @@ func scanTime(raw sql.NullString) (*time.Time, error) {
 }
 
 func isNoRows(err error) bool { return errors.Is(err, sql.ErrNoRows) }
+
+// nullString turns an empty string into SQL NULL (optional columns).
+func nullString(v string) any { if v == "" { return nil }; return v }

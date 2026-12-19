@@ -27,7 +27,7 @@ func ExportMemories(ctx context.Context, store *Store, afterID domain.MemoryID, 
 	}
 	rows, err := store.db.QueryContext(ctx, `SELECT id, memory_type, content, scope_type, scope_id,
 		importance, confidence, status, tags_json, entities_json, metadata_json, source_ref, source_refs_json,
-		access_count, last_accessed_at, valid_from, valid_until, created_at, updated_at, deleted_at
+		access_count, last_accessed_at, valid_from, valid_until, source_record_id, created_at, updated_at, deleted_at
 		FROM memories WHERE id > ? AND `+statusClause+` ORDER BY id LIMIT ?`, string(afterID), limit)
 	if err != nil {
 		return nil, fmt.Errorf("list memories for export: %w", err)

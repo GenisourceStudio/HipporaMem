@@ -31,8 +31,8 @@ func TestSupportedSchemaVersionAndStatus(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if version != 6 {
-		t.Fatalf("supported schema version = %d, want 6", version)
+	if version != 7 {
+		t.Fatalf("supported schema version = %d, want 7", version)
 	}
 	db := makeDB(t)
 	rep, err := Inspect(ctx, db)
@@ -92,6 +92,10 @@ func TestCheckMigrationOnBehindSchema(t *testing.T) {
 		"ALTER TABLE memories DROP COLUMN valid_until",
 		"DELETE FROM core_schema_migrations WHERE version = 5",
 		"DELETE FROM core_schema_migrations WHERE version = 6",
+		"DELETE FROM core_schema_migrations WHERE version = 7",
+		"DROP INDEX idx_memories_source_record",
+		"ALTER TABLE memories DROP COLUMN source_record_id",
+		"DROP TABLE raw_records",
 	} {
 		if _, err := sqlDB.ExecContext(ctx, stmt); err != nil {
 			sqlDB.Close()
@@ -116,7 +120,7 @@ func TestCheckMigrationOnBehindSchema(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if rep.BeforeSchemaVersion != 4 || rep.AfterSchemaVersion != 6 || !rep.OK {
+	if rep.BeforeSchemaVersion != 4 || rep.AfterSchemaVersion != 7 || !rep.OK {
 		t.Fatalf("behind migration check = %+v", rep)
 	}
 	after, err := fileHash(db)

@@ -6,7 +6,7 @@ import (
 	"fmt"
 )
 
-const schemaVersion = 6
+const schemaVersion = 7
 
 var schemaMigrations = []struct {
 	version int
@@ -98,6 +98,26 @@ var schemaMigrations = []struct {
 	// Version 6 is applied by migrateStatusV6 (table rebuild to widen the
 	// status CHECK constraint); its statements list is intentionally empty.
 	{version: 6, statements: nil},
+	{version: 7, statements: []string{
+		`CREATE TABLE raw_records (
+			id TEXT PRIMARY KEY,
+			agent_id TEXT NOT NULL,
+			session_id TEXT NOT NULL,
+			source_uri TEXT NOT NULL,
+			record_id TEXT NOT NULL,
+			ordinal INTEGER NOT NULL DEFAULT 0,
+			occurred_at TEXT,
+			payload TEXT NOT NULL,
+			payload_format TEXT NOT NULL,
+			content_hash TEXT NOT NULL,
+			source_fingerprint TEXT NOT NULL DEFAULT '',
+			ingested_at TEXT NOT NULL,
+			UNIQUE(agent_id, session_id, record_id)
+		)`,
+		`CREATE INDEX idx_raw_records_session ON raw_records(agent_id, session_id, ordinal)`,
+		`ALTER TABLE memories ADD COLUMN source_record_id TEXT`,
+		`CREATE INDEX idx_memories_source_record ON memories(source_record_id)`,
+	}},
 }
 
 func migrate(ctx context.Context, db *sql.DB) error {
@@ -130,7 +150,7 @@ func migrate(ctx context.Context, db *sql.DB) error {
 				_ = tx.Rollback()
 				return fmt.Errorf("apply core schema migration %d: %w", migration.version, err)
 			}
-		} else if migration.version == 4 || migration.version == 5 {
+		} else if migration.version == 4 || migration.version == 5 || migration.version == 7 {
 			// Some focused migration fixtures intentionally contain only the
 			// Operation Ledger. Source lineage is applicable only when the
 			// canonical Memory table exists.

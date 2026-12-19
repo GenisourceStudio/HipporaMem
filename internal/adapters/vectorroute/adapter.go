@@ -39,6 +39,10 @@ func (a *Adapter) WithMinimumSimilarity(value float64)*Adapter {
 	return a
 }
 
+// Embedder exposes the configured Vector Embedder (used by the RelationBuilder
+// semantic-similarity rule). May be nil if not configured.
+func (a *Adapter) Embedder() ports.VectorEmbedder { if a == nil { return nil }; return a.embedder }
+
 func (a *Adapter) Name()string { return "vector" }
 
 // IndexMemory writes a rebuildable vector only after Core has committed the

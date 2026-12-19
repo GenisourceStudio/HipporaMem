@@ -14,7 +14,16 @@ type Runtime struct {
 	adapter contract.AgentAdapter
 	checkpoints contract.CheckpointStore
 	processor contract.EventProcessor
+	rawSink contract.RawRecordSink
 	now func() time.Time
+}
+
+// WithRawRecordSink sets an optional sink that persists each raw source record
+// before it is normalized (dual-layer storage: Core keeps the lossless
+// original). Returns the runtime for chaining.
+func (r *Runtime) WithRawRecordSink(sink contract.RawRecordSink) *Runtime {
+	if r != nil { r.rawSink = sink }
+	return r
 }
 
 type SyncResult struct {
@@ -66,6 +75,11 @@ func (r *Runtime) SyncSession(ctx context.Context, ref contract.SessionRef) (Syn
 		if record.RecordID == "" { return result, errors.New("Agent Adapter returned a raw record without RecordID") }
 		if record.CursorAfter.Value == "" || record.CursorAfter.Value == checkpoint.Cursor.Value {
 			return result, fmt.Errorf("Agent record %q has no advancing post-record cursor", record.RecordID)
+		}
+		if r.rawSink != nil {
+			if err := r.rawSink.StoreRawRecord(ctx, ref, record, ""); err != nil {
+				return result, fmt.Errorf("store raw record %q: %w", record.RecordID, err)
+			}
 		}
 		events, err := r.adapter.Normalize(ctx, ref, record)
 		if err != nil { return result, fmt.Errorf("normalize Agent record %q: %w", record.RecordID, err) }

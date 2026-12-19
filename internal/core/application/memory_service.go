@@ -22,6 +22,15 @@ type MemoryService struct {
 	newID IDGenerator
 	now func() time.Time
 	vectorIndexer ports.MemoryVectorIndexer
+	relationBuilder *RelationBuilder
+}
+
+// WithRelationBuilder wires the automatic edge builder (Background Worker
+// design): after a Memory is created, weak edges (derived_from / related_to)
+// are built automatically. Nil = disabled.
+func (s *MemoryService) WithRelationBuilder(b *RelationBuilder) *MemoryService {
+	if s != nil { s.relationBuilder = b }
+	return s
 }
 
 type MemoryResult struct {
@@ -39,6 +48,9 @@ type CreateMemoryInput struct {
 	Entities []string
 	Metadata map[string]string
 	SourceRef string
+	// SourceRecordID optionally links the Memory to a stored RawRecord
+	// (dual-layer storage). Empty for callers that pass source refs only.
+	SourceRecordID string
 	// ValidFrom/ValidUntil are the optional factual validity window (valid
 	// time) that RetrievalInput.AsOf filters against. Nil = open-ended.
 	ValidFrom *time.Time
@@ -83,9 +95,10 @@ func (s *MemoryService) Create(ctx context.Context, input CreateMemoryInput) (Me
 		Entities []string
 		Metadata map[string]string
 		SourceRef string
+		SourceRecordID string
 		ValidFrom *time.Time
 		ValidUntil *time.Time
-	}{input.Type, input.Content, input.Scope, input.Importance, input.Confidence, input.Tags, input.Entities, input.Metadata, input.SourceRef, input.ValidFrom, input.ValidUntil})
+	}{input.Type, input.Content, input.Scope, input.Importance, input.Confidence, input.Tags, input.Entities, input.Metadata, input.SourceRef, input.SourceRecordID, input.ValidFrom, input.ValidUntil})
 	if err != nil { return MemoryResult{}, err }
 
 	var result MemoryResult
@@ -104,7 +117,7 @@ func (s *MemoryService) Create(ctx context.Context, input CreateMemoryInput) (Me
 			ID: domain.MemoryID(id), Type: input.Type, Content: input.Content,
 			Scope: input.Scope, Importance: input.Importance, Confidence: input.Confidence,
 			Status: domain.MemoryActive, Tags: input.Tags, Entities: input.Entities,
-			Metadata: input.Metadata, SourceRef: input.SourceRef,
+			Metadata: input.Metadata, SourceRef: input.SourceRef, SourceRecordID: input.SourceRecordID,
 			ValidFrom: input.ValidFrom, ValidUntil: input.ValidUntil,
 			CreatedAt: now, UpdatedAt: now,
 		}

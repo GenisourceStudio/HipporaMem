@@ -129,6 +129,7 @@ func (p *MemoryEventProcessor) ProcessCount(ctx context.Context,event contract.S
 			Entities:candidate.Entities,
 			Metadata:metadata,
 			SourceRef:sourceRef,
+			SourceRecordID:domain.RawRecordIDFor(event.AgentID,event.SessionID,event.Source.RecordID),
 			IdempotencyKey:idempotencyKey,
 		})
 		if err!=nil { return 0,fmt.Errorf("persist candidate %d from event %q: %w",index,event.EventID,err) }

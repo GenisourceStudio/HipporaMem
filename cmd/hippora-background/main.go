@@ -18,9 +18,9 @@ import (
 	"time"
 
 	"hippora/internal/adapters/sqlitecore"
+	"hippora/internal/adapters/sqlitedreaming"
 	"hippora/internal/consolidation/worker"
 	coreapp "hippora/internal/core/application"
-	"hippora/internal/extensions/dreaming"
 )
 
 func main() {
@@ -50,7 +50,7 @@ func main() {
 
 	env := worker.Env{
 		Store: store, Cursor: store, Memories: memories,
-		Dreaming:    dreaming.NewStore(),
+		Dreaming:    sqlitedreaming.Open(store.SQLHandle()),
 		IndexRunner: sqlitecore.NewIndexRunner(store),
 		Reinforcer:  &worker.AccessReinforcer{Memories: memories, Store: store, MinAccessCount: 3},
 		Logger:      slog.New(slog.NewTextHandler(os.Stderr, nil)),

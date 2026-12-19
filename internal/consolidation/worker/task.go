@@ -40,7 +40,7 @@ type Env struct {
 	Memories      *coreapp.MemoryService
 	Consolidation *consolidationapp.Service
 	PlanRepo      consolidationports.PlanRepository
-	Dreaming      *dreaming.Store
+	Dreaming      ProposalStore
 	Embedder      ports.VectorEmbedder // optional
 	Logger        *slog.Logger
 	IndexRunner   IndexRunner   // optional; nil = IndexTask no-op
@@ -67,6 +67,15 @@ type Task interface {
 type GlobalTask interface {
 	Name() string
 	Run(ctx context.Context, env Env) ([]Outcome, error)
+}
+
+// ProposalStore is the dream-proposal surface the worker tasks require.
+// *dreaming.Store satisfies it (in-memory); a sqlite adapter provides a
+// persistent review queue for the hippora-review CLI.
+type ProposalStore interface {
+	Propose(ctx context.Context, p dreaming.Proposal) error
+	List(ctx context.Context, status dreaming.Status) ([]dreaming.Proposal, error)
+	Transition(ctx context.Context, id string, to dreaming.Status, actor, note string) error
 }
 
 // CursorStore persists the worker scan cursor.

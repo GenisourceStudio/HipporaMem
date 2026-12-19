@@ -42,7 +42,7 @@ const (
 	fixtureDBName  = "interrupted.db"
 	fixtureBackup  = "recovery-backup.db"
 	fixtureRestore = "restored.db"
-	headSchema     = 8 // matches sqlitecore.schemaVersion
+	headSchema     = 9 // matches sqlitecore.schemaVersion
 )
 
 // SimulateInterruptedMigration performs the INF-002 recovery drill entirely
@@ -210,6 +210,8 @@ func downgradeFixture(ctx context.Context, path string, target int) error {
 		above int
 		stmt  string
 	}{
+		{9, "DROP TABLE review_proposal_events"},
+		{9, "DROP TABLE review_proposals"},
 		{8, "DROP TABLE worker_cursor"},
 		{7, "DROP INDEX idx_memories_source_record"},
 		{7, "ALTER TABLE memories DROP COLUMN source_record_id"},

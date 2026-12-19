@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"sort"
 	"time"
 
 	"hippora/internal/core/domain"
@@ -23,22 +24,36 @@ type DedupTask struct {
 func (t *DedupTask) Name() string { return "dedup" }
 
 func (t *DedupTask) ProcessNew(ctx context.Context, m domain.Memory, env Env) ([]Outcome, error) {
-	if env.Dreaming == nil { return nil, nil }
+	if env.Dreaming == nil {
+		return nil, nil
+	}
 	neighbours, err := env.Store.SearchMemories(ctx, domain.MemorySearchRequest{
 		Query: m.Content, VisibleScopes: []domain.Scope{m.Scope}, Limit: 10,
 	})
-	if err != nil { return nil, err }
+	if err != nil {
+		return nil, err
+	}
 	out := make([]Outcome, 0)
 	for _, other := range neighbours {
-		if other.ID == m.ID { continue }
+		if other.ID == m.ID {
+			continue
+		}
 		ev := memoryintel.EvaluateDedup(m, other)
-		if ev.Verdict == memoryintel.DedupDistinct { continue }
-		if ev.Score < t.minScore() && ev.Verdict != memoryintel.DedupDuplicate { continue }
-		if ev.Verdict == memoryintel.DedupNeedsReview && ev.Score < t.minScore() { continue }
+		if ev.Verdict == memoryintel.DedupDistinct {
+			continue
+		}
+		if ev.Score < t.minScore() && ev.Verdict != memoryintel.DedupDuplicate {
+			continue
+		}
+		if ev.Verdict == memoryintel.DedupNeedsReview && ev.Score < t.minScore() {
+			continue
+		}
+		pair := []string{string(m.ID), string(other.ID)}
+		sort.Strings(pair)
 		p := dreaming.Proposal{
-			ID: "dedup-" + shortHash(string(m.ID)+"|"+string(other.ID)),
+			ID:      "dedup-" + shortHash(pair[0]+"|"+pair[1]),
 			ScopeID: m.Scope.ID + string(m.Scope.Type),
-			Kind: "merge", TargetIDs: []string{string(m.ID), string(other.ID)},
+			Kind:    "merge", TargetIDs: pair,
 			Rationale: fmt.Sprintf("possible duplicate (score %.2f, verdict %s)", ev.Score, ev.Verdict),
 		}
 		if err := env.Dreaming.Propose(ctx, p); err != nil {
@@ -51,7 +66,9 @@ func (t *DedupTask) ProcessNew(ctx context.Context, m domain.Memory, env Env) ([
 }
 
 func (t *DedupTask) minScore() float64 {
-	if t.MinScore <= 0 { return 0.82 }
+	if t.MinScore <= 0 {
+		return 0.82
+	}
 	return t.MinScore
 }
 
@@ -64,20 +81,26 @@ type ConflictTask struct{}
 func (t *ConflictTask) Name() string { return "conflict" }
 
 func (t *ConflictTask) ProcessNew(ctx context.Context, m domain.Memory, env Env) ([]Outcome, error) {
-	if env.Dreaming == nil { return nil, nil }
+	if env.Dreaming == nil {
+		return nil, nil
+	}
 	neighbours, err := env.Store.SearchMemories(ctx, domain.MemorySearchRequest{
 		Query: m.Content, VisibleScopes: []domain.Scope{m.Scope}, Limit: 10,
 	})
-	if err != nil { return nil, err }
+	if err != nil {
+		return nil, err
+	}
 	pool := append([]domain.Memory{m}, neighbours...)
 	conflicts, err := memoryintel.DetectConflicts(pool, nil)
-	if err != nil { return nil, err }
+	if err != nil {
+		return nil, err
+	}
 	out := make([]Outcome, 0, len(conflicts))
 	for i, c := range conflicts {
 		p := dreaming.Proposal{
-			ID: "conflict-" + shortHash(fmt.Sprintf("%s|%s|%d", m.ID, c.ID, i)),
+			ID:      "conflict-" + shortHash(fmt.Sprintf("%s|%s|%d", m.ID, c.ID, i)),
 			ScopeID: m.Scope.ID + string(m.Scope.Type),
-			Kind: "refine", TargetIDs: []string{string(m.ID)},
+			Kind:    "refine", TargetIDs: []string{string(m.ID)},
 			Rationale: fmt.Sprintf("possible conflict with %s", c.ID),
 		}
 		_ = env.Dreaming.Propose(ctx, p)
@@ -95,7 +118,9 @@ type ConsolidationTask struct{}
 func (t *ConsolidationTask) Name() string { return "consolidation" }
 
 func (t *ConsolidationTask) ProcessNew(ctx context.Context, m domain.Memory, env Env) ([]Outcome, error) {
-	if env.Consolidation == nil { return nil, nil }
+	if env.Consolidation == nil {
+		return nil, nil
+	}
 	// Use the Memory content as candidate. The consolidation service matches
 	// against existing memories; the idempotency key makes replay safe.
 	candidate := domain.MemoryCandidate{
@@ -118,8 +143,12 @@ type LifecycleTask struct{}
 func (t *LifecycleTask) Name() string { return "lifecycle" }
 
 func (t *LifecycleTask) ProcessNew(ctx context.Context, m domain.Memory, env Env) ([]Outcome, error) {
-	if env.Memories == nil { return nil, nil }
-	if m.Status != domain.MemoryStatusCandidate { return nil, nil }
+	if env.Memories == nil {
+		return nil, nil
+	}
+	if m.Status != domain.MemoryStatusCandidate {
+		return nil, nil
+	}
 	if _, err := env.Memories.Restore(ctx, m.ID, "bg-lifecycle-promote-"+string(m.ID)); err != nil {
 		return nil, err
 	}
@@ -135,10 +164,16 @@ type IndexTask struct{}
 func (t *IndexTask) Name() string { return "index" }
 
 func (t *IndexTask) Run(ctx context.Context, env Env) ([]Outcome, error) {
-	if env.IndexRunner == nil { return nil, nil }
+	if env.IndexRunner == nil {
+		return nil, nil
+	}
 	_, changed, err := env.IndexRunner.CheckAndRepair(ctx)
-	if err != nil { return nil, err }
-	if changed { return []Outcome{{Kind: OutcomeIndexRebuilt, Detail: "fts/vector drift repaired"}}, nil }
+	if err != nil {
+		return nil, err
+	}
+	if changed {
+		return []Outcome{{Kind: OutcomeIndexRebuilt, Detail: "fts/vector drift repaired"}}, nil
+	}
 	return nil, nil
 }
 
@@ -153,10 +188,16 @@ type ReinforceTask struct {
 func (t *ReinforceTask) Name() string { return "reinforce" }
 
 func (t *ReinforceTask) Run(ctx context.Context, env Env) ([]Outcome, error) {
-	if env.Reinforcer == nil { return nil, nil }
+	if env.Reinforcer == nil {
+		return nil, nil
+	}
 	n, err := env.Reinforcer.Reinforce(ctx)
-	if err != nil { return nil, err }
-	if n <= 0 { return nil, nil }
+	if err != nil {
+		return nil, err
+	}
+	if n <= 0 {
+		return nil, nil
+	}
 	return []Outcome{{Kind: OutcomeStateChanged, Detail: fmt.Sprintf("reinforced %d memories", n)}}, nil
 }
 

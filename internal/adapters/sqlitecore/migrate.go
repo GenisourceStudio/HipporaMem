@@ -6,7 +6,7 @@ import (
 	"fmt"
 )
 
-const schemaVersion = 8
+const schemaVersion = 9
 
 var schemaMigrations = []struct {
 	version int
@@ -124,6 +124,30 @@ var schemaMigrations = []struct {
 			cursor_value TEXT NOT NULL DEFAULT '',
 			updated_at TEXT NOT NULL
 		)`,
+	}},
+	{version: 9, statements: []string{
+		`CREATE TABLE review_proposals (
+			id TEXT PRIMARY KEY,
+			scope_id TEXT NOT NULL,
+			kind TEXT NOT NULL,
+			target_ids_json TEXT NOT NULL DEFAULT '[]',
+			rationale TEXT NOT NULL,
+			status TEXT NOT NULL,
+			created_at TEXT NOT NULL,
+			updated_at TEXT NOT NULL,
+			reviewer TEXT NOT NULL DEFAULT '',
+			note TEXT NOT NULL DEFAULT ''
+		)`,
+		`CREATE TABLE review_proposal_events (
+			id INTEGER PRIMARY KEY AUTOINCREMENT,
+			proposal_id TEXT NOT NULL,
+			at TEXT NOT NULL,
+			from_status TEXT NOT NULL DEFAULT '',
+			to_status TEXT NOT NULL,
+			actor TEXT NOT NULL DEFAULT '',
+			note TEXT NOT NULL DEFAULT ''
+		)`,
+		`CREATE INDEX idx_review_proposals_status ON review_proposals(status)`,
 	}},
 }
 

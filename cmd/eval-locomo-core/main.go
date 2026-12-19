@@ -49,6 +49,8 @@ func main() {
 	evidenceMultiQuery := flag.Bool("evidence-multi-query", false, "evidence-recall: also retrieve rule-based query variants")
 	qaMultiQuery := flag.Bool("qa-multi-query", false, "with -qa: also retrieve rule-based query variants (docs 18 §10.9)")
 	qaRerank := flag.Bool("qa-rerank", false, "with -qa: rerank the candidate set by cosine similarity (Core VectorCosineReranker)")
+	qaRelationBuilder := flag.Bool("qa-relation-builder", false, "with -qa: build automatic weak edges (RelationBuilder) when seeding")
+	qaIntentWeighting := flag.Bool("qa-intent-weighting", false, "with -qa: enable intent-weighted RRF (WHY/WHEN/ENTITY/GENERAL)")
 	qa := flag.Bool("qa", false, "also run QA accuracy (answer+judge) using the Gateway LLM (needs -llm-*)")
 	llmURL := flag.String("llm-base-url", "http://127.0.0.1:3425", "Gateway LLM base URL for -qa")
 	llmModel := flag.String("llm-model", "auto/deepseek-v4.1-flash", "Gateway LLM model for -qa")
@@ -97,6 +99,8 @@ func main() {
 			}
 			return res.Text, nil
 		}}
+		qaRelationBuilderFlag = *qaRelationBuilder
+		qaIntentWeightingFlag = *qaIntentWeighting
 		report.QA, err = runQA(ctx, *dataset, *sample, *topK, *vector, *embedModel, *embedURL, *qaMultiQuery, *qaRerank, qac)
 	}
 	if err != nil {
@@ -135,6 +139,8 @@ type report struct {
 }
 
 var evidenceMultiQueryFlag bool
+var qaRelationBuilderFlag bool
+var qaIntentWeightingFlag bool
 
 func run(ctx context.Context, dataset, sample string, topK int, vector, embedModel, embedURL string) (report, error) {
 	convs, err := eval.LoadLoCoMo(dataset, false)
@@ -298,6 +304,15 @@ func runQA(ctx context.Context, dataset, sample string, topK int, vector, embedM
 		routes = append(routes, vr)
 		embForRerank = emb
 	}
+	if qaRelationBuilderFlag {
+		rb := coreapp.NewRelationBuilder(store, nil, coreapp.DefaultRelationBuilderConfig()).
+			WithFacetSearch(store).WithSourceRecordLookup(store)
+		if embForRerank != nil {
+			emb := embForRerank
+			rb.WithEmbedder(func(ctx context.Context, text string) (ports.Vector, error) { return emb.Embed(ctx, text) })
+		}
+		svc.WithRelationBuilder(rb)
+	}
 	var reranker ports.MemoryReranker
 	if rerank {
 		if len(routes) == 0 {
@@ -318,6 +333,7 @@ func runQA(ctx context.Context, dataset, sample string, topK int, vector, embedM
 	if err != nil {
 		return nil, err
 	}
+	if qaIntentWeightingFlag { retrieval.WithIntentWeighting(true) }
 	agg := &locomocore.QAReport{ByCategory: map[string]locomocore.QATally{}}
 	for _, conv := range convs {
 		if sample != "" && conv.SampleID != sample {

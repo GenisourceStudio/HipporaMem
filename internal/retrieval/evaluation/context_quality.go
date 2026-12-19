@@ -63,7 +63,7 @@ func EvaluateContextQuality(ctx context.Context, searcher Searcher, dataset Data
 		return ContextQualityMetrics{}, fmt.Errorf("at least one visible scope is required")
 	}
 	if config.TopK <= 0 {
-		config.TopK = 20
+		config.TopK = 10
 	}
 	metrics := ContextQualityMetrics{BudgetHonored: true, Queries: len(dataset.Cases)}
 	var totalTokens float64

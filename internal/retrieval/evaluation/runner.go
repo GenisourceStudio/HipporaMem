@@ -41,14 +41,16 @@ type RunResult struct {
 	Traces []QueryTrace `json:"traces"`
 }
 
-// NormalizeRunnerConfig makes implicit RetrievalService defaults explicit in
-// the report so runs can be compared reproducibly.
+// NormalizeRunnerConfig fills in evaluation defaults and records them in the
+// report so runs can be compared reproducibly. The evaluation default TopK is
+// 10 (aligned with common open-source memory benchmarks such as Mem0's LoCoMo
+// runner), independent of the RetrievalService's own implicit default.
 func NormalizeRunnerConfig(config RunnerConfig) (RunnerConfig, error) {
 	if len(config.VisibleScopes) == 0 { return RunnerConfig{}, errors.New("at least one visible scope is required") }
 	for _, scope := range config.VisibleScopes {
 		if err := scope.Validate(); err != nil { return RunnerConfig{}, fmt.Errorf("invalid visible scope: %w", err) }
 	}
-	if config.TopK <= 0 { config.TopK = 20 }
+	if config.TopK <= 0 { config.TopK = 10 }
 	if config.TopK > 100 { config.TopK = 100 }
 	if config.CandidateLimit <= 0 { config.CandidateLimit = config.TopK * 5 }
 	if config.CandidateLimit < config.TopK { config.CandidateLimit = config.TopK }

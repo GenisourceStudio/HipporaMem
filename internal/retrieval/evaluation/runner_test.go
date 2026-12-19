@@ -57,7 +57,7 @@ func TestRunNormalizesServiceDefaults(t *testing.T) {
 	searcher:=&recordingSearcher{results:[]application.RetrievalResult{{Items:[]application.RetrievalItem{}},{Items:[]application.RetrievalItem{}}}}
 	result,err:=Run(context.Background(),searcher,fixtureDataset(),DatasetKindSynthetic,RunnerConfig{VisibleScopes:[]domain.Scope{{Type:domain.ScopePersonal}}},[]int{1})
 	if err!=nil { t.Fatal(err) }
-	if result.Config.TopK!=20 || result.Config.CandidateLimit!=100 || result.Config.RRFConstant!=60 || result.Config.MaxGraphDepth!=1 || result.Config.MaxNeighborsPerNode!=5 {
+	if result.Config.TopK!=10 || result.Config.CandidateLimit!=50 || result.Config.RRFConstant!=60 || result.Config.MaxGraphDepth!=1 || result.Config.MaxNeighborsPerNode!=5 {
 		t.Fatalf("defaults not normalized: %+v",result.Config)
 	}
 }

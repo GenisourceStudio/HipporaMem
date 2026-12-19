@@ -265,6 +265,8 @@ Metrics include Recall@K, Precision@K, MRR, NDCG, P50/P95, index build time, mem
 
 **Implementation gaps audit (2026-12-20):** `docs/en/IMPLEMENTATION_GAPS_AUDIT.md` — 6 categories of "designed but unwired" capabilities found against early design (dedup/conflict, lifecycle states, decay/expiration, reinforcement, index maintenance, offline orchestration); recommend a unified Background Worker to fill the background plane.
 
+**Unified Background Worker design (not implemented):** `docs/en/BACKGROUND_WORKER_DESIGN.md` — one process + one cursor + 6 pluggable tasks (dedup/conflict/consolidation/lifecycle/index/reinforce), high-risk via Proposal approval, low-risk automatic/idempotent, filling the early architecture's background plane.
+
 ## 12. Backlog Governance
 
 A Backlog ID represents an independently acceptable outcome; a Stage is an implementation batch. One Stage may close multiple IDs, and one ID may span multiple Stages, but it closes only when all acceptance criteria are met. Each Stage declares its Backlog IDs. On completion, update status, commit, CI, test evidence, and live-environment limitations. Keep completed items as history; mark changed scope Superseded and link replacement IDs. Check existing IDs before adding tasks. Keep Chinese and English synchronized. This file is the single source of truth for task status.

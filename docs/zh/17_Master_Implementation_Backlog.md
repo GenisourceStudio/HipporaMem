@@ -264,6 +264,8 @@
 
 **遗漏功能审计（2026-12-20）：** `docs/zh/IMPLEMENTATION_GAPS_AUDIT.md` — 对照早期设计发现 6 类「有意图但未接线」能力（去重/冲突、生命周期状态、衰减过期、记忆强化、索引维护、离线编排），建议统一实现 Background Worker 补齐后台平面。
 
+**统一 Background Worker 设计（未实现）：** `docs/zh/BACKGROUND_WORKER_DESIGN.md` — 一个进程 + 一个游标 + 6 个可插拔任务（去重/冲突/巩固/生命周期/索引维护/强化），高风险走 Proposal 审批、低风险自动幂等执行，补齐早期架构的后台平面。
+
 ## 12. Backlog 治理
 
 Backlog ID 表示可独立验收的交付结果，Stage 表示实施批次；一个 Stage 可以完成多个 ID，一个 ID 也可以跨多个 Stage，但必须在关闭时满足完整验收条件。每个 Stage 声明处理的 Backlog IDs；完成后更新状态、Commit、CI、测试证据和真实环境限制。已完成项保留历史；范围变化时标记 Superseded 并关联替代 ID。新增任务前先检查是否属于既有任务的验收补充。中英文版本同步更新。本文件是任务状态唯一权威来源。

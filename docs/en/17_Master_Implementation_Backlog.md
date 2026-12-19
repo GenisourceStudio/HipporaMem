@@ -261,6 +261,8 @@ Metrics include Recall@K, Precision@K, MRR, NDCG, P50/P95, index build time, mem
 
 **Technical design (not implemented):** `docs/en/INTENT_RECALL_DESIGN.md` — lightweight intent detection + intent-weighted reranking (inspired by Mnemon Smart Recall; proposal only, evaluation-driven).
 
+**Core redesign proposal (not implemented, user decision change):** `docs/en/CORE_DUAL_LAYER_SAAS_DESIGN.md` — remove the "Raw Session not stored" constraint, adopt dual-layer storage (Raw Record + Structured Fact) + SaaS multi-tenancy; raw records stored in Core, tenant as outer hard boundary.
+
 ## 12. Backlog Governance
 
 A Backlog ID represents an independently acceptable outcome; a Stage is an implementation batch. One Stage may close multiple IDs, and one ID may span multiple Stages, but it closes only when all acceptance criteria are met. Each Stage declares its Backlog IDs. On completion, update status, commit, CI, test evidence, and live-environment limitations. Keep completed items as history; mark changed scope Superseded and link replacement IDs. Check existing IDs before adding tasks. Keep Chinese and English synchronized. This file is the single source of truth for task status.

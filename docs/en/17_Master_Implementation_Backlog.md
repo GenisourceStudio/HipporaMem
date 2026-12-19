@@ -267,6 +267,16 @@ Metrics include Recall@K, Precision@K, MRR, NDCG, P50/P95, index build time, mem
 
 **Unified Background Worker design (not implemented):** `docs/en/BACKGROUND_WORKER_DESIGN.md` — one process + one cursor + 6 pluggable tasks (dedup/conflict/consolidation/lifecycle/index/reinforce), high-risk via Proposal approval, low-risk automatic/idempotent, filling the early architecture's background plane.
 
+**Core redesign implementation (2026-12-20, 7 steps in order, all done):**
+1. `3381f23` MemoryStatus extension (candidate/pending_review/superseded/expired) + migration 6 (status CHECK table rebuild)
+2. `8c22d51` dual-layer storage (raw_records migration 7 + memories.source_record_id) + RawRecordSink + RelationBuilder (derived_from/entity/semantic/temporal)
+3. `baa7b48` core-raw-backfill / core-graph-rebuild CLIs (validated on real-DB copy: 1350 raw records, 4334 memories linked, 73876 edges)
+4. `73b6617` unified Background Worker (worker_cursor migration 8) + 6 tasks (Dedup/Conflict/Consolidation/Lifecycle/Index/Reinforce) + cmd/hippora-background
+5. `7be8944` review CLI (hippora-review) + persistent sqlite dreaming proposals (migration 9)
+6. `41fc63c` intent detection (WHY/WHEN/ENTITY/GENERAL) + intent-weighted RRF (opt-in: config intent_weighting)
+7. `5889b07` cmd/eval-suite offline evaluation orchestrator
+Schema versions: 6->7->8->9 (schemaVersion 9). go test ./... green.
+
 ## 12. Backlog Governance
 
 A Backlog ID represents an independently acceptable outcome; a Stage is an implementation batch. One Stage may close multiple IDs, and one ID may span multiple Stages, but it closes only when all acceptance criteria are met. Each Stage declares its Backlog IDs. On completion, update status, commit, CI, test evidence, and live-environment limitations. Keep completed items as history; mark changed scope Superseded and link replacement IDs. Check existing IDs before adding tasks. Keep Chinese and English synchronized. This file is the single source of truth for task status.

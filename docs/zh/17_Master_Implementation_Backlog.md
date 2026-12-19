@@ -266,6 +266,16 @@
 
 **统一 Background Worker 设计（未实现）：** `docs/zh/BACKGROUND_WORKER_DESIGN.md` — 一个进程 + 一个游标 + 6 个可插拔任务（去重/冲突/巩固/生命周期/索引维护/强化），高风险走 Proposal 审批、低风险自动幂等执行，补齐早期架构的后台平面。
 
+**Core 重构实施（2026-12-20，按序 7 步，全部完成）：**
+1. `3381f23` MemoryStatus 扩展（candidate/pending_review/superseded/expired）+ migration 6（status CHECK 表重建）
+2. `8c22d51` 双层存储（raw_records migration 7 + memories.source_record_id）+ RawRecordSink + RelationBuilder（derived_from/entity/semantic/temporal）
+3. `baa7b48` core-raw-backfill / core-graph-rebuild CLI（真实库副本验证：1350 raw records, 4334 memory 关联, 73876 边）
+4. `73b6617` 统一 Background Worker（worker_cursor migration 8）+ 6 任务（Dedup/Conflict/Consolidation/Lifecycle/Index/Reinforce）+ cmd/hippora-background
+5. `7be8944` 审批 CLI（hippora-review）+ sqlite 持久化 dreaming proposals（migration 9）
+6. `41fc63c` 意图检测（WHY/WHEN/ENTITY/GENERAL）+ 意图加权 RRF（opt-in：config intent_weighting）
+7. `5889b07` cmd/eval-suite 离线评测编排
+迁移版本：6→7→8→9（schemaVersion 9）。go test ./... 全绿。
+
 ## 12. Backlog 治理
 
 Backlog ID 表示可独立验收的交付结果，Stage 表示实施批次；一个 Stage 可以完成多个 ID，一个 ID 也可以跨多个 Stage，但必须在关闭时满足完整验收条件。每个 Stage 声明处理的 Backlog IDs；完成后更新状态、Commit、CI、测试证据和真实环境限制。已完成项保留历史；范围变化时标记 Superseded 并关联替代 ID。新增任务前先检查是否属于既有任务的验收补充。中英文版本同步更新。本文件是任务状态唯一权威来源。

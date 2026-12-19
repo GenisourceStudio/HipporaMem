@@ -260,7 +260,7 @@
 
 **技术方案（未实现）：** `docs/zh/INTENT_RECALL_DESIGN.md` — 轻量意图检测 + 意图加权重排（借鉴 Mnemon Smart Recall，仅方案，按评测驱动小步验证）。
 
-**Core 重构方案（未实现，用户决策变更）：** `docs/zh/CORE_DUAL_LAYER_SAAS_DESIGN.md` — 移除「Raw Session 不入库」约束，改为双层存储（Raw Record + Structured Fact）+ SaaS 多租户；原始记录入 Core，租户为最外层硬边界。
+**Core 重构方案（未实现，用户决策变更）：** `docs/zh/CORE_DUAL_LAYER_GRAPH_DESIGN.md`（当前有效版，先不做租户）— 双层存储（Raw Record + Structured Fact）+ 自动边构建（derived_from/related_to 四类规则 + 存量回填）；SaaS 多租户方案 `docs/zh/CORE_DUAL_LAYER_SAAS_DESIGN.md` 留待后续阶段。
 
 ## 12. Backlog 治理
 

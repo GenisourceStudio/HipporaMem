@@ -261,7 +261,7 @@ Metrics include Recall@K, Precision@K, MRR, NDCG, P50/P95, index build time, mem
 
 **Technical design (not implemented):** `docs/en/INTENT_RECALL_DESIGN.md` — lightweight intent detection + intent-weighted reranking (inspired by Mnemon Smart Recall; proposal only, evaluation-driven).
 
-**Core redesign proposal (not implemented, user decision change):** `docs/en/CORE_DUAL_LAYER_SAAS_DESIGN.md` — remove the "Raw Session not stored" constraint, adopt dual-layer storage (Raw Record + Structured Fact) + SaaS multi-tenancy; raw records stored in Core, tenant as outer hard boundary.
+**Core redesign proposal (not implemented, user decision change):** `docs/en/CORE_DUAL_LAYER_GRAPH_DESIGN.md` (current version, tenant deferred) — dual-layer storage (Raw Record + Structured Fact) + automatic edge building (derived_from/related_to with four rules + backfill); SaaS multi-tenancy in `docs/en/CORE_DUAL_LAYER_SAAS_DESIGN.md` deferred to a later phase.
 
 ## 12. Backlog Governance
 

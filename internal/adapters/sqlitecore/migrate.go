@@ -6,7 +6,7 @@ import (
 	"fmt"
 )
 
-const schemaVersion = 7
+const schemaVersion = 8
 
 var schemaMigrations = []struct {
 	version int
@@ -117,6 +117,13 @@ var schemaMigrations = []struct {
 		`CREATE INDEX idx_raw_records_session ON raw_records(agent_id, session_id, ordinal)`,
 		`ALTER TABLE memories ADD COLUMN source_record_id TEXT`,
 		`CREATE INDEX idx_memories_source_record ON memories(source_record_id)`,
+	}},
+	{version: 8, statements: []string{
+		`CREATE TABLE worker_cursor (
+			name TEXT PRIMARY KEY,
+			cursor_value TEXT NOT NULL DEFAULT '',
+			updated_at TEXT NOT NULL
+		)`,
 	}},
 }
 

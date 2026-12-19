@@ -7,7 +7,7 @@ import (
 )
 
 func TestSimulateInterruptedMigration(t *testing.T) {
-	for _, interruptAt := range []int{1, 2, 3, 4, 5, 6} {
+	for _, interruptAt := range []int{1, 2, 3, 4, 5, 6, 7} {
 		t.Run("interrupted_at_v"+string(rune('0'+interruptAt)), func(t *testing.T) {
 			dir := t.TempDir()
 			report, err := SimulateInterruptedMigration(context.Background(), MigrationRecoveryOptions{

@@ -158,3 +158,33 @@ func (s *Store) ListMemoriesBySourceRecordID(ctx context.Context, sourceRecordID
 var _ interface {
 	ListMemoriesBySourceRecordID(context.Context, string, int) ([]domain.Memory, error)
 } = (*Store)(nil)
+
+// ListMemoriesForWorker pages Memories after the given ID for the Background
+// Worker scan. Unlike ListMemoriesForVectorIndex it includes the lifecycle
+// statuses (candidate, pending_review, superseded, expired) so the worker can
+// act on them; only deleted Memories are excluded.
+func (s *Store) ListMemoriesForWorker(ctx context.Context, afterID domain.MemoryID, limit int) ([]domain.Memory, error) {
+	if limit <= 0 {
+		limit = 100
+	}
+	if limit > 1000 {
+		limit = 1000
+	}
+	rows, err := s.db.QueryContext(ctx, `SELECT id, memory_type, content, scope_type, scope_id,
+		importance, confidence, status, tags_json, entities_json, metadata_json, source_ref, source_refs_json,
+		access_count, last_accessed_at, valid_from, valid_until, source_record_id, created_at, updated_at, deleted_at
+		FROM memories WHERE id > ? AND status <> 'deleted' ORDER BY id LIMIT ?`, string(afterID), limit)
+	if err != nil {
+		return nil, fmt.Errorf("list memories for worker: %w", err)
+	}
+	defer rows.Close()
+	out := make([]domain.Memory, 0)
+	for rows.Next() {
+		m, err := scanMemory(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, m)
+	}
+	return out, rows.Err()
+}

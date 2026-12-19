@@ -1,6 +1,6 @@
-// Command hippora-mcp runs Hippora as an MCP (Model Context Protocol) server
-// over stdio, exposing the same memory tools as the HTTP API via the shared
-// application services (docs 13 §10).
+// Command hippora-mcp runs the legacy Hippora MCP server over stdio.
+// It is retained during the Core MCP compatibility window; new Core memory
+// integrations should use cmd/hippora-core-mcp instead.
 package main
 
 import (
@@ -18,6 +18,15 @@ import (
 	"hippora/internal/storage"
 )
 
+const legacyRuntimeDeprecationNotice = "cmd/hippora-mcp is deprecated and retained for legacy clients only; new Core memory integrations should use cmd/hippora-core-mcp. The two runtimes use separate databases, tool contracts, and authorization; no automatic data migration or tool remapping is performed."
+
+func warnLegacyRuntime(logger *slog.Logger) {
+	if logger == nil {
+		return
+	}
+	logger.Warn(legacyRuntimeDeprecationNotice)
+}
+
 func main() {
 	configPath := flag.String("config", "", "path to config file")
 	flag.Parse()
@@ -30,6 +39,9 @@ func main() {
 		logger.Error("load config", "err", err)
 		os.Exit(1)
 	}
+
+	// Keep the compatibility boundary visible without writing to MCP stdout.
+	warnLegacyRuntime(logger)
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()

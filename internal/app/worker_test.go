@@ -172,7 +172,8 @@ func TestWorkerRenewsLongRunningLease(t *testing.T) {
 	})
 	if err != nil { t.Fatalf("ingest: %v", err) }
 
-	worker := NewWorker(store, svc, nil, WorkerOptions{LeaseTTL: 150 * time.Millisecond, PollInterval: time.Millisecond})
+	leaseTTL := time.Second
+	worker := NewWorker(store, svc, nil, WorkerOptions{LeaseTTL: leaseTTL, PollInterval: time.Millisecond})
 	done := make(chan bool, 1)
 	go func() { done <- worker.step(ctx) }()
 	select {
@@ -180,7 +181,7 @@ func TestWorkerRenewsLongRunningLease(t *testing.T) {
 	case <-time.After(2 * time.Second):
 		t.Fatal("model call did not start")
 	}
-	time.Sleep(400 * time.Millisecond)
+	time.Sleep(2500 * time.Millisecond) // allow multiple heartbeat renewals under -race
 
 	if _, err := store.Jobs().Claim(ctx, "worker-B", time.Now().Add(time.Minute)); err == nil {
 		t.Fatal("another worker reclaimed a job whose lease should have been renewed")

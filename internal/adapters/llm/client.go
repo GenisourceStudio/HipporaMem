@@ -66,6 +66,10 @@ type Result struct {
 	InputTokens  int
 	OutputTokens int
 	Model        string
+	// Truncated is true when the provider reports a non-completed stop reason.
+	// A truncated response is never a complete structured result.
+	Truncated  bool
+	StopReason string
 }
 
 // messageRequest mirrors the Anthropic Messages request body.
@@ -92,9 +96,10 @@ type contentBlock struct {
 }
 
 type messageResponse struct {
-	Content []contentBlock `json:"content"`
-	Model   string         `json:"model"`
-	Usage   struct {
+	Content    []contentBlock `json:"content"`
+	Model      string         `json:"model"`
+	StopReason *string        `json:"stop_reason"`
+	Usage      struct {
 		InputTokens  int `json:"input_tokens"`
 		OutputTokens int `json:"output_tokens"`
 	} `json:"usage"`
@@ -177,9 +182,13 @@ func (c *Client) do(ctx context.Context, req messageRequest) (*Result, error) {
 	}
 	defer resp.Body.Close()
 
-	respBody, err := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
+	const maxResponseBytes = 8 << 20
+	respBody, err := io.ReadAll(io.LimitReader(resp.Body, maxResponseBytes+1))
 	if err != nil {
 		return nil, fmt.Errorf("read response: %w", err)
+	}
+	if len(respBody) > maxResponseBytes {
+		return nil, fmt.Errorf("gateway response exceeds %d bytes", maxResponseBytes)
 	}
 
 	if resp.StatusCode != http.StatusOK {
@@ -189,6 +198,24 @@ func (c *Client) do(ctx context.Context, req messageRequest) (*Result, error) {
 	var parsed messageResponse
 	if err := json.Unmarshal(respBody, &parsed); err != nil {
 		return nil, fmt.Errorf("decode response: %w", err)
+	}
+	var responseFields map[string]json.RawMessage
+	if err := json.Unmarshal(respBody, &responseFields); err != nil || responseFields == nil {
+		return nil, fmt.Errorf("decode response: expected JSON object")
+	}
+	// Some gateways omit stop_reason. If it is present, it must be a string;
+	// only an explicit end_turn or stop_turn response is completed.
+	stopReason, hasStopReason := responseFields["stop_reason"]
+	completed := false
+	reason := ""
+	if hasStopReason && string(stopReason) != "null" {
+		if err := json.Unmarshal(stopReason, &reason); err != nil || reason == "" {
+			return nil, fmt.Errorf("gateway returned invalid stop_reason")
+		}
+		completed = reason == "end_turn" || reason == "stop_turn"
+	}
+	if parsed.Usage.InputTokens < 0 || parsed.Usage.OutputTokens < 0 {
+		return nil, fmt.Errorf("gateway returned negative token usage")
 	}
 	if parsed.Error != nil {
 		return nil, fmt.Errorf("gateway error %s: %s", parsed.Error.Type, parsed.Error.Message)
@@ -206,6 +233,8 @@ func (c *Client) do(ctx context.Context, req messageRequest) (*Result, error) {
 		InputTokens:  parsed.Usage.InputTokens,
 		OutputTokens: parsed.Usage.OutputTokens,
 		Model:        parsed.Model,
+		StopReason:   reason,
+		Truncated:    !completed,
 	}, nil
 }
 

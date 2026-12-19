@@ -2,7 +2,7 @@ name: Go CI
 
 on:
   push:
-    branches: [master, "fix/**"]
+    branches: [master, "fix/**", "refactor/**"]
   pull_request:
     branches: [master]
 
@@ -26,8 +26,350 @@ jobs:
       - name: Download dependencies
         run: go mod download
 
+      - name: Smoke test unified evaluation registry CLI
+        run: |
+          : > /tmp/memory-evaluation-registry.jsonl
+          go run ./cmd/eval-registry \
+            -command list \
+            -registry /tmp/memory-evaluation-registry.jsonl
+
       - name: Run tests
         run: go test ./...
+
+      - name: Smoke test consolidation evaluation CLI
+        run: |
+          go run ./cmd/eval-consolidation \
+            -predictions internal/consolidation/evaluation/testdata/predictions_v1.example.jsonl \
+            -json /tmp/consolidation-baseline.json
+          go run ./cmd/eval-consolidation \
+            -predictions internal/consolidation/evaluation/testdata/predictions_v1.example.jsonl \
+            -baseline /tmp/consolidation-baseline.json \
+            -comparison /tmp/consolidation-comparison.json \
+            -min-action-accuracy 0
+
+      - name: Smoke test slice quality gates and repeated-run statistics
+        run: |
+          cat > /tmp/slice-gates.json <<'EOF'
+          {
+            "by_expected_action": {
+              "create": {
+                "min_action_accuracy": 0
+              }
+            }
+          }
+          EOF
+          go run ./cmd/eval-consolidation \
+            -predictions internal/consolidation/evaluation/testdata/predictions_v1.example.jsonl \
+            -slice-gates /tmp/slice-gates.json \
+            -json /tmp/consolidation-slice-report.json
+          jq -s '.[0] as $report | [$report, $report]' \
+            /tmp/consolidation-slice-report.json \
+            /tmp/consolidation-slice-report.json > /tmp/consolidation-repeated.json
+          go run ./cmd/eval-consolidation \
+            -predictions internal/consolidation/evaluation/testdata/predictions_v1.example.jsonl \
+            -repeated-reports /tmp/consolidation-repeated.json \
+            -repeated-summary /tmp/consolidation-repeated-summary.json
+
+      - name: Smoke test benchmark manifest runner and experiment registry
+        run: |
+          cat > /tmp/benchmark-manifest.json <<EOF
+          {
+            "version": "v1",
+            "runs": [
+              {
+                "id": "ci-fixture-a",
+                "dataset_kind": "synthetic",
+                "predictions_path": "$GITHUB_WORKSPACE/internal/consolidation/evaluation/testdata/predictions_v1.example.jsonl",
+                "model_provider": "synthetic-fixture",
+                "model_version": "fixture-v1",
+                "prompt_version": "fixture-prompt-v1",
+                "schema_version": "decision-v1"
+              },
+              {
+                "id": "ci-fixture-b",
+                "dataset_kind": "synthetic",
+                "predictions_path": "$GITHUB_WORKSPACE/internal/consolidation/evaluation/testdata/predictions_v1.example.jsonl",
+                "model_provider": "synthetic-fixture",
+                "model_version": "fixture-v1",
+                "prompt_version": "fixture-prompt-v1",
+                "schema_version": "decision-v1"
+              },
+              {
+                "id": "ci-fixture-c",
+                "dataset_kind": "synthetic",
+                "predictions_path": "$GITHUB_WORKSPACE/internal/consolidation/evaluation/testdata/predictions_v1.example.jsonl",
+                "model_provider": "synthetic-fixture",
+                "model_version": "fixture-v1",
+                "prompt_version": "fixture-prompt-v1",
+                "schema_version": "decision-v1"
+              }
+            ]
+          }
+          EOF
+          go run ./cmd/eval-consolidation \
+            -manifest /tmp/benchmark-manifest.json \
+            -out-dir /tmp/consolidation-benchmark \
+            -registry /tmp/consolidation-experiments.jsonl \
+            -shared-registry /tmp/memory-evaluation-registry.jsonl
+          test -s /tmp/consolidation-benchmark/ci-fixture-a.json
+          test -s /tmp/consolidation-benchmark/ci-fixture-b.json
+          test -s /tmp/consolidation-benchmark/ci-fixture-c.json
+          test -s /tmp/consolidation-benchmark/ci-fixture-a.md
+          test -s /tmp/consolidation-benchmark/ci-fixture-b.md
+          test -s /tmp/consolidation-experiments.jsonl
+          go run ./cmd/eval-consolidation \
+            -registry /tmp/consolidation-experiments.jsonl \
+            -compare-runs ci-fixture-a,ci-fixture-b \
+            -comparison /tmp/consolidation-run-comparison.json
+          test -s /tmp/consolidation-run-comparison.json
+          go run ./cmd/eval-registry \
+            -command compare \
+            -registry /tmp/memory-evaluation-registry.jsonl \
+            -baseline-run-id ci-fixture-a \
+            -candidate-run-id ci-fixture-b > /tmp/unified-evaluation-comparison.json
+          test -s /tmp/unified-evaluation-comparison.json
+          cat > /tmp/consolidation-quality-gates.json <<'EOF'
+          {
+            "action_accuracy": { "min": 0.0 },
+            "confidence_ece": { "max": 1.0 }
+          }
+          EOF
+          go run ./cmd/eval-registry \
+            -command compare \
+            -registry /tmp/memory-evaluation-registry.jsonl \
+            -baseline-run-id ci-fixture-a \
+            -candidate-run-id ci-fixture-b \
+            -gates /tmp/consolidation-quality-gates.json > /tmp/unified-evaluation-gated-comparison.json
+          go run ./cmd/eval-registry \
+            -command summarize \
+            -registry /tmp/memory-evaluation-registry.jsonl \
+            -run-ids ci-fixture-a,ci-fixture-b > /tmp/unified-evaluation-repeated-summary.json
+          test -s /tmp/unified-evaluation-repeated-summary.json
+          cat > /tmp/repeated-quality-gates.json <<'EOF'
+          {
+            "action_accuracy": {
+              "min_mean": 0.0,
+              "max_std_dev": 1.0
+            },
+            "confidence_ece": {
+              "max_mean": 1.0
+            }
+          }
+          EOF
+          go run ./cmd/eval-registry \
+            -command summarize \
+            -registry /tmp/memory-evaluation-registry.jsonl \
+            -run-ids ci-fixture-a,ci-fixture-b \
+            -gates /tmp/repeated-quality-gates.json > /tmp/unified-evaluation-repeated-gated-summary.json
+          test -s /tmp/unified-evaluation-repeated-gated-summary.json
+          cat > /tmp/consolidation-evaluation-profile.json <<'EOF'
+          {
+            "schema_version": "evaluation-profile-v1",
+            "profile_id": "ci-consolidation-synthetic-v1",
+            "domain": "consolidation",
+            "dataset_kind": "synthetic",
+            "dataset_version": "v1",
+            "required_metrics": ["action_accuracy", "confidence_ece"],
+            "comparison_gates": {
+              "action_accuracy": { "min": 0.0 },
+              "confidence_ece": { "max": 1.0 }
+            },
+            "repeated_gates": {
+              "action_accuracy": { "min_mean": 0.0, "max_std_dev": 1.0 }
+            },
+            "release_policy": {
+              "min_repeated_runs": 2,
+              "min_samples_per_run": 1,
+              "reject_on_regression": true
+            }
+          }
+          EOF
+          go run ./cmd/eval-registry \
+            -command compare \
+            -registry /tmp/memory-evaluation-registry.jsonl \
+            -baseline-run-id ci-fixture-a \
+            -candidate-run-id ci-fixture-b \
+            -profile /tmp/consolidation-evaluation-profile.json > /tmp/profile-comparison.json
+          test -s /tmp/profile-comparison.json
+          go run ./cmd/eval-registry \
+            -command summarize \
+            -registry /tmp/memory-evaluation-registry.jsonl \
+            -run-ids ci-fixture-a,ci-fixture-b \
+            -profile /tmp/consolidation-evaluation-profile.json > /tmp/profile-repeated-summary.json
+          test -s /tmp/profile-repeated-summary.json
+          go run ./cmd/eval-registry \
+            -command promote-baseline \
+            -registry /tmp/memory-evaluation-registry.jsonl \
+            -baseline-registry /tmp/memory-evaluation-baselines.jsonl \
+            -baseline-id ci-consolidation-baseline \
+            -run-id ci-fixture-a > /tmp/promoted-baseline.json
+          test -s /tmp/promoted-baseline.json
+          go run ./cmd/eval-registry \
+            -command verify-baseline \
+            -registry /tmp/memory-evaluation-registry.jsonl \
+            -baseline-registry /tmp/memory-evaluation-baselines.jsonl \
+            -baseline-id ci-consolidation-baseline > /tmp/verified-baseline.json
+          test -s /tmp/verified-baseline.json
+          go run ./cmd/eval-registry \
+            -command list-baselines \
+            -baseline-registry /tmp/memory-evaluation-baselines.jsonl > /tmp/baseline-list.json
+          test -s /tmp/baseline-list.json
+          go run ./cmd/eval-registry \
+            -command release \
+            -registry /tmp/memory-evaluation-registry.jsonl \
+            -baseline-registry /tmp/memory-evaluation-baselines.jsonl \
+            -baseline-ref ci-consolidation-baseline \
+            -run-ids ci-fixture-b,ci-fixture-c \
+            -profile /tmp/consolidation-evaluation-profile.json > /tmp/unified-release-decision.json
+          test -s /tmp/unified-release-decision.json
+          grep -q '"status": "APPROVED"' /tmp/unified-release-decision.json
+          RELEASE_DECISION_ID=$(jq -r '.ledger_record.decision_id' /tmp/unified-release-decision.json)
+          go run ./cmd/eval-registry \
+            -command release-history \
+            -decision-ledger artifacts/release-decisions.jsonl > /tmp/release-history.json
+          jq -e 'length == 1' /tmp/release-history.json
+          go run ./cmd/eval-registry \
+            -command inspect-release \
+            -decision-ledger artifacts/release-decisions.jsonl \
+            -decision-id "$RELEASE_DECISION_ID" > /tmp/inspected-release.json
+          jq -e '.artifact.decision.status == "APPROVED"' /tmp/inspected-release.json
+          go run ./cmd/eval-registry \
+            -command verify-release \
+            -decision-ledger artifacts/release-decisions.jsonl \
+            -decision-id "$RELEASE_DECISION_ID" > /tmp/verified-release.json
+          jq -e '.ledger_record.decision_id == "'"$RELEASE_DECISION_ID"'"' /tmp/verified-release.json
+          go run ./cmd/eval-registry \
+            -command reproduce-release \
+            -registry /tmp/memory-evaluation-registry.jsonl \
+            -baseline-registry /tmp/memory-evaluation-baselines.jsonl \
+            -decision-ledger artifacts/release-decisions.jsonl \
+            -decision-id "$RELEASE_DECISION_ID" \
+            -reproduction-report /tmp/release-reproduction.json \
+            -reproduction-registry /tmp/reproduction-history.jsonl > /tmp/release-reproduction-output.json
+          jq -e '.report.status == "IDENTICAL" and .report.reason_code == "REPLAY_EVIDENCE_IDENTICAL"' /tmp/release-reproduction-output.json
+          test -s /tmp/release-reproduction.json
+          REPRODUCTION_ID=$(jq -r '.history_record.reproduction_id' /tmp/release-reproduction-output.json)
+          go run ./cmd/eval-registry \
+            -command reproduction-history \
+            -reproduction-registry /tmp/reproduction-history.jsonl \
+            -decision-id "$RELEASE_DECISION_ID" > /tmp/reproduction-history.json
+          jq -e 'length == 1' /tmp/reproduction-history.json
+          go run ./cmd/eval-registry \
+            -command inspect-reproduction \
+            -reproduction-registry /tmp/reproduction-history.jsonl \
+            -reproduction-id "$REPRODUCTION_ID" > /tmp/inspected-reproduction.json
+          jq -e '.report.original_decision_id == "'"$RELEASE_DECISION_ID"'"' /tmp/inspected-reproduction.json
+          go run ./cmd/eval-registry \
+            -command verify-reproduction \
+            -reproduction-registry /tmp/reproduction-history.jsonl \
+            -reproduction-id "$REPRODUCTION_ID" > /tmp/verified-reproduction.json
+          jq -e '.verified == true' /tmp/verified-reproduction.json
+          go run ./cmd/eval-registry \
+            -command verify-reproduction-history \
+            -reproduction-registry /tmp/reproduction-history.jsonl > /tmp/reproduction-history-audit.json
+          jq -e '.total == 1 and .verified == 1 and .failed == 0' /tmp/reproduction-history-audit.json
+          go run ./cmd/eval-registry \
+            -command archive-reproduction-history \
+            -reproduction-registry /tmp/reproduction-history.jsonl \
+            -reproduction-archive /tmp/reproduction-archive > /tmp/reproduction-archive-result.json
+          jq -e '.total == 1 and .archived == 1' /tmp/reproduction-archive-result.json
+          ARCHIVE_SNAPSHOT_ID=$(jq -r '.snapshot_id' /tmp/reproduction-archive-result.json)
+          test -s "/tmp/reproduction-archive/snapshots/$ARCHIVE_SNAPSHOT_ID.json"
+          go run ./cmd/eval-registry \
+            -command verify-reproduction-archive \
+            -reproduction-archive /tmp/reproduction-archive > /tmp/reproduction-archive-verification.json
+          jq -e '.total == 1 and .verified == 1 and .failed == 0' /tmp/reproduction-archive-verification.json
+          go run ./cmd/eval-registry \
+            -command inspect-reproduction-archive \
+            -reproduction-archive /tmp/reproduction-archive > /tmp/reproduction-archive-inspection.json
+          jq -e '.total == 1 and .verified == 1 and .failed == 0 and (.snapshots | length) == 1' /tmp/reproduction-archive-inspection.json
+          mv /tmp/reproduction-archive /tmp/reproduction-archive-moved
+          go run ./cmd/eval-registry \
+            -command restore-reproduction-history \
+            -reproduction-archive /tmp/reproduction-archive-moved \
+            -restore-dir /tmp/reproduction-restored \
+            -reproduction-ids "$REPRODUCTION_ID" > /tmp/reproduction-restore.json
+          jq -e '.total == 1 and .restored == 1' /tmp/reproduction-restore.json
+          test -s "/tmp/reproduction-restored/$REPRODUCTION_ID.json"
+          test -s /tmp/reproduction-restored/restore-manifest.json
+          go run ./cmd/eval-registry \
+            -command verify-restored-reproduction-history \
+            -restore-dir /tmp/reproduction-restored > /tmp/reproduction-restore-verification.json
+          jq -e '.total == 1 and .verified == 1 and .failed == 0' /tmp/reproduction-restore-verification.json
+          if go run ./cmd/eval-registry \
+            -command restore-reproduction-history \
+            -reproduction-archive /tmp/reproduction-archive-moved \
+            -restore-dir /tmp/reproduction-restored; then
+            echo "expected restore into existing directory to fail" >&2
+            exit 1
+          fi
+          cat > /tmp/provenance-dataset.jsonl <<'EOF'
+          {"version":"provenance-v1","case":{"id":"case-1","description":"A synthetic no-op fixture","expected_action":"noop"}}
+          EOF
+          cat > /tmp/provenance-predictions.jsonl <<'EOF'
+          {"case_id":"case-1","action":"noop","confidence":0.9}
+          EOF
+          go run ./cmd/eval-consolidation \
+            -dataset /tmp/provenance-dataset.jsonl \
+            -dataset-kind synthetic \
+            -predictions /tmp/provenance-predictions.jsonl \
+            -json /tmp/provenance-synthetic.json
+          go run ./cmd/eval-consolidation \
+            -dataset /tmp/provenance-dataset.jsonl \
+            -dataset-kind human_curated \
+            -predictions /tmp/provenance-predictions.jsonl \
+            -json /tmp/provenance-human-curated.json
+          jq -e '.dataset_kind == "synthetic"' /tmp/provenance-synthetic.json
+          jq -e '.dataset_kind == "human_curated"' /tmp/provenance-human-curated.json
+          if go run ./cmd/eval-consolidation \
+            -dataset /tmp/provenance-dataset.jsonl \
+            -dataset-kind human_curated \
+            -predictions /tmp/provenance-predictions.jsonl \
+            -baseline /tmp/provenance-synthetic.json \
+            -comparison /tmp/cross-kind-comparison.json; then
+            echo "expected cross-kind comparison to fail" >&2
+            exit 1
+          fi
+
+      - name: Smoke test annotation review and Gold Release CLI
+        run: |
+          cat > /tmp/gold-source.jsonl <<'EOF'
+          {"version":"source-v1","case":{"id":"case-1","description":"A stable no-op example","expected_action":"noop"}}
+          EOF
+          cat > /tmp/gold-annotations.jsonl <<'EOF'
+          {"case_id":"case-1","annotator_id":"annotator-a","expected_action":"noop","annotated_at":"2026-12-11T00:00:00Z"}
+          {"case_id":"case-1","annotator_id":"annotator-b","expected_action":"noop","annotated_at":"2026-12-11T00:01:00Z"}
+          EOF
+          echo '[]' > /tmp/gold-adjudications.json
+          go run ./cmd/eval-consolidation \
+            -annotation-review /tmp/gold-review.json \
+            -source-dataset /tmp/gold-source.jsonl \
+            -annotations /tmp/gold-annotations.jsonl
+          jq -e '.[0].agreed == true' /tmp/gold-review.json
+          go run ./cmd/eval-consolidation \
+            -gold-release /tmp/gold-release \
+            -source-dataset /tmp/gold-source.jsonl \
+            -annotations /tmp/gold-annotations.jsonl \
+            -adjudications /tmp/gold-adjudications.json \
+            -gold-version gold-v1 \
+            -released-at 2026-12-11T00:00:00Z
+          test -s /tmp/gold-release/dataset.json
+          test -s /tmp/gold-release/manifest.json
+          go run ./cmd/eval-consolidation \
+            -verify-gold-release /tmp/gold-release \
+            -source-dataset /tmp/gold-source.jsonl \
+            -annotations /tmp/gold-annotations.jsonl \
+            -adjudications /tmp/gold-adjudications.json
+          if go run ./cmd/eval-consolidation \
+            -gold-release /tmp/gold-release \
+            -source-dataset /tmp/gold-source.jsonl \
+            -annotations /tmp/gold-annotations.jsonl \
+            -adjudications /tmp/gold-adjudications.json \
+            -gold-version gold-v1 \
+            -released-at 2026-12-11T00:00:00Z; then
+            echo "expected duplicate release publication to fail" >&2
+            exit 1
+          fi
 
       - name: Run race detector
         run: go test -race ./...

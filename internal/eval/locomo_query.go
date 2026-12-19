@@ -17,6 +17,10 @@ import (
 //
 // The function is deliberately rule-based rather than model-driven: it costs no
 // tokens, stays deterministic, and the evaluation can be replayed exactly.
+// MultiHopQueryVariants exposes the rule-based (subject, predicate) variants
+// for callers outside package eval (e.g. the Core LoCoMo adaptor).
+func MultiHopQueryVariants(question string) []string { return multiHopQueryVariants(question) }
+
 func multiHopQueryVariants(question string) []string {
 	q := strings.TrimSpace(question)
 	if q == "" {

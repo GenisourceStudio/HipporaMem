@@ -78,6 +78,13 @@ func (e *Embedder) UnmarshalVector(data []byte) (storage.Vector, error) {
 // Dimension returns the fixed hash-space dimension used by lexvec.
 func (v lexVector) Dimension() int { return dim }
 
+// Float32Values materializes this sparse vector for optional ANN indexes.
+func (v lexVector) Float32Values() []float32 {
+	values:=make([]float32,dim)
+	for bucket,weight:=range v { if int(bucket)<dim { values[bucket]=float32(weight) } }
+	return values
+}
+
 // Similarity returns cosine similarity between two vectors from this embedder.
 func (v lexVector) Similarity(other storage.Vector) float64 {
 	o, ok := other.(lexVector)

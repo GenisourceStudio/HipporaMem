@@ -158,12 +158,26 @@ func TestInitializeUsesOllamaManifestDigestInModelID(t *testing.T) {
 			_ = json.NewEncoder(w).Encode(map[string]any{
 				"models": []map[string]string{{"name": "nomic-embed-text:latest", "digest": value}},
 			})
-		case r.Method == http.MethodPost && r.URL.Path == "/v1/embeddings":
+		case r.Method == http.MethodPost && r.URL.Path == "/api/embed":
+			var request struct {
+				Model string `json:"model"`
+				Input string `json:"input"`
+			}
+			if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
+				t.Errorf("decode native embed request: %v", err)
+			}
+			if request.Model != "nomic-embed-text" || request.Input == "" {
+				t.Errorf("unexpected native embed request: %+v", request)
+			}
 			mu.Lock()
 			embeddingCalls++
 			mu.Unlock()
 			_ = json.NewEncoder(w).Encode(map[string]any{
-				"data": []map[string]any{{"embedding": []float64{0.1, 0.2, 0.3}}},
+				"model": "nomic-embed-text",
+				"embeddings": [][]float64{{0.1, 0.2, 0.3}},
+				"total_duration": int64(123456),
+				"load_duration": int64(123),
+				"prompt_eval_count": int64(2),
 			})
 		default:
 			http.NotFound(w, r)
@@ -257,5 +271,28 @@ func TestIndexPutRejectsIncompatibleVector(t *testing.T) {
 	index := NewIndex()
 	if err := index.Put(context.Background(), domain.ID("bad-vector"), incompatibleOllamaVector{}); err == nil {
 		t.Fatal("put should reject a vector from an incompatible embedding space")
+	}
+}
+
+
+func TestEmbedRejectsMultipleNativeEmbeddingsForSingleInput(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/tags":
+			_ = json.NewEncoder(w).Encode(map[string]any{"models": []map[string]string{{"name":"nomic-embed-text:latest","digest":"sha256:fixed"}}})
+		case "/api/embed":
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"model":"nomic-embed-text",
+				"embeddings":[][]float64{{1,0},{0,1}},
+			})
+		default:
+			http.NotFound(w,r)
+		}
+	}))
+	defer server.Close()
+	embedder:=NewEmbedder(Options{BaseURL:server.URL,Model:"nomic-embed-text"})
+	if err:=embedder.Initialize(context.Background());err!=nil{t.Fatal(err)}
+	if _,err:=embedder.Embed(context.Background(),"single input");err==nil||!strings.Contains(err.Error(),"2 embeddings"){
+		t.Fatalf("Embed error=%v, want multiple embedding response error",err)
 	}
 }

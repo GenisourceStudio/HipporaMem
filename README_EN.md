@@ -64,7 +64,8 @@ Edit ~/.hippora/config.yaml for your environment:
 - gateway.token: access token for that gateway. You can also set HIPPORA_GATEWAY_TOKEN; the environment variable takes precedence over the YAML value.
 - gateway.model: a model ID available through the gateway.
 - storage.db_path: defaults to ./hippora.db, resolved relative to the configuration file. HTTP and MCP processes using this configuration file open the same database.
-- embedding.provider: defaults to lexvec. Set it to ollama to use local Ollama, and configure base_url and model.
+- embedding.provider: code default is lexvec; the example config (config.example.yaml) is preset to ollama + bge-m3 (the RET-005 hybrid model, 0.9633 Recall@10 with the cross-encoder reranker).
+- core_server.vector_enabled / core_server.reranker.enabled: the example config sets them true; before enabling run cmd/core-vector-rebuild -model bge-m3 to build vectors and start python3 scripts/reranker_service.py --port 8765. Set them false to opt out.
 
 Without a custom configuration file, Hippora stores its database at ~/.hippora/hippora.db. The data directory is created automatically. Relative database paths in a custom config are resolved against the config file's directory, not the process working directory. The default gateway URL is http://127.0.0.1:3425, but no gateway token is assumed; provide one in YAML or through HIPPORA_GATEWAY_TOKEN.
 
@@ -197,6 +198,20 @@ go vet ./...
 ```
 
 ## Documentation
+
+## Breaking Refactor
+
+This repository is entering a Breaking Refactor. The target architecture and execution plan are documented here:
+
+- [Breaking Refactor Architecture](docs/en/15_Breaking_Refactor_Architecture.md)
+- [Breaking Refactor Execution Plan](docs/en/16_Breaking_Refactor_Execution_Plan.md)
+- [Memory Consolidation Stage 5.1](docs/en/16_Memory_Consolidation_Stage_5_1.md)
+- [Repository Audit & Module Disposition](docs/en/20_Repository_Audit_And_Module_Disposition.md)
+- [重构总体架构（中文）](docs/zh/15_Breaking_Refactor_Architecture.md)
+- [重构执行计划（中文）](docs/zh/16_Breaking_Refactor_Execution_Plan.md)
+- [Memory Consolidation Stage 5.1（中文）](docs/zh/16_Memory_Consolidation_Stage_5_1.md)
+
+This commit establishes the architecture and execution baseline; it does not claim that production code has already been refactored.
 
 - [Product baseline](docs/en/00_Product_Baseline.md)
 - [Product strategy](docs/en/01_Product_Strategy.md)

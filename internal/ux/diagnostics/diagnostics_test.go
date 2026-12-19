@@ -78,7 +78,7 @@ func TestRunValidatesPrerequisitesWithoutNetworkOrWrites(t *testing.T) {
 	for _, c := range rep.Checks {
 		statuses[c.Name] = c
 	}
-	if statuses["core_database"].Status != StatusOK || !strings.Contains(statuses["core_database"].Detail, "schema_version=5") {
+	if statuses["core_database"].Status != StatusOK || !strings.Contains(statuses["core_database"].Detail, "schema_version=6") {
 		t.Fatalf("core database check = %+v", statuses["core_database"])
 	}
 	if statuses["credential_registry"].Status != StatusOK {

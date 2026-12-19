@@ -6,7 +6,7 @@ import (
 	"fmt"
 )
 
-const schemaVersion = 5
+const schemaVersion = 6
 
 var schemaMigrations = []struct {
 	version int
@@ -95,6 +95,9 @@ var schemaMigrations = []struct {
 		"ALTER TABLE memories ADD COLUMN valid_from TEXT",
 		"ALTER TABLE memories ADD COLUMN valid_until TEXT",
 	}},
+	// Version 6 is applied by migrateStatusV6 (table rebuild to widen the
+	// status CHECK constraint); its statements list is intentionally empty.
+	{version: 6, statements: nil},
 }
 
 func migrate(ctx context.Context, db *sql.DB) error {
@@ -111,6 +114,15 @@ func migrate(ctx context.Context, db *sql.DB) error {
 	}
 	for _, migration := range schemaMigrations {
 		if migration.version <= current { continue }
+		if migration.version == 6 {
+			if err := migrateStatusV6(ctx, db); err != nil {
+				return fmt.Errorf("apply core schema migration %d: %w", migration.version, err)
+			}
+			if _, err := db.ExecContext(ctx, "INSERT INTO core_schema_migrations(version, applied_at) VALUES(?, strftime('%Y-%m-%dT%H:%M:%fZ','now'))", migration.version); err != nil {
+				return fmt.Errorf("record core schema migration %d: %w", migration.version, err)
+			}
+			continue
+		}
 		tx, err := db.BeginTx(ctx, nil)
 		if err != nil { return fmt.Errorf("begin schema migration %d: %w", migration.version, err) }
 		if migration.version == 2 {

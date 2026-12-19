@@ -70,7 +70,7 @@ func TestMigrationV1ToV4AddsOperationColumns(t *testing.T) {
 			}
 			var version int
 			if err := db.QueryRow("SELECT MAX(version) FROM core_schema_migrations").Scan(&version); err != nil { t.Fatal(err) }
-			if version != 5 { t.Fatalf("schema version = %d, want 5", version) }
+			if version != 6 { t.Fatalf("schema version = %d, want 6", version) }
 
 			var fingerprint, resultID string
 			if err := db.QueryRow("SELECT fingerprint,result_object_id FROM memory_operations WHERE id='old-op'").Scan(&fingerprint,&resultID); err != nil {

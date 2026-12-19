@@ -37,8 +37,16 @@ func (s Scope) Validate() error {
 type MemoryStatus string
 
 const (
+	// MemoryCandidate is a freshly extracted Memory awaiting promotion.
+	MemoryStatusCandidate MemoryStatus = "candidate"
+	// MemoryPendingReview awaits a human/automation review decision.
+	MemoryStatusPendingReview MemoryStatus = "pending_review"
 	MemoryActive MemoryStatus = "active"
+	// MemorySuperseded was replaced by a newer fact.
+	MemoryStatusSuperseded MemoryStatus = "superseded"
 	MemoryArchived MemoryStatus = "archived"
+	// MemoryExpired passed its valid_until window.
+	MemoryStatusExpired MemoryStatus = "expired"
 	MemoryDeleted MemoryStatus = "deleted"
 )
 
@@ -92,7 +100,7 @@ func (m Memory) Validate() error {
 	if math.IsNaN(m.Importance) || math.IsInf(m.Importance, 0) || m.Importance < 0 || m.Importance > 1 { return errors.New("importance must be within [0,1]") }
 	if math.IsNaN(m.Confidence) || math.IsInf(m.Confidence, 0) || m.Confidence < 0 || m.Confidence > 1 { return errors.New("confidence must be within [0,1]") }
 	switch m.Status {
-	case MemoryActive, MemoryArchived, MemoryDeleted:
+	case MemoryStatusCandidate, MemoryStatusPendingReview, MemoryActive, MemoryStatusSuperseded, MemoryArchived, MemoryStatusExpired, MemoryDeleted:
 	default:
 		return fmt.Errorf("unsupported memory status %q", m.Status)
 	}
@@ -101,10 +109,18 @@ func (m Memory) Validate() error {
 
 func (s MemoryStatus) CanTransitionTo(target MemoryStatus) bool {
 	switch s {
+	case MemoryStatusCandidate:
+		return target == MemoryStatusCandidate || target == MemoryStatusPendingReview || target == MemoryActive || target == MemoryDeleted
+	case MemoryStatusPendingReview:
+		return target == MemoryStatusPendingReview || target == MemoryActive || target == MemoryDeleted
 	case MemoryActive:
-		return target == MemoryActive || target == MemoryArchived || target == MemoryDeleted
+		return target == MemoryActive || target == MemoryArchived || target == MemoryStatusSuperseded || target == MemoryStatusExpired || target == MemoryDeleted
+	case MemoryStatusSuperseded:
+		return target == MemoryStatusSuperseded || target == MemoryArchived || target == MemoryActive || target == MemoryDeleted
 	case MemoryArchived:
 		return target == MemoryArchived || target == MemoryActive || target == MemoryDeleted
+	case MemoryStatusExpired:
+		return target == MemoryStatusExpired || target == MemoryActive || target == MemoryArchived || target == MemoryDeleted
 	case MemoryDeleted:
 		return false
 	default:

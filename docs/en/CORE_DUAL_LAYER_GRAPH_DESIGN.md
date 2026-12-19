@@ -146,6 +146,102 @@ CREATE INDEX idx_memories_source_record ON memories(source_record_id);
 | `06_Memory_Storage_Schema.md` | add raw_records table |
 | `17_Master_Implementation_Backlog.md` | new task group CORE-RAW / CORE-GRAPH / RET-RAW |
 
+## 6.5 Asynchronous Consolidation Worker (filling the design gap)
+
+### Background: design intent vs implementation
+
+Early design (08 lifecycle, 03 cognitive architecture, EXT-008 Dreaming) positioned Consolidation as an **asynchronous/background** capability; but Stage 5.4 explicitly listed "automatic triggering" as a non-goal:
+
+```
+- Do not automatically trigger Consolidation.
+- Do not introduce cross-process task queues or distributed locks.
+- Bootstrap only provides explicit PrepareConsolidation / ExecuteConsolidationPlan / Consolidate entry points.
+- Pi Session ingestion does not automatically trigger Consolidation.
+```
+
+Result: the Consolidation application layer is complete, but the **trigger layer was never implemented** — Dreaming Extension only has proposal data structures (Proposal/Store), no worker runs it periodically. This is the design-level root cause of 0 edges in the 4,334-memory real DB.
+
+### Positioning: complementary to RelationBuilder, not overlapping
+
+| | RelationBuilder (section 3) | Async Consolidation Worker (this section) |
+|---|---|---|
+| Output | many weak edges (related_to/derived_from), graph connectivity | few strong edges (supports/contradicts/supersedes/derived_from), semantically precise |
+| Trigger | synchronous at write time (per Memory) | background periodically (e.g. every minute / every N new Memories) |
+| Decisions | pure rules, no LLM | LLM Adjudicator + optional human approval |
+| Cost | low | high (LLM calls) |
+| Role | basic graph connectivity | fact-level consolidation (merge/conflict/supersede/refine) |
+
+### Design
+
+```
+internal/consolidation/worker/worker.go (new)
+  type Worker struct {
+      service *consolidationapp.Service
+      store ports.CoreStorage
+      dreaming *dreaming.Store            // optional: reviewable proposals
+      config WorkerConfig
+  }
+  type WorkerConfig struct {
+      Interval time.Duration
+      BatchSize int
+      AutoExecute bool                    // false=proposals only (default)
+      MinConfidence float64
+      CursorKey string
+  }
+  func (w *Worker) Run(ctx) error
+  func (w *Worker) Start(ctx)
+```
+
+**Flow**:
+1. Scan new/updated Memories by persistent cursor (grouped by scope)
+2. For each candidate: `Matcher.FindSimilar` for a bounded match set
+3. `Adjudicator` produces Decision (merge/relate/conflict/supersedes/refines/noop)
+4. `Prepare` generates an immutable Plan (fingerprint, idempotency key)
+5. Branch:
+   - `AutoExecute=false` (default): write Proposal to Dreaming Store, execute after approval
+   - `AutoExecute=true`: low-risk actions auto-execute; high-risk (merge/conflict/supersedes) still require approval
+6. Advance cursor only after Plan is durably persisted (crash-safe via replay)
+
+### Reuse of existing components
+
+- `consolidationapp.Service.Prepare / ExecutePlan / ExecutePersistedPlan` — unchanged
+- `coreretrieval.Matcher` / `llmadjudicator` — unchanged
+- `dreaming.Store` — unchanged (proposal persistence only)
+- `PlanRepository` — must be configured (crash recovery)
+- Cursor persistence — reuse Checkpoint mechanism (or new `consolidation_cursor` table)
+
+### Safety boundaries
+
+- Matcher enforces scope; Executor re-validates
+- Low-confidence Decisions rejected before Core writes (existing behavior)
+- High-risk actions never auto-execute by default
+- Cursor advances only after Plan persisted
+
+### New files
+
+| File | Role |
+|---|---|
+| `internal/consolidation/worker/worker.go` + test | scanning/scheduling/cursor |
+| `internal/consolidation/worker/config.go` | config |
+| `cmd/hippora-consolidation-worker/main.go` | standalone entry (daemon/cron) |
+| `internal/config/config.go` | `ConsolidationWorkerConfig` |
+| `internal/bootstrap/orchestrator.go` | optional dependency injection |
+
+### Validation
+
+1. Unit tests: cursor, idempotent rescan, proposal generation, approval→execute, low-confidence rejection
+2. Integration: new Memory → Worker scan → Proposal → approval → edge write
+3. Real data: run one pass over 4,334 memories, count strong edges produced
+4. Regression: 25-case + LoCoMo evidence recall
+
+### Landing order (relative to v2 main flow)
+
+1. RelationBuilder + backfill (fix 0 edges first, fast win)
+2. Worker single-scan mode (no scheduler, manual trigger for validation)
+3. Worker ticker + persistent cursor
+4. Approval wiring (Dreaming Store ↔ ExecutePlan)
+5. Optional AutoExecute (only after evaluation proves safe)
+
 ## 7. Validation
 
 1. Unit tests: four edge rules, budget, idempotency, no-duplicates guarantee.
@@ -160,8 +256,9 @@ CREATE INDEX idx_memories_source_record ON memories(source_record_id);
 3. RelationBuilder (four rules + budget).
 4. cmd/core-graph-rebuild backfill.
 5. Dual-layer recall: fact path + graph expansion (now effective) + raw evidence supplement.
-6. Docs update + full evaluation.
+6. Async Consolidation Worker (section 6.5): single-scan -> ticker + cursor -> approval wiring -> optional AutoExecute.
+7. Docs update + full evaluation.
 
 ## 9. Conclusion
 
-Without tenant dimension, the optimal Core design = **dual-layer storage (raw records + structured facts) + automatically built semantic relation graph**. Edges move from "occasionally produced by Consolidation" to "built by rules at write time + backfilled", making graph expansion effective and directly improving multi_hop / open_domain recall.
+Without tenant dimension, the optimal Core design = **dual-layer storage (raw records + structured facts) + automatically built semantic relation graph + async Consolidation Worker**. Edges move from "occasionally produced by Consolidation" to "weak edges built by rules at write time + backfilled + strong edges produced periodically by a background worker", filling the never-implemented "async Consolidation" gap from the early design and making graph expansion effective for multi_hop / open_domain recall.

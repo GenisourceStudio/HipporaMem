@@ -174,6 +174,102 @@ CREATE INDEX idx_memories_source_record ON memories(source_record_id);
 | `06_Memory_Storage_Schema.md` | 增加 raw_records 表 |
 | `17_Master_Implementation_Backlog.md` | 新任务组 CORE-RAW / CORE-GRAPH / RET-RAW |
 
+## 6.5 异步 Consolidation Worker（补上设计缺口）
+
+### 背景：设计意图与实现的差距
+
+早期设计（08 生命周期、03 认知架构、EXT-008 Dreaming）把 Consolidation 定位为**异步/后台**能力；但 Stage 5.4 明确把「自动触发」列为非目标：
+
+```
+- 不自动触发 Consolidation。
+- 不引入跨进程任务队列或分布式锁。
+- Bootstrap 只提供显式 PrepareConsolidation / ExecuteConsolidationPlan / Consolidate 入口。
+- Pi Session ingestion 不会自动触发 Consolidation。
+```
+
+结果：应用层 Consolidation 能力齐备，但**触发层从未实现**——Dreaming Extension 只有建议数据结构（Proposal/Store），没有 worker 定期运行。这就是真实库 4334 条 Memory 边为 0 的设计层根因。
+
+### 定位：与 RelationBuilder 互补，不重复
+
+| | RelationBuilder（第 3 节） | 异步 Consolidation Worker（本节） |
+|---|---|---|
+| 产出 | 大量弱边（related_to/derived_from），保证连通性 | 少量强边（supports/contradicts/supersedes/derived_from），语义精确 |
+| 触发 | 写入时同步（每条 Memory） | 后台定期（如每分钟/每 N 条新 Memory） |
+| 决策 | 纯规则，无 LLM | LLM Adjudicator + 人工审批（可选） |
+| 成本 | 低 | 高（LLM 调用） |
+| 职责 | 图的基础连通 | 事实级整理（合并/冲突/取代/细化） |
+
+### 设计
+
+```
+internal/consolidation/worker.go（新）
+  type Worker struct {
+      service *consolidationapp.Service       // 现有 Prepare/ExecutePlan/Consolidate
+      store ports.CoreStorage                 // 查新 Memory（按 updated_at 游标）
+      dreaming *dreaming.Store                // 可选：产出可审查 Proposal
+      config WorkerConfig
+  }
+  type WorkerConfig struct {
+      Interval time.Duration        // 扫描周期
+      BatchSize int                 // 每次扫描条数
+      AutoExecute bool              // false=只产出 Proposal 待审批（默认）
+      MinConfidence float64         // 低于阈值不提交
+      CursorKey string              // 持久化扫描游标（复用 Checkpoint 机制）
+  }
+  func (w *Worker) Run(ctx) error   // 单次扫描；由调度器周期调用
+  func (w *Worker) Start(ctx)       // ticker 循环
+```
+
+**流程**：
+1. 按持久化游标扫描「上次之后新增/更新的 Memory」（按 scope 分组）
+2. 对每条候选 Memory：用现有 `Matcher.FindSimilar` 找有限匹配集
+3. 用现有 `Adjudicator` 产出 Decision（merge/relate/conflict/supersedes/refines/noop）
+4. `Prepare` 生成不可变 Plan（带 fingerprint、幂等键）
+5. 分流：
+   - `AutoExecute=false`（默认）：写入 Dreaming Store 作为 Proposal，人工/API 审批后 `ExecutePlan`
+   - `AutoExecute=true`：低风险动作（relate/refines/derived_from）自动执行，高风险（merge/conflict/supersedes）仍走审批
+6. 更新游标（只在 Plan 成功持久化后推进，崩溃重扫幂等）
+
+### 与现有组件的复用
+
+- `consolidationapp.Service.Prepare / ExecutePlan / ExecutePersistedPlan` —— 不改
+- `coreretrieval.Matcher` / `llmadjudicator` —— 不改
+- `dreaming.Store` —— 不改（只作为 Proposal 持久化）
+- `PlanRepository` —— 必须配置（崩溃恢复依赖持久化 Plan）
+- 游标持久化 —— 复用 Checkpoint 机制（或新建 `consolidation_cursor` 表）
+
+### 安全边界
+
+- Worker 不绕过 Scope：`Matcher` 已校验 scope，Executor 再校验
+- 低置信度 Decision 在进入 Core 前拒绝（现有行为）
+- 高风险动作默认不自动执行（人工审批）
+- 游标只在 Plan 持久化后推进，避免漏处理
+
+### 涉及文件（新增）
+
+| 文件 | 职责 |
+|---|---|
+| `internal/consolidation/worker/worker.go` + test | Worker 扫描/调度/游标 |
+| `internal/consolidation/worker/config.go` | 配置 |
+| `cmd/hippora-consolidation-worker/main.go` | 独立进程入口（可被 daemon/cron 调度）|
+| `internal/config/config.go` | `ConsolidationWorkerConfig` |
+| `internal/bootstrap/orchestrator.go` | 可选：注入 Worker 依赖 |
+
+### 验证
+
+1. 单测：扫描游标、幂等重扫、Proposal 生成、审批后执行、低置信度拒绝
+2. 集成：新 Memory → Worker 扫描 → Proposal → 审批 → 边写入
+3. 真实数据：用 4334 条跑一轮，观察产出多少强边（预期少量但高质量）
+4. 回归：25 条标注 + LoCoMo evidence recall
+
+### 落地顺序（与 v2 主流程的关系）
+
+1. RelationBuilder + 回填（先解决 0 边，见效快）
+2. Worker 单次扫描模式（无调度，手动触发验证）
+3. Worker ticker + 游标持久化
+4. 审批流程接线（Dreaming Store ↔ ExecutePlan）
+5. 可选 AutoExecute（仅在评测证明安全后开启）
+
 ## 7. 验证计划
 
 1. **单测**：边构建四条规则、预算、幂等、不建 duplicates
@@ -188,8 +284,9 @@ CREATE INDEX idx_memories_source_record ON memories(source_record_id);
 3. RelationBuilder（四条规则 + 预算）
 4. cmd/core-graph-rebuild 回填存量
 5. 双层召回：事实路 + 图扩展（现在有效）+ 原始证据补充
-6. 文档更新 + 全量评测
+6. 异步 Consolidation Worker（第 6.5 节）：单次扫描 → ticker + 游标 → 审批接线 → 可选 AutoExecute
+7. 文档更新 + 全量评测
 
 ## 9. 结论
 
-去掉租户后，Core 核心最优方案 = **双层存储（原始记录 + 结构化事实）+ 自动构建的语义关系图**。边从"靠 Consolidation 偶然产生"变成"写入时按规则自动建 + 存量回填"，让图扩展真正生效，直接提升 multi_hop / open_domain 召回。
+去掉租户后，Core 核心最优方案 = **双层存储（原始记录 + 结构化事实）+ 自动构建的语义关系图 + 异步 Consolidation Worker**。边从"靠 Consolidation 偶然产生"变成"写入时按规则自动建弱边 + 存量回填 + 后台 Worker 定期产出强边"，补齐了早期设计里"异步 Consolidation"从未落地的缺口，让图扩展真正生效，直接提升 multi_hop / open_domain 召回。

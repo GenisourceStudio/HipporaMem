@@ -34,6 +34,14 @@ type explainResult struct {
 	HitAtTopK    bool         `json:"hit_at_top_k"`
 	GoldRanks    []int        `json:"gold_ranks"` // 1-based rank per gold evidence at explain_top; 0 = absent
 	Top          []explainHit `json:"top,omitempty"`
+	// QA is populated when -qa is given: the single-question QA accuracy path.
+	QA *explainQA `json:"qa,omitempty"`
+}
+
+type explainQA struct {
+	Predicted string  `json:"predicted"`
+	Correct   bool    `json:"correct"`
+	Accuracy  float64 `json:"accuracy"` // 1 or 0 for this one question
 }
 
 type explainHit struct {
@@ -49,7 +57,7 @@ type explainHit struct {
 // vector route), runs the question, and reports where the gold evidence
 // dia_ids rank. It answers "was this question's evidence recalled, and at
 // what rank?" without needing a full eval run.
-func runExplain(ctx context.Context, dataset, sample, question string, topK, depth int, vector, embedModel, embedURL string, asJSON bool) error {
+func runExplain(ctx context.Context, dataset, sample, question string, topK, depth int, vector, embedModel, embedURL string, asJSON bool, qa locomocore.QACompleter) error {
 	convs, err := eval.LoadLoCoMo(dataset, false)
 	if err != nil {
 		return err
@@ -171,9 +179,22 @@ func runExplain(ctx context.Context, dataset, sample, question string, topK, dep
 		}
 	}
 
+	var qaOut *explainQA
+	if qa != nil {
+		one := *targetConv
+		one.QA = []eval.LoCoMoQA{*target}
+		rep, err := locomocore.EvaluateQAWithOptions(ctx, retrieval, qa, one, locomocore.ContextOptions{TopK: topK})
+		if err != nil {
+			return err
+		}
+		if len(rep.Questions) == 1 {
+			qaOut = &explainQA{Predicted: rep.Questions[0].Predicted, Correct: rep.Questions[0].Correct, Accuracy: rep.Accuracy}
+		}
+	}
+
 	if asJSON {
 		out := explainResult{SampleID: targetConv.SampleID, Question: target.Question, Category: eval.LoCoMoCategoryName(target.Category),
-			Answer: target.Answer, GoldEvidence: gold, TopK: topK, Depth: top, HitAtTopK: hitAtTopK, GoldRanks: ranks}
+			Answer: target.Answer, GoldEvidence: gold, TopK: topK, Depth: top, HitAtTopK: hitAtTopK, GoldRanks: ranks, QA: qaOut}
 		for i, it := range res.Items {
 			if i >= 20 {
 				break
@@ -192,6 +213,9 @@ func runExplain(ctx context.Context, dataset, sample, question string, topK, dep
 	fmt.Printf("answer:   %s\n", target.Answer)
 	fmt.Printf("gold evidence: %v\n", gold)
 	fmt.Printf("rank at depth %d: %v (hit at top-%d: %v)\n", top, ranks, topK, hitAtTopK)
+	if qaOut != nil {
+		fmt.Printf("\nQA: correct=%v accuracy=%.2f\npredicted: %s\n", qaOut.Correct, qaOut.Accuracy, qaOut.Predicted)
+	}
 	fmt.Printf("\ntop %d results:\n", min(20, len(res.Items)))
 	for i, it := range res.Items {
 		if i >= 20 {

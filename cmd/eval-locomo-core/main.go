@@ -61,7 +61,22 @@ func main() {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
 	defer cancel()
 	if *explainQuestion != "" {
-		if err := runExplain(ctx, *dataset, *sample, *explainQuestion, *topK, *explainTop, *vector, *embedModel, *embedURL, *explainJSON); err != nil {
+		var qac locomocore.QACompleter
+		if *qa {
+			var token string
+			if t := os.Getenv(*llmTokenEnv); t != "" {
+				token = t
+			}
+			client := llm.New(llm.Options{BaseURL: *llmURL, Token: token, Model: *llmModel, Timeout: 120 * time.Second, MaxRetries: 1})
+			qac = locomocore.LLMQA{Complete: func(ctx context.Context, system, prompt string, maxTokens int) (string, error) {
+				res, err := client.CompleteNoThinking(ctx, system, []llm.Message{{Role: "user", Content: prompt}}, maxTokens)
+				if err != nil {
+					return "", err
+				}
+				return res.Text, nil
+			}}
+		}
+		if err := runExplain(ctx, *dataset, *sample, *explainQuestion, *topK, *explainTop, *vector, *embedModel, *embedURL, *explainJSON, qac); err != nil {
 			fmt.Fprintln(os.Stderr, "eval-locomo-core:", err)
 			os.Exit(1)
 		}

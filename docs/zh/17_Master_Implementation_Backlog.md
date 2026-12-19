@@ -262,6 +262,8 @@
 
 **Core 重构方案（未实现，用户决策变更）：** `docs/zh/CORE_DUAL_LAYER_GRAPH_DESIGN.md`（当前有效版，先不做租户）— 双层存储（Raw Record + Structured Fact）+ 自动边构建（derived_from/related_to 四类规则 + 存量回填）；SaaS 多租户方案 `docs/zh/CORE_DUAL_LAYER_SAAS_DESIGN.md` 留待后续阶段。
 
+**遗漏功能审计（2026-12-20）：** `docs/zh/IMPLEMENTATION_GAPS_AUDIT.md` — 对照早期设计发现 6 类「有意图但未接线」能力（去重/冲突、生命周期状态、衰减过期、记忆强化、索引维护、离线编排），建议统一实现 Background Worker 补齐后台平面。
+
 ## 12. Backlog 治理
 
 Backlog ID 表示可独立验收的交付结果，Stage 表示实施批次；一个 Stage 可以完成多个 ID，一个 ID 也可以跨多个 Stage，但必须在关闭时满足完整验收条件。每个 Stage 声明处理的 Backlog IDs；完成后更新状态、Commit、CI、测试证据和真实环境限制。已完成项保留历史；范围变化时标记 Superseded 并关联替代 ID。新增任务前先检查是否属于既有任务的验收补充。中英文版本同步更新。本文件是任务状态唯一权威来源。

@@ -5,6 +5,15 @@
 //
 // Optional: -vector=ollama (or lexvec) adds the Core Vector Route on top of
 // the FTS5 route to measure semantic retrieval.
+//
+// Explain one question (reproduce its evidence-recall verdict):
+//
+//	eval-locomo-core -explain-question "What would Caroline\'s political leaning likely be?" \
+//	  -sample conv-26 -top-k 20 -explain-top 200 -vector ollama
+//
+// Prints the gold evidence dia_ids, their ranks at the requested depth (0 =
+// absent), whether the evidence was hit at top-k, and the top-20 results.
+// Add -explain-json for machine-readable output.
 package main
 
 import (
@@ -44,11 +53,20 @@ func main() {
 	llmURL := flag.String("llm-base-url", "http://127.0.0.1:3425", "Gateway LLM base URL for -qa")
 	llmModel := flag.String("llm-model", "auto/deepseek-v4.1-flash", "Gateway LLM model for -qa")
 	llmTokenEnv := flag.String("llm-token-env", "HIPPORA_GATEWAY_TOKEN", "env var holding the Gateway token for -qa")
+	explainQuestion := flag.String("explain-question", "", "explain one LoCoMo question: seed, retrieve, and print dia_id ranks + gold evidence hit")
+	explainTop := flag.Int("explain-top", 200, "with -explain-question: retrieval depth to search for the gold evidence")
+	explainJSON := flag.Bool("explain-json", false, "with -explain-question: print machine-readable JSON")
 	flag.Parse()
 	evidenceMultiQueryFlag = *evidenceMultiQuery
-
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
 	defer cancel()
+	if *explainQuestion != "" {
+		if err := runExplain(ctx, *dataset, *sample, *explainQuestion, *topK, *explainTop, *vector, *embedModel, *embedURL, *explainJSON); err != nil {
+			fmt.Fprintln(os.Stderr, "eval-locomo-core:", err)
+			os.Exit(1)
+		}
+		return
+	}
 	report, err := run(ctx, *dataset, *sample, *topK, *vector, *embedModel, *embedURL)
 	if err == nil && *qa {
 		var qac locomocore.QACompleter

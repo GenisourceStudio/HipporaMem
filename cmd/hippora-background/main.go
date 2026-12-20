@@ -82,7 +82,6 @@ func main() {
 		Store: store, Cursor: store, Memories: memories,
 		Dreaming:    sqlitedreaming.Open(store.SQLHandle()),
 		IndexRunner: sqlitecore.NewIndexRunner(store),
-		Reinforcer:  &worker.AccessReinforcer{Memories: memories, Store: store, MinAccessCount: 3},
 		Logger:      slog.New(slog.NewTextHandler(os.Stderr, nil)),
 	}
 	tasks := make([]worker.Task, 0)
@@ -103,9 +102,10 @@ func main() {
 		globals = append(globals, &worker.IndexTask{})
 	}
 	w := worker.New(worker.Config{Interval: *interval, BatchSize: *batch}, env, tasks, globals)
-	if enabled.Reinforce {
-		w = w.WithLowFrequencyTasks(&worker.ReinforceTask{})
-	}
+	// NOTE: access_count-based reinforcement was rejected (no open-source
+	// precedent; self-reinforcing). ReinforceTask exists but stays disabled
+	// until an evidence-based (external signal) Reinforcer is supplied.
+	_ = enabled.Reinforce
 
 	if *once {
 		outs, err := w.RunOnce(ctx)

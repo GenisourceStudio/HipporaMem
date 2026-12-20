@@ -282,6 +282,8 @@
 
 ## 12. Backlog 治理
 
+**决策（2026-12-21）：** 不做 `access_count` 强化（检索命中 → access_count++ → confidence）。依据：Mem0/Letta/LangMem 无同类设计；Graphiti episode_mentions 是静态语料信号。已移除 AccessReinforcer 及 CLI 接线，ReinforceTask 接口保留但默认禁用。
+
 > **方案评审约定（2026-12-20 起）：** 任何设计/方案在整理前，必须先调研同类开源项目（Mem0、Zep/Graphiti、Letta、LangMem、Mnemon 等）是否有类似设计，并在方案中明确写出「设计依据」：参照了谁、没参照谁、为什么（引用源码/文档链接）。没有调研依据的方案不进入实施。
 
 

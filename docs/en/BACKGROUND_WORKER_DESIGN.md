@@ -95,9 +95,14 @@ Tasks do not write Core directly (except low-risk auto tasks); they return Outco
 - FTS: `AuditIntegrity` orphan/count drift → `RebuildFTS`
 - reuse `vectorroute.Rebuild` / `sqlitecore.RebuildFTS`
 
-### 4.6 ReinforceTask
-- low frequency: access_count delta → `memoryconfidence.Update`, batched, threshold to avoid write amplification
-- reuse `internal/memoryconfidence/update.go`
+### 4.6 ReinforceTask (gap 4) — access_count approach rejected (2026-12-21)
+
+**Decision: no "retrieval hit -> access_count++ -> confidence reinforcement".** The `ReinforceTask`/`Reinforcer` interfaces stay but are disabled by default until an external, evidence-based Reinforcer exists.
+
+**Research basis**: Mem0 OSS has no access_count (scoring = semantic+BM25+entity boost); Letta/LangMem have no memory-level access counter; Graphiti `episode_mentions` is a static corpus signal built at write time (`Episodic-MENTIONS->Entity` count), not a retrieval-hit count.
+**Why rejected**: access counting feeds system output back into ranking (sort -> count -> sort) and is self-reinforcing; also no open-source precedent.
+
+- If "importance reranking" is wanted later: prefer Graphiti-style static mention-count (we already have edges to count) or a cross-encoder, not access count.
 
 ### 4.7 Approval model
 

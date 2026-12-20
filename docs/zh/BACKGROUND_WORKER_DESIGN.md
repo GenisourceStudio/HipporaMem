@@ -141,12 +141,14 @@ type Outcome struct {
 - 产出：直接修复（低风险）+ operation 记录
 - 复用：`vectorroute.Rebuild`、`sqlitecore.RebuildFTS`
 
-### 4.6 ReinforceTask（缺口 4）
+### 4.6 ReinforceTask（缺口 4）— access_count 方案已否决（2026-12-21）
 
-- GlobalTask，低频（如每 N tick）
-- 处理：统计 `access_count` 增量 → `memoryconfidence.Update` 更新 confidence
-- 防写放大：只在增量超过阈值时更新，批量处理
-- 复用：`internal/memoryconfidence/update.go`（不改）
+**决定：不做「检索命中 → access_count++ → confidence 强化」。** 接口 `ReinforceTask` / `Reinforcer` 保留但默认禁用，等有外部证据型 Reinforcer 再接。
+
+**调研依据**（按方案评审约定）：Mem0 OSS 无 access_count（scoring 只有 semantic+BM25+entity boost）；Letta / LangMem 无记忆级访问计数；Graphiti `episode_mentions` 是写入时建立的静态语料信号（`Episodic-MENTIONS->Entity` 计数），不是检索命中计数。
+**否决理由**：访问计数把系统输出当输入（排序→计数→排序）会自我强化；同时没有开源先例可参照。
+
+- 若未来要做「重要度重排」：优先考虑 Graphiti 的静态 mention-count（我们已有边可统计）或 cross-encoder，而不是访问计数。
 
 ### 4.7 Outcome 审批模型
 

@@ -283,6 +283,8 @@ Schema versions: 6->7->8->9 (schemaVersion 9). go test ./... green.
 
 ## 12. Backlog Governance
 
+**Decision (2026-12-21):** do NOT implement `access_count` reinforcement (retrieval hit -> access_count++ -> confidence). Basis: Mem0/Letta/LangMem have no such design; Graphiti episode_mentions is a static corpus signal. AccessReinforcer + CLI wiring removed; ReinforceTask interface kept but disabled by default.
+
 > **Design review convention (from 2026-12-20):** before drafting any design/proposal, first survey comparable open-source projects (Mem0, Zep/Graphiti, Letta, LangMem, Mnemon, ...) for similar designs, and state the "design basis" explicitly in the proposal: who was referenced, who was not, and why (with source/doc links). A proposal without research evidence does not enter implementation.
 
 

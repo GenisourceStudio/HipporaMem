@@ -14,6 +14,7 @@ import (
 
 	"hippora/internal/adapters/sqlitecore"
 	"hippora/internal/adapters/sqlitedreaming"
+	"hippora/internal/consolidation/adapters/sqliteplan"
 	"hippora/internal/extensions/dreaming"
 )
 
@@ -24,6 +25,9 @@ func main() {
 	reject := flag.String("reject", "", "reject a proposal by id")
 	show := flag.String("show", "", "show one proposal")
 	note := flag.String("note", "", "optional reviewer note")
+	listPlansFlag := flag.Bool("list-plans", false, "list consolidation plans")
+	approvePlanFlag := flag.String("approve-plan", "", "approve a consolidation plan by id")
+	executePlanFlag := flag.String("execute-plan", "", "execute an approved consolidation plan by id")
 	flag.Parse()
 	if *db == "" {
 		fmt.Fprintln(os.Stderr, "hippora-review: -db is required")
@@ -37,8 +41,29 @@ func main() {
 	}
 	defer core.Close()
 	store := sqlitedreaming.Open(core.SQLHandle())
+	planRepo, err := sqliteplan.Open(ctx, *db)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+	defer planRepo.Close()
 
 	switch {
+	case *listPlansFlag:
+		if err := listPlans(ctx, planRepo); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+	case *approvePlanFlag != "":
+		if err := approvePlan(ctx, planRepo, *approvePlanFlag); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+	case *executePlanFlag != "":
+		if err := executePlan(ctx, core, planRepo, *executePlanFlag); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
 	case *list:
 		ps, err := store.List(ctx, dreaming.StatusProposed)
 		if err != nil {

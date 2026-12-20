@@ -47,3 +47,28 @@ core_server:
     enabled: true
     base_url: "http://127.0.0.1:8765"
     timeout_seconds: 60
+
+# Unified Background Worker (background plane: lifecycle / expire / decay / index
+# maintenance, opt-in dedup / conflict / consolidation proposals).
+# Optional in-process runner in hippora-core (when enabled) or standalone
+# `hippora-background -config <file>`.
+background_worker:
+  enabled: false
+  interval: "1m"
+  batch_size: 100
+  tasks:
+    lifecycle: true
+    index: true
+    expire: true
+    decay: true
+    dedup: false
+    conflict: false
+    consolidation: false
+  decay:
+    half_life_days: 30
+    floor: 0.05
+    grace_days: 7
+  consolidation:
+    require_approval: true
+    min_confidence: 0.7
+    match_limit: 10

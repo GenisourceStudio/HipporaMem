@@ -25,6 +25,40 @@ type Config struct {
 	// Summary controls background distillation triggers (SoMem dual-threshold).
 	Summary SummaryConfig `yaml:"summary"`
 	CoreServer CoreServerConfig `yaml:"core_server"`
+	BackgroundWorker BackgroundWorkerConfig `yaml:"background_worker"`
+}
+
+// BackgroundWorkerConfig opts into the unified Background Worker (background
+// plane: dedup / conflict / consolidation / lifecycle / index maintenance).
+type BackgroundWorkerConfig struct {
+	Enabled bool `yaml:"enabled"`
+	Interval time.Duration `yaml:"interval"`
+	BatchSize int `yaml:"batch_size"`
+	Tasks WorkerTasksConfig `yaml:"tasks"`
+	Decay WorkerDecayConfig `yaml:"decay"`
+	Consolidation WorkerConsolidationConfig `yaml:"consolidation"`
+}
+
+type WorkerTasksConfig struct {
+	Dedup bool `yaml:"dedup"`
+	Conflict bool `yaml:"conflict"`
+	Consolidation bool `yaml:"consolidation"`
+	Lifecycle bool `yaml:"lifecycle"`
+	Index bool `yaml:"index"`
+	Expire bool `yaml:"expire"`
+	Decay bool `yaml:"decay"`
+}
+
+type WorkerDecayConfig struct {
+	HalfLifeDays float64 `yaml:"half_life_days"`
+	Floor float64 `yaml:"floor"`
+	GraceDays float64 `yaml:"grace_days"`
+}
+
+type WorkerConsolidationConfig struct {
+	RequireApproval bool `yaml:"require_approval"`
+	MinConfidence float64 `yaml:"min_confidence"`
+	MatchLimit int `yaml:"match_limit"`
 }
 
 // CoreServerConfig controls the explicitly opt-in, standalone Core HTTP and MCP runtimes.
@@ -135,6 +169,12 @@ func Default() Config {
 			TokenThreshold: 15000,
 			IdleAfter:      time.Hour,
 			CheckInterval:  time.Minute,
+		},
+		BackgroundWorker: BackgroundWorkerConfig{
+			Enabled: false, Interval: time.Minute, BatchSize: 100,
+			Tasks: WorkerTasksConfig{Lifecycle: true, Index: true, Expire: true, Decay: true},
+			Decay: WorkerDecayConfig{HalfLifeDays: 30, Floor: 0.05, GraceDays: 7},
+			Consolidation: WorkerConsolidationConfig{RequireApproval: true, MinConfidence: 0.7, MatchLimit: 10},
 		},
 	}
 }

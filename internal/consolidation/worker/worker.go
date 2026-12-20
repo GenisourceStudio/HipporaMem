@@ -50,9 +50,10 @@ func (w *Worker) WithLowFrequencyTasks(tasks ...GlobalTask) *Worker {
 	return w
 }
 
-// RunOnce executes one full tick: scan Memories after the cursor, run each
-// Task on them, run global tasks, then persist the advanced cursor (only
-// after the per-item outcomes succeeded, so a crash re-scans the same page).
+// RunOnce executes one full tick with per-task cursors (worker_cursor rows
+// named "task:<name>"). Each Task scans Memories after its own cursor and
+// advances its own cursor after every processed page; a failure in one task no
+// longer blocks the others. Global tasks run once per tick.
 func (w *Worker) RunOnce(ctx context.Context) ([]Outcome, error) {
 	if w == nil || w.env.Store == nil {
 		return nil, errors.New("background worker is not configured")
@@ -60,18 +61,48 @@ func (w *Worker) RunOnce(ctx context.Context) ([]Outcome, error) {
 	if w.env.Cursor == nil {
 		return nil, errors.New("background worker cursor store is not configured")
 	}
-	cursorName := "background"
+	outcomes := make([]Outcome, 0)
+	var errs []error
+	for _, task := range w.tasks {
+		outs, err := w.runTask(ctx, task)
+		outcomes = append(outcomes, outs...)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("task %s: %w", task.Name(), err))
+		}
+	}
+	for _, task := range w.globalTasks {
+		outs, err := task.Run(ctx, w.env)
+		outcomes = append(outcomes, outs...)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("global task %s: %w", task.Name(), err))
+		}
+	}
+	w.tick++
+	if len(w.lowFreq) > 0 && w.tick%10 == 0 {
+		for _, task := range w.lowFreq {
+			outs, err := task.Run(ctx, w.env)
+			outcomes = append(outcomes, outs...)
+			if err != nil {
+				errs = append(errs, fmt.Errorf("low-frequency task %s: %w", task.Name(), err))
+			}
+		}
+	}
+	return outcomes, errors.Join(errs...)
+}
+
+// runTask scans Memories after task's cursor and calls ProcessNew for each.
+// The cursor is advanced per page only after every Memory of the page was
+// processed (crash re-scans the page; idempotent task logic prevents duplicates).
+func (w *Worker) runTask(ctx context.Context, task Task) ([]Outcome, error) {
+	cursorName := "task:" + task.Name()
 	afterUpdatedAt, afterID := "", domain.MemoryID("")
 	if raw, err := w.env.Cursor.GetWorkerCursor(ctx, cursorName); err == nil && raw != "" {
-		// Legacy cursor (bare memory id): reset to scan from the beginning
-		// once, because the old lexicographic id cursor could miss new ids.
 		if c, ok := decodeWorkerCursor(raw); ok {
 			afterUpdatedAt, afterID = c.UpdatedAt, domain.MemoryID(c.ID)
 		}
 	} else if err != nil {
 		return nil, err
 	}
-
 	outcomes := make([]Outcome, 0)
 	lastUpdatedAt, lastID := afterUpdatedAt, afterID
 	for {
@@ -84,36 +115,18 @@ func (w *Worker) RunOnce(ctx context.Context) ([]Outcome, error) {
 		}
 		for i := range page {
 			m := page[i]
-			for _, task := range w.tasks {
-				outs, err := task.ProcessNew(ctx, m, w.env)
-				if err != nil {
-					return outcomes, fmt.Errorf("task %s on memory %s: %w", task.Name(), m.ID, err)
-				}
-				outcomes = append(outcomes, outs...)
+			outs, err := task.ProcessNew(ctx, m, w.env)
+			if err != nil {
+				w.advance(cursorName, lastUpdatedAt, lastID)
+				return outcomes, fmt.Errorf("memory %s: %w", m.ID, err)
 			}
+			outcomes = append(outcomes, outs...)
 			lastUpdatedAt, lastID = formatWorkerUpdatedAt(m.UpdatedAt), m.ID
 			afterUpdatedAt, afterID = lastUpdatedAt, lastID
 		}
 		w.advance(cursorName, lastUpdatedAt, lastID)
 		if len(page) < w.cfg.BatchSize {
 			break
-		}
-	}
-	for _, task := range w.globalTasks {
-		outs, err := task.Run(ctx, w.env)
-		if err != nil {
-			return outcomes, fmt.Errorf("global task %s: %w", task.Name(), err)
-		}
-		outcomes = append(outcomes, outs...)
-	}
-	w.tick++
-	if len(w.lowFreq) > 0 && w.tick%10 == 0 {
-		for _, task := range w.lowFreq {
-			outs, err := task.Run(ctx, w.env)
-			if err != nil {
-				return outcomes, fmt.Errorf("low-frequency task %s: %w", task.Name(), err)
-			}
-			outcomes = append(outcomes, outs...)
 		}
 	}
 	return outcomes, nil
@@ -162,10 +175,14 @@ func (w *Worker) Start(ctx context.Context) error {
 	ticker := time.NewTicker(w.cfg.Interval)
 	defer ticker.Stop()
 	for {
-		if _, err := w.RunOnce(ctx); err != nil {
+		outs, err := w.RunOnce(ctx)
+		if err != nil {
 			if w.env.Logger != nil {
 				w.env.Logger.Error("background worker tick failed", "err", err)
 			}
+		}
+		if w.env.Logger != nil && len(outs) > 0 {
+			w.env.Logger.Info("background worker tick", "outcomes", len(outs))
 		}
 		select {
 		case <-ctx.Done():

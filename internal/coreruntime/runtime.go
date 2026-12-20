@@ -7,11 +7,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"hippora/internal/adapters/sqlitecore"
 	"hippora/internal/adapters/sqlitevector"
 	"hippora/internal/application"
 	agentruntime "hippora/internal/agent/runtime"
+	"hippora/internal/consolidation/worker"
 	coreapp "hippora/internal/core/application"
 	"hippora/internal/core/domain"
 	"hippora/internal/core/ports"
@@ -24,6 +26,8 @@ type Runtime struct {
 	memories *coreapp.MemoryService
 	retrieval *coreapp.RetrievalService
 	vectorIndex *sqlitevector.Index
+	worker *worker.Worker
+	workerCancel context.CancelFunc
 }
 
 var _ = sqlitevector.Index{}
@@ -40,6 +44,19 @@ type Options struct {
 	Vector VectorOptions
 	// IntentWeighting enables intent-weighted RRF (opt-in; default unchanged).
 	IntentWeighting bool
+	// BackgroundWorker optionally runs the unified Background Worker in-process.
+	BackgroundWorker BackgroundWorkerOptions
+}
+
+// BackgroundWorkerOptions configures the in-process Background Worker.
+type BackgroundWorkerOptions struct {
+	Enabled bool
+	Interval time.Duration
+	BatchSize int
+	Tasks worker.TaskConfig
+	DecayHalfLifeDays float64
+	DecayFloor float64
+	DecayGraceDays float64
 }
 
 // Open initializes the Core schema and builds the canonical FTS5-backed
@@ -88,12 +105,23 @@ func OpenWithOptions(ctx context.Context, databasePath string, options Options) 
 	if vectorRoute != nil {
 		if idx, ok := vectorRoute.(ports.MemoryVectorIndexer); ok { memoryOptions = append(memoryOptions, idx) }
 	}
-	return &Runtime{
+	memories := coreapp.NewMemoryService(store, nil, memoryOptions...)
+	// Background Worker design: automatic weak-edge builder at write time.
+	rb := coreapp.NewRelationBuilder(store, nil, coreapp.DefaultRelationBuilderConfig()).
+		WithFacetSearch(store).WithSourceRecordLookup(store)
+	if va, ok := vectorRoute.(interface{ Embedder() ports.VectorEmbedder }); ok && va.Embedder() != nil {
+		emb := va.Embedder()
+		rb.WithEmbedder(func(ctx context.Context, text string) (ports.Vector, error) { return emb.Embed(ctx, text) })
+	}
+	memories.WithRelationBuilder(rb)
+	rt := &Runtime{
 		store: store,
-		memories: coreapp.NewMemoryService(store, nil, memoryOptions...),
+		memories: memories,
 		retrieval: retrieval,
 		vectorIndex: vectorIndex,
-	}, nil
+	}
+	if options.BackgroundWorker.Enabled { rt.worker = buildBackgroundWorker(store, memories, options.BackgroundWorker) }
+	return rt, nil
 }
 
 func (r *Runtime) CreateMemory(ctx context.Context, input coreapp.CreateMemoryInput) (coreapp.MemoryResult, error) {
@@ -140,6 +168,8 @@ func (r *Runtime) IngestEvent(context.Context, application.IngestEventInput) (ap
 
 func (r *Runtime) Close() error {
 	if r == nil || r.store == nil { return nil }
+	if r.workerCancel != nil { r.workerCancel(); r.workerCancel = nil }
+	r.worker = nil
 	store := r.store
 	r.store = nil
 	r.memories = nil

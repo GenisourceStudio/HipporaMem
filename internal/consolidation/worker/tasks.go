@@ -10,6 +10,7 @@ import (
 
 	"hippora/internal/core/domain"
 	"hippora/internal/extensions/dreaming"
+	"hippora/internal/extensions/evidence"
 	"hippora/internal/memoryintel"
 )
 
@@ -75,7 +76,10 @@ func (t *DedupTask) minScore() float64 {
 // --- ConflictTask ----------------------------------------------------------
 
 // ConflictTask runs memoryintel.DetectConflicts over a new Memory and its
-// same-scope neighbours (no evidence records available here → records nil).
+// same-scope neighbours. When an EvidenceSource is configured, the evidence
+// records it returns are passed to DetectConflicts so that evidence-backed
+// conflicts (and both sides' supporting/contradicting evidence) are preserved
+// in the reviewable Conflict.
 type ConflictTask struct{}
 
 func (t *ConflictTask) Name() string { return "conflict" }
@@ -91,17 +95,26 @@ func (t *ConflictTask) ProcessNew(ctx context.Context, m domain.Memory, env Env)
 		return nil, err
 	}
 	pool := append([]domain.Memory{m}, neighbours...)
-	conflicts, err := memoryintel.DetectConflicts(pool, nil)
+	var records []evidence.Record
+	if env.Evidence != nil {
+		records, err = env.Evidence.RecordsFor(ctx, pool)
+		if err != nil {
+			return nil, fmt.Errorf("build evidence records: %w", err)
+		}
+	}
+	conflicts, err := memoryintel.DetectConflicts(pool, records)
 	if err != nil {
 		return nil, err
 	}
 	out := make([]Outcome, 0, len(conflicts))
-	for i, c := range conflicts {
+	for _, c := range conflicts {
+		pair := []string{string(c.Left.Memory.ID), string(c.Right.Memory.ID)}
+		sort.Strings(pair)
 		p := dreaming.Proposal{
-			ID:      "conflict-" + shortHash(fmt.Sprintf("%s|%s|%d", m.ID, c.ID, i)),
+			ID:      "conflict-" + shortHash(pair[0]+"|"+pair[1]),
 			ScopeID: m.Scope.ID + string(m.Scope.Type),
-			Kind:    "refine", TargetIDs: []string{string(m.ID)},
-			Rationale: fmt.Sprintf("possible conflict with %s", c.ID),
+			Kind:    "refine", TargetIDs: pair,
+			Rationale: fmt.Sprintf("possible conflict (%s): %s", c.Reason, c.ID),
 		}
 		_ = env.Dreaming.Propose(ctx, p)
 		out = append(out, Outcome{Kind: OutcomeProposalCreated, TargetID: string(m.ID), Detail: p.ID})

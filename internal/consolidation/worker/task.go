@@ -13,6 +13,7 @@ import (
 	"hippora/internal/core/domain"
 	"hippora/internal/core/ports"
 	"hippora/internal/extensions/dreaming"
+	"hippora/internal/extensions/evidence"
 )
 
 // OutcomeKind classifies a task outcome.
@@ -45,6 +46,13 @@ type Env struct {
 	Logger        *slog.Logger
 	IndexRunner   IndexRunner   // optional; nil = IndexTask no-op
 	Reinforcer    Reinforcer    // optional; nil = ReinforceTask no-op
+	Evidence      EvidenceSource // optional; nil = ConflictTask passes no evidence records
+}
+
+// EvidenceSource builds the evidence.Record set for a group of Memories
+// (e.g. from their SourceRefs). Used by ConflictTask.
+type EvidenceSource interface {
+	RecordsFor(ctx context.Context, memories []domain.Memory) ([]evidence.Record, error)
 }
 
 // IndexRunner checks derived-index drift and repairs it (sqlitecore/FTS adapter).
@@ -92,6 +100,8 @@ type TaskConfig struct {
 	Lifecycle     bool
 	Index         bool
 	Reinforce     bool
+	Decay         bool
+	Expire        bool
 }
 
 // DefaultTaskConfig enables the low-risk tasks only (high-risk proposal tasks

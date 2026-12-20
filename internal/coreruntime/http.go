@@ -12,7 +12,7 @@ func OpenHTTPWithOptions(ctx context.Context,databasePath,registryPath string,lo
  if logger==nil{logger=slog.Default()}
  authorizer,err:=httpapi.NewReloadingFileAuthorizer(registryPath);if err!=nil{return nil,nil,err}
  runtime,err:=OpenWithOptions(ctx,databasePath,options);if err!=nil{return nil,nil,err}
- runtimeCtx,cancel:=context.WithCancel(ctx);done:=make(chan struct{})
+ runtimeCtx,cancel:=context.WithCancel(ctx);runtime.startBackgroundWorker(runtimeCtx);done:=make(chan struct{})
  go func(){defer close(done);if err:=authorizer.Run(runtimeCtx,credentialRegistryRefreshInterval,func(refreshErr error){if refreshErr!=nil{logger.Warn("credential registry refresh failed; Core HTTP authentication is disabled until a valid registry is loaded","error",refreshErr)}else{logger.Info("credential registry refreshed; Core HTTP authentication is available")}});err!=nil{logger.Error("credential registry refresh loop stopped","error",err)}}()
  handler:=httpapi.NewCore(runtime,authorizer,logger);var once sync.Once;var closeErr error
  closeRuntime:=func()error{once.Do(func(){cancel();<-done;closeErr=runtime.Close()});return closeErr}

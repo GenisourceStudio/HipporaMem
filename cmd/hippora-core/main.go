@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"hippora/internal/adapters/crossencoder"
+	bworker "hippora/internal/consolidation/worker"
 	"hippora/internal/config"
 	"hippora/internal/coreruntime"
 	"hippora/internal/core/ports"
@@ -58,6 +59,18 @@ func main() {
 		logger.Info("vector retrieval route enabled", "provider", cfg.Embedding.Provider, "model", cfg.Embedding.Model)
 	}
 	if cfg.CoreServer.IntentWeighting { runtimeOptions.IntentWeighting = true; logger.Info("intent-weighted RRF enabled") }
+	if cfg.BackgroundWorker.Enabled {
+		bw := cfg.BackgroundWorker
+		runtimeOptions.BackgroundWorker = coreruntime.BackgroundWorkerOptions{
+			Enabled: true, Interval: bw.Interval, BatchSize: bw.BatchSize,
+			Tasks: bworker.TaskConfig{
+				Dedup: bw.Tasks.Dedup, Conflict: bw.Tasks.Conflict, Consolidation: bw.Tasks.Consolidation,
+				Lifecycle: bw.Tasks.Lifecycle, Index: bw.Tasks.Index, Expire: bw.Tasks.Expire, Decay: bw.Tasks.Decay,
+			},
+			DecayHalfLifeDays: bw.Decay.HalfLifeDays, DecayFloor: bw.Decay.Floor, DecayGraceDays: bw.Decay.GraceDays,
+		}
+		logger.Info("background worker enabled", "interval", bw.Interval.String())
+	}
 	// OpenHTTP validates credentials before opening storage or binding a socket.
 	handler, closeRuntime, err := coreruntime.OpenHTTPWithOptions(context.Background(), cfg.CoreServer.DBPath, cfg.CoreServer.CredentialRegistryPath, logger, runtimeOptions)
 	if err != nil {

@@ -49,7 +49,7 @@ func TestWorkerRunOncePromotesCandidateViaLifecycle(t *testing.T) {
 		t.Fatalf("status = %q, want active", got.Status)
 	}
 	// cursor persisted and a second tick is a no-op
-	cur, err := st.GetWorkerCursor(ctx, "background")
+	cur, err := st.GetWorkerCursor(ctx, "task:lifecycle")
 	if err != nil || cur == "" {
 		t.Fatalf("cursor = %q err=%v", cur, err)
 	}

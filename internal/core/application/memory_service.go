@@ -189,6 +189,17 @@ func (s *MemoryService) Restore(ctx context.Context, id domain.MemoryID, key str
 	return s.transition(ctx, id, domain.MemoryActive, key)
 }
 
+// Expire marks a Memory as expired (valid_until elapsed). Expired Memories are
+// excluded from default retrieval but kept for historical queries.
+func (s *MemoryService) Expire(ctx context.Context, id domain.MemoryID, key string) (MemoryResult, error) {
+	return s.transition(ctx, id, domain.MemoryStatusExpired, key)
+}
+
+// Supersede marks a Memory as replaced by a newer fact.
+func (s *MemoryService) Supersede(ctx context.Context, id domain.MemoryID, key string) (MemoryResult, error) {
+	return s.transition(ctx, id, domain.MemoryStatusSuperseded, key)
+}
+
 func (s *MemoryService) Delete(ctx context.Context, id domain.MemoryID, key string) (MemoryResult, error) {
 	return s.transition(ctx, id, domain.MemoryDeleted, key)
 }
@@ -252,7 +263,7 @@ func (s *MemoryService) transition(ctx context.Context, id domain.MemoryID, targ
 func (s *MemoryService) syncVectorIndex(ctx context.Context,memory domain.Memory) error {
 	if s==nil || s.vectorIndexer==nil { return nil }
 	if memory.ID=="" { return nil }
-	if memory.Status==domain.MemoryDeleted {
+	if memory.Status==domain.MemoryDeleted || memory.Status==domain.MemoryStatusExpired || memory.Status==domain.MemoryStatusSuperseded {
 		if err:=s.vectorIndexer.DeleteMemory(ctx,memory.ID);err!=nil {
 			return fmt.Errorf("Memory transaction committed but vector deletion failed for %s; retry the same operation: %w",memory.ID,err)
 		}
@@ -348,6 +359,10 @@ func transitionOperation(target domain.MemoryStatus) (domain.OperationType, stri
 		return domain.OperationMemoryRestored, "restored memory", nil
 	case domain.MemoryDeleted:
 		return domain.OperationMemoryDeleted, "soft-deleted memory", nil
+	case domain.MemoryStatusExpired:
+		return domain.OperationMemoryExpired, "expired memory", nil
+	case domain.MemoryStatusSuperseded:
+		return domain.OperationMemorySuperseded, "superseded memory", nil
 	default:
 		return "", "", fmt.Errorf("unsupported target memory status %q", target)
 	}

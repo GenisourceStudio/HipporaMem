@@ -102,3 +102,32 @@ func TestRelationBuilderCreatesDeterministicEdges(t *testing.T) {
 		t.Fatal("expected related_to relations in store")
 	}
 }
+
+// TestMemoryServiceCreateBuildsAutoEdges is the regression test for the
+// write-time edge builder hook: Create with a RelationBuilder attached must
+// persist at least one automatic edge when a sibling shares an entity.
+func TestMemoryServiceCreateBuildsAutoEdges(t *testing.T) {
+	ctx := context.Background()
+	store, err := sqlitecore.Open(ctx, filepath.Join(t.TempDir(), "rb-create.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	scope := domain.Scope{Type: domain.ScopePersonal}
+	rb := application.NewRelationBuilder(store, nil, application.DefaultRelationBuilderConfig()).
+		WithFacetSearch(store).WithSourceRecordLookup(store)
+	svc := application.NewMemoryService(store, nil).WithRelationBuilder(rb)
+	r1, err := svc.Create(ctx, application.CreateMemoryInput{Type: "fact", Content: "the project uses SQLite for storage", Scope: scope, Importance: .5, Confidence: .8, Entities: []string{"SQLite"}, IdempotencyKey: "k1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r2, err := svc.Create(ctx, application.CreateMemoryInput{Type: "fact", Content: "the project uses SQLite for storage layer", Scope: scope, Importance: .5, Confidence: .8, Entities: []string{"SQLite"}, IdempotencyKey: "k2"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fr, _ := store.ListRelationsFrom(ctx, r2.Memory.ID, 20)
+	to, _ := store.ListRelationsTo(ctx, r2.Memory.ID, 20)
+	if len(fr)+len(to) == 0 {
+		t.Fatalf("Create with RelationBuilder attached produced no edges (r1=%s r2=%s)", r1.Memory.ID, r2.Memory.ID)
+	}
+}

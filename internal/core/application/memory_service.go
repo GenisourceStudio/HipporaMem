@@ -131,6 +131,9 @@ func (s *MemoryService) Create(ctx context.Context, input CreateMemoryInput) (Me
 	})
 	if err != nil { return MemoryResult{}, err }
 	if err:=s.syncVectorIndex(ctx,result.Memory);err!=nil { return result,err }
+	if s.relationBuilder != nil && !result.Duplicate {
+		if _, err := s.relationBuilder.BuildFor(ctx, result.Memory); err != nil { return result, err }
+	}
 	return result, nil
 }
 

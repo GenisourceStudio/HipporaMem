@@ -2,6 +2,7 @@ package worker
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"sort"
@@ -60,17 +61,21 @@ func (w *Worker) RunOnce(ctx context.Context) ([]Outcome, error) {
 		return nil, errors.New("background worker cursor store is not configured")
 	}
 	cursorName := "background"
-	after := domain.MemoryID("")
-	if v, err := w.env.Cursor.GetWorkerCursor(ctx, cursorName); err == nil {
-		after = domain.MemoryID(v)
-	} else {
+	afterUpdatedAt, afterID := "", domain.MemoryID("")
+	if raw, err := w.env.Cursor.GetWorkerCursor(ctx, cursorName); err == nil && raw != "" {
+		// Legacy cursor (bare memory id): reset to scan from the beginning
+		// once, because the old lexicographic id cursor could miss new ids.
+		if c, ok := decodeWorkerCursor(raw); ok {
+			afterUpdatedAt, afterID = c.UpdatedAt, domain.MemoryID(c.ID)
+		}
+	} else if err != nil {
 		return nil, err
 	}
 
 	outcomes := make([]Outcome, 0)
-	var lastID domain.MemoryID = after
+	lastUpdatedAt, lastID := afterUpdatedAt, afterID
 	for {
-		page, err := w.scan(ctx, after, w.cfg.BatchSize)
+		page, err := w.scan(ctx, afterUpdatedAt, afterID, w.cfg.BatchSize)
 		if err != nil {
 			return outcomes, fmt.Errorf("scan memories: %w", err)
 		}
@@ -86,10 +91,10 @@ func (w *Worker) RunOnce(ctx context.Context) ([]Outcome, error) {
 				}
 				outcomes = append(outcomes, outs...)
 			}
-			lastID = m.ID
-			after = m.ID
+			lastUpdatedAt, lastID = formatWorkerUpdatedAt(m.UpdatedAt), m.ID
+			afterUpdatedAt, afterID = lastUpdatedAt, lastID
 		}
-		w.advance(cursorName, lastID)
+		w.advance(cursorName, lastUpdatedAt, lastID)
 		if len(page) < w.cfg.BatchSize {
 			break
 		}
@@ -114,23 +119,42 @@ func (w *Worker) RunOnce(ctx context.Context) ([]Outcome, error) {
 	return outcomes, nil
 }
 
-// workerScanner is the optional wide scan (includes lifecycle statuses).
+// workerScanner is the optional wide scan (includes lifecycle statuses) using
+// a (updated_at, id) keyset so new random-id Memories are not skipped.
 type workerScanner interface {
-	ListMemoriesForWorker(ctx context.Context, afterID domain.MemoryID, limit int) ([]domain.Memory, error)
+	ListMemoriesForWorker(ctx context.Context, afterUpdatedAt string, afterID domain.MemoryID, limit int) ([]domain.Memory, error)
 }
 
-func (w *Worker) scan(ctx context.Context, after domain.MemoryID, limit int) ([]domain.Memory, error) {
+func (w *Worker) scan(ctx context.Context, afterUpdatedAt string, afterID domain.MemoryID, limit int) ([]domain.Memory, error) {
 	if sc, ok := w.env.Store.(workerScanner); ok {
-		return sc.ListMemoriesForWorker(ctx, after, limit)
+		return sc.ListMemoriesForWorker(ctx, afterUpdatedAt, afterID, limit)
 	}
-	return w.env.Store.ListMemoriesForVectorIndex(ctx, after, limit)
+	return w.env.Store.ListMemoriesForVectorIndex(ctx, afterID, limit)
 }
 
-func (w *Worker) advance(name string, id domain.MemoryID) {
+type workerCursor struct {
+	UpdatedAt string `json:"updated_at"`
+	ID        string `json:"id"`
+}
+
+func decodeWorkerCursor(raw string) (workerCursor, bool) {
+	var c workerCursor
+	if err := json.Unmarshal([]byte(raw), &c); err != nil || c.UpdatedAt == "" {
+		return workerCursor{}, false
+	}
+	return c, true
+}
+
+func formatWorkerUpdatedAt(t time.Time) string {
+	return t.UTC().Format(time.RFC3339Nano)
+}
+
+func (w *Worker) advance(name, updatedAt string, id domain.MemoryID) {
 	if w.env.Cursor == nil {
 		return
 	}
-	_ = w.env.Cursor.SetWorkerCursor(context.Background(), name, string(id))
+	raw, _ := json.Marshal(workerCursor{UpdatedAt: updatedAt, ID: string(id)})
+	_ = w.env.Cursor.SetWorkerCursor(context.Background(), name, string(raw))
 }
 
 // Start runs RunOnce every Interval until ctx is cancelled.

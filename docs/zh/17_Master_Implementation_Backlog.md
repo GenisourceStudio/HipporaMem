@@ -268,6 +268,8 @@
 
 **统一 Background Worker 设计（未实现）：** `docs/zh/BACKGROUND_WORKER_DESIGN.md` — 一个进程 + 一个游标 + 6 个可插拔任务（去重/冲突/巩固/生命周期/索引维护/强化），高风险走 Proposal 审批、低风险自动幂等执行，补齐早期架构的后台平面。
 
+**真实链路端到端验证（2026-12-20）：** 在真实库副本 + 临时 Pi session 上跑 `hippora-bootstrap -action sync`：2 records → 2 raw_records 入库 → LLM 抽取 2 memories（带 source_record_id）→ 自动建 1 条 entity_cooccurrence 边 → 2 vectors + 2 FTS → audit ok。过程中修复两个真实缺陷：① `MemoryService.Create` 从未真正调用 RelationBuilder（写入时无自动边，`f9d89cf`）；② worker 游标是字典序 last-id，新随机 hex id 可能小于游标被漏扫 → 改为 (updated_at,id) keyset 游标（`1cd12ec`）。
+
 **Core 重构实施（2026-12-20，按序 7 步，全部完成）：**
 1. `3381f23` MemoryStatus 扩展（candidate/pending_review/superseded/expired）+ migration 6（status CHECK 表重建）
 2. `8c22d51` 双层存储（raw_records migration 7 + memories.source_record_id）+ RawRecordSink + RelationBuilder（derived_from/entity/semantic/temporal）

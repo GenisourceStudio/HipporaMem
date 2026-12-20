@@ -74,15 +74,9 @@ func main() {
 		if bw.BatchSize > 0 && *batch == 100 {
 			*batch = bw.BatchSize
 		}
-		if bw.Decay.HalfLifeDays > 0 {
-			*decayHalfLifeDays = bw.Decay.HalfLifeDays
-		}
-		if bw.Decay.Floor > 0 {
-			*decayFloor = bw.Decay.Floor
-		}
-		if bw.Decay.GraceDays > 0 {
-			*decayGraceDays = bw.Decay.GraceDays
-		}
+		*decayHalfLifeDays = bw.Decay.HalfLifeDays
+		*decayFloor = bw.Decay.Floor
+		*decayGraceDays = bw.Decay.GraceDays
 		if bw.Consolidation.MinConfidence > 0 {
 			*consolidationMinConfidence = bw.Consolidation.MinConfidence
 		}

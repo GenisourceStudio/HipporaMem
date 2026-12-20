@@ -271,6 +271,8 @@ Metrics include Recall@K, Precision@K, MRR, NDCG, P50/P95, index build time, mem
 
 **Real end-to-end verification (2026-12-20):** ran `hippora-bootstrap -action sync` on a real-DB copy + temp Pi session: 2 records -> 2 raw_records -> LLM extraction 2 memories (with source_record_id) -> 1 auto entity_cooccurrence edge -> 2 vectors + 2 FTS -> audit ok. Fixed two real defects found: (1) MemoryService.Create never actually invoked the RelationBuilder (f9d89cf); (2) worker cursor was a lexicographic last-id that could skip new random hex ids -> (updated_at,id) keyset cursor (1cd12ec).
 
+**Background Worker completion (2026-12-21):** (1) ConflictTask now uses evidence (SourceRefEvidence, two-sided proposals); (2) MemoryService.Expire/Supersede + memory_expired/memory_superseded operations; vector cleanup for expired/superseded to avoid drift; (3) ExpireTask (valid_until elapsed -> expired); (4) DecayTask (importance exponential decay from CreatedAt, floor 0.05, grace 7d, seen-set prevents same-tick rescan via UpdatedAt); (5) per-task cursors `task:<name>` + error isolation + tick logging; (6) hippora-background consolidation wiring (matcher/adjudicator/plan repo) + `-config`; (7) config `background_worker` section + in-process worker in `hippora-core` + RelationBuilder wired in Core HTTP runtime; (8) deploy/ systemd/launchd examples.
+
 **Core redesign implementation (2026-12-20, 7 steps in order, all done):**
 1. `3381f23` MemoryStatus extension (candidate/pending_review/superseded/expired) + migration 6 (status CHECK table rebuild)
 2. `8c22d51` dual-layer storage (raw_records migration 7 + memories.source_record_id) + RawRecordSink + RelationBuilder (derived_from/entity/semantic/temporal)

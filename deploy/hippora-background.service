@@ -1,0 +1,12 @@
+[Unit]
+Description=HipporaMem Background Worker (background plane)
+After=network-online.target
+
+[Service]
+Type=simple
+ExecStart=hippora-background -config /etc/hippora/config.yaml
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

@@ -37,6 +37,7 @@ func main() {
 	workers := flag.Int("workers", 8, "concurrent LLM judge calls")
 	limit := flag.Int("limit", 0, "max causal edges to adjudicate (0 = all)")
 	dryRun := flag.Bool("dry-run", false, "only report, do not modify edges")
+	recheck := flag.Bool("recheck-adjudicated", false, "also re-judge edges already marked adjudicated=llm (e.g. switching judge model)")
 	flag.Parse()
 	if *db == "" {
 		fmt.Fprintln(os.Stderr, "core-causal-adjudicate: -db is required")
@@ -75,7 +76,8 @@ func main() {
 		}
 		for _, r := range page {
 			after = r.ID
-			if strings.TrimSpace(r.Metadata["rule"]) == "causal_keyword_overlap" && strings.TrimSpace(r.Metadata["adjudicated"]) == "" {
+			if strings.TrimSpace(r.Metadata["rule"]) == "causal_keyword_overlap" &&
+				(*recheck || strings.TrimSpace(r.Metadata["adjudicated"]) == "") {
 				items = append(items, item{rel: r})
 			}
 		}

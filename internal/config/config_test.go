@@ -71,7 +71,6 @@ func TestLoadNoConfigUsesDefaults(t *testing.T) {
 	}
 }
 
-
 func TestGatewayTokenEnvironmentWorksWithoutConfigFile(t *testing.T) {
 	t.Setenv("HIPPORA_CONFIG", "")
 	t.Setenv("HIPPORA_GATEWAY_TOKEN", "token-from-env")
@@ -137,7 +136,6 @@ embedding:
 	}
 }
 
-
 func TestLoadRelativeDBPathUsesConfigDirectory(t *testing.T) {
 	configDir := t.TempDir()
 	path := filepath.Join(configDir, "config.yaml")
@@ -177,7 +175,6 @@ func TestLoadEnvVar(t *testing.T) {
 		t.Errorf("addr = %q, want from env config", cfg.Server.Addr)
 	}
 }
-
 
 func TestGatewayTokenEnvironmentOverridesConfig(t *testing.T) {
 	dir := t.TempDir()
@@ -223,10 +220,18 @@ func TestLoadExplicitOverridesEnv(t *testing.T) {
 
 func TestCoreServerDefaultsDisabled(t *testing.T) {
 	cfg := Default()
-	if cfg.CoreServer.Enabled { t.Fatal("Core server must be opt-in by default") }
-	if cfg.CoreServer.Addr != "127.0.0.1:8788" { t.Fatalf("Core addr=%q", cfg.CoreServer.Addr) }
-	if cfg.CoreServer.DBPath == "" { t.Fatal("Core database path should have a default") }
-	if cfg.CoreServer.CredentialRegistryPath != "" { t.Fatal("credential registry must require explicit configuration") }
+	if cfg.CoreServer.Enabled {
+		t.Fatal("Core server must be opt-in by default")
+	}
+	if cfg.CoreServer.Addr != "127.0.0.1:8788" {
+		t.Fatalf("Core addr=%q", cfg.CoreServer.Addr)
+	}
+	if cfg.CoreServer.DBPath == "" {
+		t.Fatal("Core database path should have a default")
+	}
+	if cfg.CoreServer.CredentialRegistryPath != "" {
+		t.Fatal("credential registry must require explicit configuration")
+	}
 }
 
 func TestLoadCoreServerPathsRelativeToConfig(t *testing.T) {
@@ -238,13 +243,25 @@ func TestLoadCoreServerPathsRelativeToConfig(t *testing.T) {
   db_path: "./data/core.db"
   credential_registry: "./secrets/agents.json"
 `
-	if err := os.WriteFile(path, []byte(content), 0o600); err != nil { t.Fatal(err) }
+	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	cfg, _, err := Load(path)
-	if err != nil { t.Fatalf("load config: %v", err) }
-	if !cfg.CoreServer.Enabled { t.Fatal("Core server enabled setting was not loaded") }
-	if cfg.CoreServer.Addr != "127.0.0.1:9876" { t.Fatalf("addr=%q", cfg.CoreServer.Addr) }
-	if want := filepath.Join(dir, "data", "core.db"); cfg.CoreServer.DBPath != want { t.Fatalf("db path=%q, want %q", cfg.CoreServer.DBPath, want) }
-	if want := filepath.Join(dir, "secrets", "agents.json"); cfg.CoreServer.CredentialRegistryPath != want { t.Fatalf("registry path=%q, want %q", cfg.CoreServer.CredentialRegistryPath, want) }
+	if err != nil {
+		t.Fatalf("load config: %v", err)
+	}
+	if !cfg.CoreServer.Enabled {
+		t.Fatal("Core server enabled setting was not loaded")
+	}
+	if cfg.CoreServer.Addr != "127.0.0.1:9876" {
+		t.Fatalf("addr=%q", cfg.CoreServer.Addr)
+	}
+	if want := filepath.Join(dir, "data", "core.db"); cfg.CoreServer.DBPath != want {
+		t.Fatalf("db path=%q, want %q", cfg.CoreServer.DBPath, want)
+	}
+	if want := filepath.Join(dir, "secrets", "agents.json"); cfg.CoreServer.CredentialRegistryPath != want {
+		t.Fatalf("registry path=%q, want %q", cfg.CoreServer.CredentialRegistryPath, want)
+	}
 }
 
 func TestLoadCoreServerExpandsHomeRegistryPath(t *testing.T) {
@@ -252,10 +269,16 @@ func TestLoadCoreServerExpandsHomeRegistryPath(t *testing.T) {
 	t.Setenv("HOME", home)
 	dir := t.TempDir()
 	path := filepath.Join(dir, "config.yaml")
-	if err := os.WriteFile(path, []byte("core_server:\n  credential_registry: \"~/.hippora/agents.json\"\n"), 0o600); err != nil { t.Fatal(err) }
+	if err := os.WriteFile(path, []byte("core_server:\n  credential_registry: \"~/.hippora/agents.json\"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	cfg, _, err := Load(path)
-	if err != nil { t.Fatalf("load config: %v", err) }
-	if want := filepath.Join(home, ".hippora", "agents.json"); cfg.CoreServer.CredentialRegistryPath != want { t.Fatalf("registry path=%q, want %q", cfg.CoreServer.CredentialRegistryPath, want) }
+	if err != nil {
+		t.Fatalf("load config: %v", err)
+	}
+	if want := filepath.Join(home, ".hippora", "agents.json"); cfg.CoreServer.CredentialRegistryPath != want {
+		t.Fatalf("registry path=%q, want %q", cfg.CoreServer.CredentialRegistryPath, want)
+	}
 }
 
 func TestLoadCoreServerExpandsHomeDatabasePath(t *testing.T) {
@@ -263,8 +286,28 @@ func TestLoadCoreServerExpandsHomeDatabasePath(t *testing.T) {
 	t.Setenv("HOME", home)
 	dir := t.TempDir()
 	path := filepath.Join(dir, "config.yaml")
-	if err := os.WriteFile(path, []byte("core_server:\n  db_path: \"~/.hippora/core.db\"\n"), 0o600); err != nil { t.Fatal(err) }
+	if err := os.WriteFile(path, []byte("core_server:\n  db_path: \"~/.hippora/core.db\"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	cfg, _, err := Load(path)
-	if err != nil { t.Fatalf("load config: %v", err) }
-	if want := filepath.Join(home, ".hippora", "core.db"); cfg.CoreServer.DBPath != want { t.Fatalf("Core database path=%q, want %q", cfg.CoreServer.DBPath, want) }
+	if err != nil {
+		t.Fatalf("load config: %v", err)
+	}
+	if want := filepath.Join(home, ".hippora", "core.db"); cfg.CoreServer.DBPath != want {
+		t.Fatalf("Core database path=%q, want %q", cfg.CoreServer.DBPath, want)
+	}
+}
+
+func TestDefaultBackgroundWorkerEnabled(t *testing.T) {
+	cfg := Default()
+	if !cfg.BackgroundWorker.Enabled {
+		t.Fatal("background worker must be enabled by default")
+	}
+	if !cfg.BackgroundWorker.Tasks.Lifecycle || !cfg.BackgroundWorker.Tasks.Index ||
+		!cfg.BackgroundWorker.Tasks.Expire || !cfg.BackgroundWorker.Tasks.Decay {
+		t.Fatalf("default tasks not enabled: %+v", cfg.BackgroundWorker.Tasks)
+	}
+	if cfg.BackgroundWorker.Interval <= 0 || cfg.BackgroundWorker.BatchSize <= 0 {
+		t.Fatalf("invalid worker defaults: %+v", cfg.BackgroundWorker)
+	}
 }

@@ -20,7 +20,7 @@ Real DB: 4,334 Memories / 0 Relations / 0 relation_created operations → the ba
 ## 2. Architecture
 
 ```
-cmd/hippora-background (standalone, daemon/cron)
+hippora-core (in-process, enabled by default)
    │
 worker.Worker
    - ticker (Interval)
@@ -146,7 +146,7 @@ background_worker:
 ```
 
 - `internal/config/config.go`: BackgroundWorkerConfig
-- `cmd/hippora-background/main.go`: standalone entry, with `-once` mode for tests/cron
+- Worker runs in-process in `hippora-core` (`background_worker.enabled: true` by default); no separate worker binary
 
 ## 7. Lifecycle state machine extension (prerequisite)
 
@@ -170,7 +170,7 @@ Expand `CanTransitionTo`; Create defaults to candidate → Worker promotes to ac
 | `internal/consolidation/worker/task.go` | interfaces |
 | `internal/consolidation/worker/tasks/*.go` | six tasks |
 | `internal/consolidation/worker/cursor.go` | cursor persistence |
-| `cmd/hippora-background/main.go` | standalone entry |
+| `internal/coreruntime/background_worker.go` | in-process worker, started with hippora-core |
 | `cmd/hippora-review/main.go` | approval CLI |
 | `internal/core/domain/memory.go` | extend MemoryStatus |
 | `internal/config/config.go` | config |

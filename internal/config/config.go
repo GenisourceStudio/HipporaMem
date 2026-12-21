@@ -171,7 +171,7 @@ func Default() Config {
 			CheckInterval:  time.Minute,
 		},
 		BackgroundWorker: BackgroundWorkerConfig{
-			Enabled: false, Interval: time.Minute, BatchSize: 100,
+			Enabled: true, Interval: time.Minute, BatchSize: 100,
 			Tasks: WorkerTasksConfig{Lifecycle: true, Index: true, Expire: true, Decay: true},
 			Decay: WorkerDecayConfig{HalfLifeDays: 30, Floor: 0.05, GraceDays: 7},
 			Consolidation: WorkerConsolidationConfig{RequireApproval: true, MinConfidence: 0.7, MatchLimit: 10},

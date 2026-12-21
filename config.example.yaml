@@ -53,7 +53,7 @@ core_server:
 # Optional in-process runner in hippora-core (when enabled) or standalone
 # `hippora-background -config <file>`.
 background_worker:
-  enabled: false
+  enabled: true
   interval: "1m"
   batch_size: 100
   tasks:

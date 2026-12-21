@@ -1,23 +1,18 @@
-# Background Worker service examples
+# Background Worker
 
-`hippora-background` runs the unified Background Worker ticker loop (see
-`internal/consolidation/worker`). It reads the `background_worker` section of
-the config file (`hippora-background -config <file>`), or use `-once` for a
-single tick (cron).
+The unified Background Worker runs **in-process by default** in `hippora-core`.
+`background_worker.enabled` defaults to `true` (see `config.example.yaml`), so
+starting the Core HTTP service starts the worker ticker automatically:
 
-## systemd
+    hippora-core -config ~/.hippora/config.yaml
 
-    sudo cp deploy/hippora-background.service /etc/systemd/system/
-    sudo systemctl enable --now hippora-background
+To disable it, set `background_worker.enabled: false` in the config.
 
-## launchd (macOS)
+`background_worker.interval` (default `1m`) controls the tick. The tasks
+(lifecycle / index / expire / decay, plus opt-in dedup / conflict /
+consolidation) are configured under `background_worker.tasks`.
 
-    cp deploy/com.hippora.background-worker.plist ~/Library/LaunchAgents/
-    # edit the config path and binary path first
-    launchctl load ~/Library/LaunchAgents/com.hippora.background-worker.plist
+## Note
 
-## In-process (hippora-core)
-
-Alternatively set `background_worker.enabled: true` in the config: the Core
-HTTP runtime (`cmd/hippora-core`) starts the worker ticker in-process and stops
-it on shutdown. The default is `false` (no background work unless opted in).
+There is no separate `hippora-background` binary. The worker is part of the
+Core service; one process is sufficient.

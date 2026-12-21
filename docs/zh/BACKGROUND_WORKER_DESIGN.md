@@ -25,7 +25,7 @@
 
 ```
                    ┌──────────────────────────────┐
-                   │  cmd/hippora-background      │
+                   │  hippora-core（内嵌，默认启动）│
                    │  （独立进程，daemon/cron）     │
                    └───────────────┬──────────────┘
                                    │
@@ -205,7 +205,7 @@ background_worker:
 ```
 
 - `internal/config/config.go` 增加 `BackgroundWorkerConfig`
-- `cmd/hippora-background/main.go`：独立进程入口（daemon/systemd/cron 均可调度）
+- worker 默认内嵌在 `hippora-core` 进程（`background_worker.enabled: true`），随服务启动自动运行；无独立 worker 命令
 - 提供 `-once` 模式（单次 tick，便于测试/cron）
 
 ## 7. 生命周期状态机扩展（前置）
@@ -239,7 +239,7 @@ MemoryDeleted       = "deleted"
 | `internal/consolidation/worker/tasks/index.go` | 索引维护任务 |
 | `internal/consolidation/worker/tasks/reinforce.go` | 强化任务 |
 | `internal/consolidation/worker/cursor.go` | worker_cursor 持久化 |
-| `cmd/hippora-background/main.go` | 独立进程入口 |
+| `internal/coreruntime/background_worker.go` | 内嵌 worker 装配（默认随 hippora-core 启动）|
 | `cmd/hippora-review/main.go` | Proposal/Plan 审批 CLI |
 | `internal/core/domain/memory.go` | 扩展 MemoryStatus（前置）|
 | `internal/config/config.go` | BackgroundWorkerConfig |

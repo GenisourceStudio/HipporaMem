@@ -319,8 +319,8 @@ jobs:
             -dataset-kind human_curated \
             -predictions /tmp/provenance-predictions.jsonl \
             -json /tmp/provenance-human-curated.json
-          jq -e '.dataset_kind == "synthetic"' /tmp/provenance-synthetic.json
-          jq -e '.dataset_kind == "human_curated"' /tmp/provenance-human-curated.json
+          jq -e '.dataset_kind == "synthetic"' /tmp/provenance-synthetic.json || { echo "DEBUG synthetic:"; cat /tmp/provenance-synthetic.json; exit 1; }
+          jq -e '.dataset_kind == "human_curated"' /tmp/provenance-human-curated.json || { echo "DEBUG human:"; cat /tmp/provenance-human-curated.json; exit 1; }
           if go run ./cmd/eval/consolidation \
             -dataset /tmp/provenance-dataset.jsonl \
             -dataset-kind human_curated \

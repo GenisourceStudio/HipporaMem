@@ -1,0 +1,376 @@
+// Command eval-locomo-core runs the LoCoMo evidence-recall benchmark against
+// the refactored Core retrieval pipeline (Core Storage + Core RetrievalService).
+// It creates a fresh temporary Core SQLite database, seeds one or more LoCoMo
+// conversations (episodic turns), then measures per-category evidence recall.
+//
+// Optional: -vector=ollama (or lexvec) adds the Core Vector Route on top of
+// the FTS5 route to measure semantic retrieval.
+//
+// Explain one question (reproduce its evidence-recall verdict):
+//
+//	eval-locomo-core -explain-question "What would Caroline\'s political leaning likely be?" \
+//	  -sample conv-26 -top-k 20 -explain-top 200 -vector ollama
+//
+// Prints the gold evidence dia_ids, their ranks at the requested depth (0 =
+// absent), whether the evidence was hit at top-k, and the top-20 results.
+// Add -explain-json for machine-readable output.
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"flag"
+	"fmt"
+	"os"
+	"path/filepath"
+	"time"
+
+	"hippora/internal/adapters/lexvec"
+	"hippora/internal/adapters/llm"
+	"hippora/internal/adapters/ollama"
+	"hippora/internal/adapters/sqlitecore"
+	"hippora/internal/adapters/sqlitevector"
+	"hippora/internal/adapters/vectorbridge"
+	"hippora/internal/adapters/vectorroute"
+	coreapp "hippora/internal/core/application"
+	"hippora/internal/core/ports"
+	eval "hippora/internal/eval"
+	"hippora/internal/eval/locomocore"
+)
+
+func main() {
+	dataset := flag.String("dataset", "data/locomo/locomo10.json", "LoCoMo JSON dataset path")
+	sample := flag.String("sample", "", "optional single sample_id (e.g. conv-26); empty = all conversations")
+	topK := flag.Int("top-k", 10, "retrieval TopK used for evidence recall")
+	vector := flag.String("vector", "", "optional vector route provider: lexvec or ollama (empty = FTS5 only)")
+	embedModel := flag.String("embed-model", ollama.DefaultModel, "Ollama embedding model when -vector=ollama")
+	embedURL := flag.String("embed-url", ollama.DefaultBaseURL, "Ollama base URL when -vector=ollama")
+	out := flag.String("out", "", "optional JSON report output path")
+	evidenceMultiQuery := flag.Bool("evidence-multi-query", false, "evidence-recall: also retrieve rule-based query variants")
+	qaMultiQuery := flag.Bool("qa-multi-query", false, "with -qa: also retrieve rule-based query variants (docs 18 §10.9)")
+	qaRerank := flag.Bool("qa-rerank", false, "with -qa: rerank the candidate set by cosine similarity (Core VectorCosineReranker)")
+	qaRelationBuilder := flag.Bool("qa-relation-builder", false, "with -qa: build automatic weak edges (RelationBuilder) when seeding")
+	qaIntentWeighting := flag.Bool("qa-intent-weighting", false, "with -qa: enable intent-weighted RRF (WHY/WHEN/ENTITY/GENERAL)")
+	qa := flag.Bool("qa", false, "also run QA accuracy (answer+judge) using the Gateway LLM (needs -llm-*)")
+	llmURL := flag.String("llm-base-url", "http://127.0.0.1:3425", "Gateway LLM base URL for -qa")
+	llmModel := flag.String("llm-model", "auto/deepseek-v4.1-flash", "Gateway LLM model for -qa")
+	llmTokenEnv := flag.String("llm-token-env", "HIPPORA_GATEWAY_TOKEN", "env var holding the Gateway token for -qa")
+	explainQuestion := flag.String("explain-question", "", "explain one LoCoMo question: seed, retrieve, and print dia_id ranks + gold evidence hit")
+	explainTop := flag.Int("explain-top", 200, "with -explain-question: retrieval depth to search for the gold evidence")
+	explainJSON := flag.Bool("explain-json", false, "with -explain-question: print machine-readable JSON")
+	flag.Parse()
+	evidenceMultiQueryFlag = *evidenceMultiQuery
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
+	defer cancel()
+	if *explainQuestion != "" {
+		var qac locomocore.QACompleter
+		if *qa {
+			var token string
+			if t := os.Getenv(*llmTokenEnv); t != "" {
+				token = t
+			}
+			client := llm.New(llm.Options{BaseURL: *llmURL, Token: token, Model: *llmModel, Timeout: 120 * time.Second, MaxRetries: 1})
+			qac = locomocore.LLMQA{Complete: func(ctx context.Context, system, prompt string, maxTokens int) (string, error) {
+				res, err := client.CompleteNoThinking(ctx, system, []llm.Message{{Role: "user", Content: prompt}}, maxTokens)
+				if err != nil {
+					return "", err
+				}
+				return res.Text, nil
+			}}
+		}
+		if err := runExplain(ctx, *dataset, *sample, *explainQuestion, *topK, *explainTop, *vector, *embedModel, *embedURL, *explainJSON, qac); err != nil {
+			fmt.Fprintln(os.Stderr, "eval-locomo-core:", err)
+			os.Exit(1)
+		}
+		return
+	}
+	report, err := run(ctx, *dataset, *sample, *topK, *vector, *embedModel, *embedURL)
+	if err == nil && *qa {
+		var qac locomocore.QACompleter
+		var token string
+		if t := os.Getenv(*llmTokenEnv); t != "" {
+			token = t
+		}
+		client := llm.New(llm.Options{BaseURL: *llmURL, Token: token, Model: *llmModel, Timeout: 120 * time.Second, MaxRetries: 1})
+		qac = locomocore.LLMQA{Complete: func(ctx context.Context, system, prompt string, maxTokens int) (string, error) {
+			res, err := client.CompleteNoThinking(ctx, system, []llm.Message{{Role: "user", Content: prompt}}, maxTokens)
+			if err != nil {
+				return "", err
+			}
+			return res.Text, nil
+		}}
+		qaRelationBuilderFlag = *qaRelationBuilder
+		qaIntentWeightingFlag = *qaIntentWeighting
+		report.QA, err = runQA(ctx, *dataset, *sample, *topK, *vector, *embedModel, *embedURL, *qaMultiQuery, *qaRerank, qac)
+	}
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "eval-locomo-core:", err)
+		os.Exit(1)
+	}
+	encoded, _ := json.MarshalIndent(report, "", "  ")
+	if *out == "" {
+		fmt.Println(string(encoded))
+		return
+	}
+	if err := os.WriteFile(*out, append(encoded, '\n'), 0o600); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+	fmt.Fprintln(os.Stderr, "wrote", *out)
+}
+
+type sampleReport struct {
+	SampleID   string                              `json:"sample_id"`
+	Questions  int                                 `json:"questions"`
+	TopK       int                                 `json:"top_k"`
+	Vector     string                              `json:"vector"`
+	Overall    locomocore.CategoryStats            `json:"overall"`
+	ByCategory map[string]locomocore.CategoryStats `json:"by_category"`
+}
+
+type report struct {
+	Dataset    string                              `json:"dataset"`
+	TopK       int                                 `json:"top_k"`
+	Vector     string                              `json:"vector"`
+	Samples    []sampleReport                      `json:"samples"`
+	Overall    locomocore.CategoryStats            `json:"overall"`
+	ByCategory map[string]locomocore.CategoryStats `json:"by_category"`
+	QA         *locomocore.QAReport                `json:"qa,omitempty"`
+}
+
+var evidenceMultiQueryFlag bool
+var qaRelationBuilderFlag bool
+var qaIntentWeightingFlag bool
+
+func run(ctx context.Context, dataset, sample string, topK int, vector, embedModel, embedURL string) (report, error) {
+	convs, err := eval.LoadLoCoMo(dataset, false)
+	if err != nil {
+		return report{}, err
+	}
+	dbPath := filepath.Join(os.TempDir(), fmt.Sprintf("hippora-locomo-core-%d.db", time.Now().UnixNano()))
+	defer os.RemoveAll(dbPath)
+
+	store, err := sqlitecore.Open(ctx, dbPath)
+	if err != nil {
+		return report{}, err
+	}
+	defer store.Close()
+
+	svc := coreapp.NewMemoryService(store, nil)
+	var routes []ports.MemorySearchRoute
+	switch vector {
+	case "":
+		// FTS5 only (Core default)
+	case "lexvec", "ollama":
+		var emb ports.VectorEmbedder
+		if vector == "lexvec" {
+			b, err := vectorbridge.New(lexvec.NewEmbedder())
+			if err != nil {
+				return report{}, err
+			}
+			emb = b
+		} else {
+			oe := ollama.NewEmbedder(ollama.Options{BaseURL: embedURL, Model: embedModel, Timeout: 2 * time.Minute})
+			if err := oe.Initialize(ctx); err != nil {
+				return report{}, fmt.Errorf("initialize Ollama embedder: %w", err)
+			}
+			b, err := vectorbridge.New(oe)
+			if err != nil {
+				return report{}, err
+			}
+			emb = b
+		}
+		ix, err := sqlitevector.Open(ctx, dbPath)
+		if err != nil {
+			return report{}, err
+		}
+		defer ix.Close()
+		vr, err := vectorroute.New(emb, ix, store)
+		if err != nil {
+			return report{}, err
+		}
+		routes = append(routes, vr)
+		// Rebuild index for everything already seeded; rebuild is after seeding below.
+	default:
+		return report{}, fmt.Errorf("unsupported -vector %q (use lexvec, ollama, or empty)", vector)
+	}
+
+	retrieval, err := coreapp.NewRetrievalServiceWithRoutes(store, routes)
+	if err != nil {
+		return report{}, err
+	}
+	rep := report{Dataset: dataset, TopK: topK, Vector: vector, ByCategory: map[string]locomocore.CategoryStats{}}
+	for _, conv := range convs {
+		if sample != "" && conv.SampleID != sample {
+			continue
+		}
+		if _, err := locomocore.Seed(ctx, svc, conv); err != nil {
+			return report{}, err
+		}
+		if vector != "" {
+			// Vector index is maintained by the route as MemoryVectorIndexer only if
+			// wired; for the eval CLI rebuild explicitly after seeding.
+			vr, ok := routes[0].(*vectorroute.Adapter)
+			if ok {
+				if _, err := vr.Rebuild(ctx, 200); err != nil {
+					return report{}, err
+				}
+			}
+		}
+		r, err := locomocore.EvaluateWithOptions(ctx, retrieval, conv, locomocore.ContextOptions{TopK: topK, MultiQuery: evidenceMultiQueryFlag})
+		if err != nil {
+			return report{}, err
+		}
+		rep.Samples = append(rep.Samples, sampleReport{SampleID: conv.SampleID, Questions: r.Total, TopK: topK, Vector: vector, Overall: r.Overall, ByCategory: r.ByCategory})
+		rep.Overall.Questions += r.Overall.Questions
+		rep.Overall.EvidenceTotal += r.Overall.EvidenceTotal
+		rep.Overall.EvidenceHit += r.Overall.EvidenceHit
+		rep.Overall.Complete += r.Overall.Complete
+		for n, st := range r.ByCategory {
+			acc := rep.ByCategory[n]
+			acc.Questions += st.Questions
+			acc.EvidenceTotal += st.EvidenceTotal
+			acc.EvidenceHit += st.EvidenceHit
+			acc.Complete += st.Complete
+			rep.ByCategory[n] = acc
+		}
+	}
+	if rep.Overall.EvidenceTotal > 0 {
+		rep.Overall.Recall = float64(rep.Overall.EvidenceHit) / float64(rep.Overall.EvidenceTotal)
+	}
+	if rep.Overall.Questions > 0 {
+		rep.Overall.CompleteRate = float64(rep.Overall.Complete) / float64(rep.Overall.Questions)
+	}
+	for n, st := range rep.ByCategory {
+		if st.EvidenceTotal > 0 {
+			st.Recall = float64(st.EvidenceHit) / float64(st.EvidenceTotal)
+		}
+		if st.Questions > 0 {
+			st.CompleteRate = float64(st.Complete) / float64(st.Questions)
+		}
+		rep.ByCategory[n] = st
+	}
+	return rep, nil
+}
+
+// runQA re-runs the LoCoMo conversations through Core retrieval and measures
+// QA accuracy (answer from retrieved context + LLM judge) — separate pass
+// because it needs the Gateway LLM and is much slower than evidence recall.
+func runQA(ctx context.Context, dataset, sample string, topK int, vector, embedModel, embedURL string, multiQuery, rerank bool, qa locomocore.QACompleter) (*locomocore.QAReport, error) {
+	convs, err := eval.LoadLoCoMo(dataset, false)
+	if err != nil {
+		return nil, err
+	}
+	dbPath := filepath.Join(os.TempDir(), fmt.Sprintf("hippora-locomo-core-qa-%d.db", time.Now().UnixNano()))
+	defer os.RemoveAll(dbPath)
+	store, err := sqlitecore.Open(ctx, dbPath)
+	if err != nil {
+		return nil, err
+	}
+	defer store.Close()
+	svc := coreapp.NewMemoryService(store, nil)
+	var routes []ports.MemorySearchRoute
+	var embForRerank ports.VectorEmbedder
+	if vector != "" {
+		var emb ports.VectorEmbedder
+		if vector == "lexvec" {
+			b, e := vectorbridge.New(lexvec.NewEmbedder())
+			if e != nil {
+				return nil, e
+			}
+			emb = b
+		} else if vector == "ollama" {
+			oe := ollama.NewEmbedder(ollama.Options{BaseURL: embedURL, Model: embedModel, Timeout: 2 * time.Minute})
+			if e := oe.Initialize(ctx); e != nil {
+				return nil, e
+			}
+			b, e := vectorbridge.New(oe)
+			if e != nil {
+				return nil, e
+			}
+			emb = b
+		} else {
+			return nil, fmt.Errorf("unsupported -vector %q", vector)
+		}
+		ix, e := sqlitevector.Open(ctx, dbPath)
+		if e != nil {
+			return nil, e
+		}
+		defer ix.Close()
+		vr, e := vectorroute.New(emb, ix, store)
+		if e != nil {
+			return nil, e
+		}
+		routes = append(routes, vr)
+		embForRerank = emb
+	}
+	if qaRelationBuilderFlag {
+		rb := coreapp.NewRelationBuilder(store, nil, coreapp.DefaultRelationBuilderConfig()).
+			WithFacetSearch(store).WithSourceRecordLookup(store)
+		if embForRerank != nil {
+			emb := embForRerank
+			rb.WithEmbedder(func(ctx context.Context, text string) (ports.Vector, error) { return emb.Embed(ctx, text) })
+		}
+		svc.WithRelationBuilder(rb)
+	}
+	var reranker ports.MemoryReranker
+	if rerank {
+		if len(routes) == 0 {
+			return nil, fmt.Errorf("-qa-rerank requires -vector (the cosine reranker needs an embedder)")
+		}
+		rr, e := locomocore.NewVectorCosineReranker(embForRerank)
+		if e != nil {
+			return nil, e
+		}
+		reranker = rr
+	}
+	var retrieval *coreapp.RetrievalService
+	if reranker != nil {
+		retrieval, err = coreapp.NewRetrievalServiceWithRoutesAndReranker(store, routes, reranker)
+	} else {
+		retrieval, err = coreapp.NewRetrievalServiceWithRoutes(store, routes)
+	}
+	if err != nil {
+		return nil, err
+	}
+	if qaIntentWeightingFlag { retrieval.WithIntentWeighting(true) }
+	agg := &locomocore.QAReport{ByCategory: map[string]locomocore.QATally{}}
+	for _, conv := range convs {
+		if sample != "" && conv.SampleID != sample {
+			continue
+		}
+		if _, err := locomocore.Seed(ctx, svc, conv); err != nil {
+			return nil, err
+		}
+		if len(routes) > 0 {
+			if vr, ok := routes[0].(*vectorroute.Adapter); ok {
+				if _, err := vr.Rebuild(ctx, 200); err != nil {
+					return nil, err
+				}
+			}
+		}
+		r, err := locomocore.EvaluateQAWithOptions(ctx, retrieval, qa, conv, locomocore.ContextOptions{TopK: topK, MultiQuery: multiQuery})
+		if err != nil {
+			return nil, err
+		}
+		agg.Total += r.Total
+		agg.Correct += r.Correct
+		agg.Questions = append(agg.Questions, r.Questions...)
+		for n, t := range r.ByCategory {
+			a := agg.ByCategory[n]
+			a.Questions += t.Questions
+			a.Correct += t.Correct
+			agg.ByCategory[n] = a
+		}
+	}
+	if agg.Total > 0 {
+		agg.Accuracy = float64(agg.Correct) / float64(agg.Total)
+	}
+	for n, t := range agg.ByCategory {
+		if t.Questions > 0 {
+			t.Accuracy = float64(t.Correct) / float64(t.Questions)
+		}
+		agg.ByCategory[n] = t
+	}
+	return agg, nil
+}

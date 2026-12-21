@@ -24,17 +24,9 @@ import (
 
 var subcommands = map[string]string{
 	"consolidation":      "Consolidation adjudication evaluation (predictions vs gold)",
-	"context-quality":    "Core ContextBundle contract quality metrics",
 	"extraction-quality": "Extraction precision/recall/F1 vs labeled dataset",
-	"hybrid-recall":      "RET-005 hybrid retrieval Recall@10 admission",
-	"locomo-core":        "LoCoMo evidence recall / QA accuracy against Core retrieval",
-	"locomo-summary":     "Summarize per-conversation LoCoMo JSON reports",
+	"locomo":             "LoCoMo benchmark (run / summary)",
 	"registry":           "Query / verify / compare memory evaluation runs",
-	"reranker-recall":    "RET-005 cross-encoder reranker admission",
-	"retrieval":          "Read-only retrieval benchmark (manifest + dataset)",
-	"rrf-fusion":         "Single-route vs RRF fusion comparison",
-	"suite":              "Offline evaluation orchestrator (JSON step list)",
-	"vector-ann":         "Exact SQLite vector route vs HNSW ANN comparison",
 }
 
 func main() {

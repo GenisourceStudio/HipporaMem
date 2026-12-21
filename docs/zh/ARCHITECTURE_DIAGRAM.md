@@ -92,7 +92,7 @@ flowchart TB
         direction LR
         K1["服务: hippora (主命令) → 13 子命令: serve · sync · mcp · review<br/>credentials · audit · backup · export · inspect · reindex · doctor · upgrade · eval"]
         K2["已合并: inspect(=inspector+explorer) · reindex(=fts+vector+models)<br/>doctor(=integrity+check)；删除8个一次性/开发命令"]
-        K3["评测: hipora eval → 12 子命令: locomo-core · consolidation · retrieval<br/>rrf-fusion · registry · suite · ..."]
+        K3["评测: hipora eval → 4 子命令: consolidation · registry (CI用)<br/>locomo (run/summary) · extraction-quality；删除7个RET-005一次性测量"]
     end
 
     L1 --> L2 --> L3 --> L4 --> L5 --> L6

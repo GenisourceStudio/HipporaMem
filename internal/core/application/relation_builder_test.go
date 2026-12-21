@@ -64,12 +64,12 @@ func TestRelationBuilderCreatesDeterministicEdges(t *testing.T) {
 	}
 	foundEntity := false
 	for _, r := range rels2 {
-		if r.Type == domain.RelationRelatedTo {
+		if r.Type == domain.RelationEntity {
 			foundEntity = true
 		}
 	}
 	if !foundEntity {
-		t.Fatalf("expected related_to edge via entity co-occurrence; got %+v", rels2)
+		t.Fatalf("expected entity edge via entity co-occurrence; got %+v", rels2)
 	}
 
 	// Verify duplicates are not auto-generated as a relation type.
@@ -94,12 +94,12 @@ func TestRelationBuilderCreatesDeterministicEdges(t *testing.T) {
 	rs := append(rsFrom, rsTo...)
 	n := 0
 	for _, r := range rs {
-		if r.Type == domain.RelationRelatedTo {
+		if r.Type == domain.RelationEntity || r.Type == domain.RelationTemporal {
 			n++
 		}
 	}
 	if n == 0 {
-		t.Fatal("expected related_to relations in store")
+		t.Fatal("expected entity/temporal relations in store")
 	}
 }
 
@@ -129,5 +129,43 @@ func TestMemoryServiceCreateBuildsAutoEdges(t *testing.T) {
 	to, _ := store.ListRelationsTo(ctx, r2.Memory.ID, 20)
 	if len(fr)+len(to) == 0 {
 		t.Fatalf("Create with RelationBuilder attached produced no edges (r1=%s r2=%s)", r1.Memory.ID, r2.Memory.ID)
+	}
+}
+
+// TestRelationBuilderTemporalType: temporal adjacency edges now use the
+// Mnemon-style `temporal` type (not related_to).
+func TestRelationBuilderTemporalType(t *testing.T) {
+	ctx := context.Background()
+	store, err := sqlitecore.Open(ctx, filepath.Join(t.TempDir(), "rb-temporal.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	scope := domain.Scope{Type: domain.ScopePersonal}
+	base := time.Date(2026, 12, 1, 8, 0, 0, 0, time.UTC)
+	mk := func(id string, age time.Duration) domain.Memory {
+		return domain.Memory{ID: domain.MemoryID(id), Type: "fact", Content: "temporal fact " + id, Scope: scope,
+			Importance: .5, Confidence: .8, Status: domain.MemoryActive, CreatedAt: base.Add(age), UpdatedAt: base.Add(age)}
+	}
+	if err := store.CreateMemory(ctx, mk("t1", 0)); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.CreateMemory(ctx, mk("t2", time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	cfg := application.DefaultRelationBuilderConfig()
+	b := application.NewRelationBuilder(store, nil, cfg).WithFacetSearch(store).WithSourceRecordLookup(store)
+	rels, err := b.BuildFor(ctx, mk("t2", time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, r := range rels {
+		if r.Type == domain.RelationTemporal {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("expected a temporal edge; got %+v", rels)
 	}
 }

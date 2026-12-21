@@ -19,6 +19,12 @@ const (
 	RelationDuplicates RelationType = "duplicates"
 	RelationDerivedFrom RelationType = "derived_from"
 	RelationRelatedTo RelationType = "related_to"
+	// Mnemon-style relation dimensions (one edge type per relationship view).
+	RelationTemporal RelationType = "temporal"
+	RelationEntity RelationType = "entity"
+	RelationSemantic RelationType = "semantic"
+	RelationCausal RelationType = "causal"
+	RelationNarrative RelationType = "narrative"
 )
 
 type MemoryRelation struct {
@@ -61,6 +67,7 @@ type RelationTypePolicy struct {
 var relationTypePolicyOrder = []RelationType{
 	RelationSupports, RelationContradicts, RelationSupersedes, RelationRefines,
 	RelationDuplicates, RelationDerivedFrom, RelationRelatedTo,
+	RelationTemporal, RelationEntity, RelationSemantic, RelationCausal, RelationNarrative,
 }
 
 var relationTypePolicyTable = map[RelationType]RelationTypePolicy{
@@ -71,6 +78,13 @@ var relationTypePolicyTable = map[RelationType]RelationTypePolicy{
 	RelationDuplicates: {Type:RelationDuplicates, Direction:RelationSymmetric, Traversal:RelationTraverseNone, MinWeight:0, MaxWeight:1, DefaultWeight:0.95},
 	RelationDerivedFrom: {Type:RelationDerivedFrom, Direction:RelationDirected, Traversal:RelationTraverseBoth, MinWeight:0, MaxWeight:1, DefaultWeight:0.80},
 	RelationRelatedTo: {Type:RelationRelatedTo, Direction:RelationSymmetric, Traversal:RelationTraverseBoth, MinWeight:0, MaxWeight:1, DefaultWeight:0.50},
+	// Mnemon-style dimensions: temporal/entity/semantic are symmetric (co-occurrence),
+	// causal is directed (cause -> effect), narrative is directed (narrative flow).
+	RelationTemporal: {Type:RelationTemporal, Direction:RelationSymmetric, Traversal:RelationTraverseBoth, MinWeight:0, MaxWeight:1, DefaultWeight:0.20},
+	RelationEntity: {Type:RelationEntity, Direction:RelationSymmetric, Traversal:RelationTraverseBoth, MinWeight:0, MaxWeight:1, DefaultWeight:0.30},
+	RelationSemantic: {Type:RelationSemantic, Direction:RelationSymmetric, Traversal:RelationTraverseBoth, MinWeight:0, MaxWeight:1, DefaultWeight:0.20},
+	RelationCausal: {Type:RelationCausal, Direction:RelationDirected, Traversal:RelationTraverseForward, MinWeight:0, MaxWeight:1, DefaultWeight:0.70},
+	RelationNarrative: {Type:RelationNarrative, Direction:RelationDirected, Traversal:RelationTraverseForward, MinWeight:0, MaxWeight:1, DefaultWeight:0.50},
 }
 
 func RelationTypePolicyFor(kind RelationType) (RelationTypePolicy, bool) {

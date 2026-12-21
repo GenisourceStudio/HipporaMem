@@ -32,7 +32,8 @@ Layer 2: Structured Fact（现有 memories，扩展 source_record_id）
 
 Layer 3: Relation Graph（新增自动构建）
   memory_relations(id, from, to, type, weight, metadata, created_at)
-  — 7 种语义类型：supports/contradicts/supersedes/refines/duplicates/derived_from/related_to
+  — 语义类型（Consolidation）：supports/contradicts/supersedes/refines/duplicates/derived_from/related_to
+  — Mnemon 风格维度类型（RelationBuilder 自动建）：temporal/entity/semantic/causal/narrative（causal/narrative 预留）
   — 写入时自动建边 + 回填存量
 
 Layer 4: Derived（现有）
@@ -52,7 +53,11 @@ Layer 4: Derived（现有）
 | 类型 | 语义 | 来源（现状） | 自动构建后 |
 |---|---|---|---|
 | `derived_from` | 从同一来源抽取的多条事实 | 无 | **自动**：共享 source_record_id 或 source_ref 前缀 |
-| `related_to` | 弱关联 | 无 | **自动**：实体共现 / 语义相似 / 时间相邻 |
+| `related_to` | 弱关联（legacy） | 无 | 历史遗留，新自动边不再写 |
+| `temporal` | 时间相邻 | 无 | **自动**：时间相邻（24h 窗口） |
+| `entity` | 实体共现 | 无 | **自动**：共享实体 |
+| `semantic` | 语义相似 | 无 | **自动**：cosine ≥ 0.75 |
+| `causal` / `narrative` | 因果 / 叙事 | 无 | 预留（需 LLM 抽取，暂未启用） |
 | `supports` | 支持 | Consolidation | 保留 + 可扩展 |
 | `contradicts` | 矛盾 | Consolidation | 保留 + 可扩展 |
 | `supersedes` | 取代 | Consolidation | 保留 |
@@ -68,19 +73,19 @@ Layer 4: Derived（现有）
 - 权重：0.9（policy 默认 0.95 可用）
 - 数量：不限（通常很少）
 
-**规则 2：实体共现边（related_to）**
+**规则 2：实体共现边（entity）**
 - 条件：新 Memory 的 `entities_json` 与已有 Memory 有交集
 - 权重：`0.3 × (|交集| / |新Memory实体|)`
 - 数量：每个共享实体最多连 5 条（借鉴 Mnemon 的预算）
 - 方向：symmetric
 
-**规则 3：语义相似边（related_to）**
+**规则 3：语义相似边（semantic）**
 - 条件：新 Memory 向量与已有 Memory  cosine ≥ 0.75（可配置阈值）
 - 权重：`0.2 × cosine`
 - 数量：最多 3 条（top-k by cosine）
 - 注意：**不建 duplicates 边**——高相似不等于重复（MEM-003 误合并评估的教训）
 
-**规则 4：时间相邻边（related_to）**
+**规则 4：时间相邻边（temporal）**
 - 条件：同 scope 内 occurred_at 相邻（24h 窗口）
 - 权重：`0.2 × 1/(1+hours_diff)`（借鉴 Mnemon）
 - 数量：最多 10 条

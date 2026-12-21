@@ -18,6 +18,11 @@ func TestRelationTypePolicyRegistryIsCompleteAndStable(t *testing.T) {
 		RelationDuplicates: {RelationSymmetric, RelationTraverseNone, 0.95},
 		RelationDerivedFrom: {RelationDirected, RelationTraverseBoth, 0.80},
 		RelationRelatedTo: {RelationSymmetric, RelationTraverseBoth, 0.50},
+		RelationTemporal: {RelationSymmetric, RelationTraverseBoth, 0.20},
+		RelationEntity: {RelationSymmetric, RelationTraverseBoth, 0.30},
+		RelationSemantic: {RelationSymmetric, RelationTraverseBoth, 0.20},
+		RelationCausal: {RelationDirected, RelationTraverseForward, 0.70},
+		RelationNarrative: {RelationDirected, RelationTraverseForward, 0.50},
 	}
 	policies := RelationTypePolicies()
 	if len(policies) != len(expected) { t.Fatalf("policy count = %d, want %d", len(policies), len(expected)) }

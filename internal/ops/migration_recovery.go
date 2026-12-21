@@ -42,7 +42,7 @@ const (
 	fixtureDBName  = "interrupted.db"
 	fixtureBackup  = "recovery-backup.db"
 	fixtureRestore = "restored.db"
-	headSchema     = 9 // matches sqlitecore.schemaVersion
+	headSchema     = 10 // matches sqlitecore.schemaVersion
 )
 
 // SimulateInterruptedMigration performs the INF-002 recovery drill entirely

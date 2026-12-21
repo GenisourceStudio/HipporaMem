@@ -30,7 +30,8 @@ Layer 2: Structured Fact (existing memories, extended with source_record_id)
 
 Layer 3: Relation Graph (new, automatic building)
   memory_relations(id, from, to, type, weight, metadata, created_at)
-  — 7 semantic types: supports/contradicts/supersedes/refines/duplicates/derived_from/related_to
+  — semantic types (Consolidation): supports/contradicts/supersedes/refines/duplicates/derived_from/related_to
+  — Mnemon-style dimension types (RelationBuilder auto): temporal/entity/semantic/causal/narrative (causal/narrative reserved)
   — automatic edges at write time + backfill for existing data
 
 Layer 4: Derived (existing)
@@ -50,7 +51,11 @@ Layer 4: Derived (existing)
 | Type | Semantics | Current source | After auto-building |
 |---|---|---|---|
 | `derived_from` | facts from same source | none | **auto**: shared source_record_id or source_ref prefix |
-| `related_to` | weak association | none | **auto**: entity co-occurrence / semantic similarity / temporal adjacency |
+| `related_to` | weak association (legacy) | none | legacy only; new auto edges no longer written |
+| `temporal` | temporal adjacency | none | **auto**: temporal adjacency (24h window) |
+| `entity` | entity co-occurrence | none | **auto**: shared entities |
+| `semantic` | semantic similarity | none | **auto**: cosine >= 0.75 |
+| `causal` / `narrative` | causal / narrative | none | reserved (needs LLM extraction, not enabled yet) |
 | `supports` | support | Consolidation | kept + extensible |
 | `contradicts` | contradiction | Consolidation | kept + extensible |
 | `supersedes` | supersession | Consolidation | kept |
@@ -66,19 +71,19 @@ After each new Memory is written, `RelationBuilder` runs in the same transaction
 - Weight: 0.9
 - Count: unlimited (usually few)
 
-**Rule 2: entity co-occurrence edge (related_to)**
+**Rule 2: entity co-occurrence edge (entity)**
 - Condition: `entities_json` intersects existing Memory
 - Weight: `0.3 × (|intersection| / |new entities|)`
 - Count: max 5 per shared entity (Mnemon-style budget)
 - Direction: symmetric
 
-**Rule 3: semantic similarity edge (related_to)**
+**Rule 3: semantic similarity edge (semantic)**
 - Condition: cosine ≥ 0.75 (configurable)
 - Weight: `0.2 × cosine`
 - Count: max 3 (top-k by cosine)
 - Note: **never create `duplicates`** — high similarity ≠ duplicate (MEM-003 false-merge lesson)
 
-**Rule 4: temporal adjacency edge (related_to)**
+**Rule 4: temporal adjacency edge (temporal)**
 - Condition: same scope, occurred_at within 24h window
 - Weight: `0.2 × 1/(1+hours_diff)`
 - Count: max 10

@@ -6,7 +6,7 @@ import (
 	"fmt"
 )
 
-const schemaVersion = 9
+const schemaVersion = 10
 
 var schemaMigrations = []struct {
 	version int
@@ -149,6 +149,16 @@ var schemaMigrations = []struct {
 		)`,
 		`CREATE INDEX idx_review_proposals_status ON review_proposals(status)`,
 	}},
+	// Version 10: split the coarse related_to auto edges into Mnemon-style
+	// dimension types based on metadata.rule (temporal / entity / semantic).
+	{version: 10, statements: []string{
+		`UPDATE memory_relations SET relation_type = 'temporal'
+		 WHERE relation_type = 'related_to' AND json_extract(metadata_json, '$.rule') = 'temporal_adjacency'`,
+		`UPDATE memory_relations SET relation_type = 'entity'
+		 WHERE relation_type = 'related_to' AND json_extract(metadata_json, '$.rule') = 'entity_cooccurrence'`,
+		`UPDATE memory_relations SET relation_type = 'semantic'
+		 WHERE relation_type = 'related_to' AND json_extract(metadata_json, '$.rule') = 'semantic_similarity'`,
+	}},
 }
 
 func migrate(ctx context.Context, db *sql.DB) error {
@@ -191,6 +201,22 @@ func migrate(ctx context.Context, db *sql.DB) error {
 				return fmt.Errorf("inspect Core memories for migration %d: %w", migration.version, err)
 			}
 			if hasMemories {
+				for _, statement := range migration.statements {
+					if _, err := tx.ExecContext(ctx, statement); err != nil {
+						_ = tx.Rollback()
+						return fmt.Errorf("apply core schema migration %d: %w", migration.version, err)
+					}
+				}
+			}
+		} else if migration.version == 10 {
+			// Relation-type split is only applicable when the relations table exists
+			// (focused fixtures may have only the Operation Ledger).
+			hasRelations, err := hasTable(ctx, tx, "memory_relations")
+			if err != nil {
+				_ = tx.Rollback()
+				return fmt.Errorf("inspect Core relations for migration %d: %w", migration.version, err)
+			}
+			if hasRelations {
 				for _, statement := range migration.statements {
 					if _, err := tx.ExecContext(ctx, statement); err != nil {
 						_ = tx.Rollback()

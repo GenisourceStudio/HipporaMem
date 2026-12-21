@@ -97,7 +97,8 @@ func (d Decision) Validate(scope core.Scope) error {
 		switch relation.Type {
 		case core.RelationSupports, core.RelationContradicts, core.RelationSupersedes,
 			core.RelationRefines, core.RelationDuplicates, core.RelationDerivedFrom,
-			core.RelationRelatedTo:
+			core.RelationRelatedTo, core.RelationTemporal, core.RelationEntity,
+			core.RelationSemantic, core.RelationCausal, core.RelationNarrative:
 		default:
 			return fmt.Errorf("unsupported relation type %q", relation.Type)
 		}

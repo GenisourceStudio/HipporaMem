@@ -193,7 +193,7 @@ func (b *RelationBuilder) BuildFor(ctx context.Context, memory domain.Memory) ([
 				if ratio > 1 {
 					ratio = 1
 				}
-				add(m.ID, domain.RelationRelatedTo, 0.3*ratio, map[string]string{"rule": "entity_cooccurrence"})
+				add(m.ID, domain.RelationEntity, 0.3*ratio, map[string]string{"rule": "entity_cooccurrence"})
 				perEntity[m.ID]++
 			}
 		}
@@ -235,7 +235,7 @@ func (b *RelationBuilder) BuildFor(ctx context.Context, memory domain.Memory) ([
 					hits = hits[:b.cfg.SemanticMax]
 				}
 				for _, h := range hits {
-					add(h.id, domain.RelationRelatedTo, 0.2*h.sim, map[string]string{"rule": "semantic_similarity"})
+					add(h.id, domain.RelationSemantic, 0.2*h.sim, map[string]string{"rule": "semantic_similarity"})
 				}
 			}
 		}
@@ -268,7 +268,7 @@ func (b *RelationBuilder) BuildFor(ctx context.Context, memory domain.Memory) ([
 				hits = hits[:b.cfg.TemporalMax]
 			}
 			for _, h := range hits {
-				add(h.id, domain.RelationRelatedTo, 0.2/(1+h.hours), map[string]string{"rule": "temporal_adjacency"})
+				add(h.id, domain.RelationTemporal, 0.2/(1+h.hours), map[string]string{"rule": "temporal_adjacency"})
 			}
 		}
 	}

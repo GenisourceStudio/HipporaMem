@@ -204,7 +204,16 @@ func weakRedundant(group []core.MemoryRelation, removedIDs, keeperIDs map[core.R
 	var best *core.MemoryRelation
 	for i := range group {
 		candidate := group[i]
-		if candidate.Type != core.RelationRelatedTo || candidate.Weight > 0.6 {
+		// Weak auto edges: the legacy related_to plus the Mnemon-style weak
+		// dimensions (temporal / entity / semantic). Strong semantic relations
+		// (supports / contradicts / supersedes / refines / duplicates) are never
+		// treated as redundant weak edges here.
+		switch candidate.Type {
+		case core.RelationRelatedTo, core.RelationTemporal, core.RelationEntity, core.RelationSemantic:
+		default:
+			continue
+		}
+		if candidate.Weight > 0.6 {
 			continue
 		}
 		if removedIDs[candidate.ID] || keeperIDs[candidate.ID] {

@@ -276,6 +276,8 @@
 
 **Background Worker 补齐（2026-12-21）：** ① ConflictTask 接入 evidence（SourceRefEvidence，双侧 proposal）；② MemoryService.Expire/Supersede + `memory_expired`/`memory_superseded` operation；expired/superseded 清理向量避免 drift；③ ExpireTask（valid_until 到期→expired）；④ DecayTask（importance 从 CreatedAt 指数衰减，floor 0.05，grace 7 天，同 tick 去重避免 UpdatedAt 引起重复扫描）；⑤ per-task 游标 `task:<name>` + 任务错误隔离 + tick 日志；⑥ hippora-background 接入 consolidation（matcher/adjudicator/plan repo）与 `-config`；⑦ 配置 `background_worker` 段 + `hippora-core` 内嵌常驻 worker + RelationBuilder 接入 Core HTTP runtime；⑧ deploy/ systemd/launchd 示例。
 
+**边类型拆分对齐 Mnemon 分类（2026-12-21）：** RelationBuilder 的自动边不再全部塞进 `related_to`，按 Mnemon 维度拆成 `temporal` / `entity` / `semantic`（+ 预留 `causal` / `narrative`；`derived_from` 保留）。domain 新增 5 个 RelationType + policy（temporal/entity/semantic symmetric·both；causal directed·forward 0.70；narrative directed·forward 0.50）。Migration 10 把存量 73,876 条按 `metadata.rule` 重分：temporal_adjacency→temporal 27,099、entity_cooccurrence→entity 23,133、derived_from_same_source→derived_from 23,644（真实库已迁移，audit ok）。Consolidation 的 relation 白名单与 LLM adjudicator prompt 加入新类型；optimization 的 weak-redundant 判定纳入新弱边类型。
+
 **Core 重构实施（2026-12-20，按序 7 步，全部完成）：**
 1. `3381f23` MemoryStatus 扩展（candidate/pending_review/superseded/expired）+ migration 6（status CHECK 表重建）
 2. `8c22d51` 双层存储（raw_records migration 7 + memories.source_record_id）+ RawRecordSink + RelationBuilder（derived_from/entity/semantic/temporal）

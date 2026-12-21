@@ -136,7 +136,7 @@ func (a *Adjudicator) Adjudicate(ctx context.Context, request ports.Adjudication
 		"Confidence and relation weights must be numbers in [0,1].",
 		"JSON schema: action (string), survivor_id (string or empty; required for merge only), target_ids (array of strings), proposed (candidate object or null), relations (array of {target_id,type,weight}), confidence (number), rationale (string).",
 		"Candidate object fields: type, content, confidence, importance, tags, entities, metadata.",
-		"Relation type must be one of supports, contradicts, supersedes, refines, duplicates, derived_from, related_to.",
+		"Relation type must be one of supports, contradicts, supersedes, refines, duplicates, derived_from, related_to, temporal, entity, semantic, causal, narrative.",
 	}, "\n")
 	result, err := a.provider.Complete(ctx, system, []Message{{Role:"user", Content:string(input)}}, a.maxTokens)
 	if err != nil { return consolidation.Decision{}, fmt.Errorf("call LLM adjudication provider: %w", err) }

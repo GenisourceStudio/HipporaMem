@@ -11,7 +11,7 @@ REGISTRY="$REGISTRY_DIR/agents.json"
 CONFIG="$TMP_DIR/config.yaml"
 SERVER="$TMP_DIR/hippora-core-mcp"
 
-TOKEN="$(cd "$ROOT" && go run ./cmd/hippora-credentials create \
+TOKEN="$(cd "$ROOT" && go run ./cmd/hippora/credentials create \
   --registry "$REGISTRY" \
   --subject "mcp-inspector-ci" \
   --read-scope personal \
@@ -26,7 +26,7 @@ core_server:
 EOF
 chmod 600 "$CONFIG"
 
-(cd "$ROOT" && go build -o "$SERVER" ./cmd/hippora-core-mcp)
+(cd "$ROOT" && go build -o "$SERVER" ./cmd/hippora/core-mcp)
 
 inspector() {
   local method="$1"

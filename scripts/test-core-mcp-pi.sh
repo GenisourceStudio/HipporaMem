@@ -13,12 +13,12 @@ REGISTRY="$REGISTRY_DIR/agents.json"
 CONFIG="$TMP_DIR/config.yaml"
 SERVER="$TMP_DIR/hippora-core-mcp"
 
-TOKEN="$(cd "$ROOT" && go run ./cmd/hippora-credentials create \
+TOKEN="$(cd "$ROOT" && go run ./cmd/hippora/credentials create \
   --registry "$REGISTRY" \
   --subject "pi-sdk-ci-agent" \
   --read-scope personal \
   --write-scope personal)"
-SURVIVOR_TOKEN="$(cd "$ROOT" && go run ./cmd/hippora-credentials create \
+SURVIVOR_TOKEN="$(cd "$ROOT" && go run ./cmd/hippora/credentials create \
   --registry "$REGISTRY" \
   --subject "pi-sdk-ci-survivor" \
   --read-scope personal \
@@ -32,7 +32,7 @@ core_server:
   credential_registry: "$REGISTRY"
 EOF
 chmod 600 "$CONFIG"
-(cd "$ROOT" && go build -o "$SERVER" ./cmd/hippora-core-mcp)
+(cd "$ROOT" && go build -o "$SERVER" ./cmd/hippora/core-mcp)
 
 # Install a pinned, published Pi CLI/SDK into an isolated temporary directory.
 npm install --prefix "$PI_INSTALL" --no-audit --no-fund \
@@ -322,14 +322,14 @@ HIPPORA_AGENT_TOKEN="$TOKEN" node "$PI_INSTALL/pi-mcp-sdk-test.mjs" crud
 
 # Rotation and revocation are checked through fresh Pi Sessions. FileAuthorizer
 # snapshots the registry at process start, so every mode opens a new server process.
-ROTATED_TOKEN="$(go run ./cmd/hippora-credentials rotate \
+ROTATED_TOKEN="$(go run ./cmd/hippora/credentials rotate \
   --registry "$REGISTRY" \
   --subject "pi-sdk-ci-agent")"
 
 HIPPORA_AGENT_TOKEN="$TOKEN" node "$PI_INSTALL/pi-mcp-sdk-test.mjs" reject
 HIPPORA_AGENT_TOKEN="$ROTATED_TOKEN" node "$PI_INSTALL/pi-mcp-sdk-test.mjs" accept
 
-go run ./cmd/hippora-credentials revoke \
+go run ./cmd/hippora/credentials revoke \
   --registry "$REGISTRY" \
   --subject "pi-sdk-ci-agent"
 

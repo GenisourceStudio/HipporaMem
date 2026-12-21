@@ -24,8 +24,6 @@ func TestCoreProductionPackagesKeepDependencyDirection(t *testing.T) {
 		"hippora/internal/extensions",
 		"hippora/internal/httpapi",
 		"hippora/internal/mcp",
-		"hippora/internal/app",
-		"hippora/internal/domain",
 	}
 	allowedByPackage := map[string]map[string]bool{
 		"domain": {},

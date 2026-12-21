@@ -280,6 +280,8 @@
 
 **写入时自动建边验证 + core-graph-rebuild 实跑（2026-12-21）：** ① MemoryService.Create（带 RelationBuilder）实测：新写 3 条 memory → 自动产生 temporal（0.2×时间衰减）、entity（0.15，共享 SQLite 实体）、derived_from（0.9，同 source_record_id）边；LLM CausalJudge 单次调用返回 true/0.9。② 真实库备份后跑 `core-graph-rebuild -db ~/.hippora/core.db`（启发式，无 LLM）：`processed 4334 created 1665` → 总边 73876→75541：temporal 27226（+127）、entity 23137（+4）、**causal 1441**（weight 0.5，rule=causal_keyword_overlap）、**narrative 93**（rule=narrative_session_sequence）；audit ok，4334/4334 memory 有边。备份 `~/.hippora/core.db.bak-pre-graph-rebuild-20261221`。
 
+**服务命令收敛（2026-12-21）：** 10 个服务类命令移入 `cmd/hippora/<sub>/`，`cmd/hippora/main.go` 改为唯一主命令：`hippora <subcommand> [args]`（10 子命令：serve/sync/mcp/review/inspect/credentials/admin/pi-audit/legacy/legacy-mcp，通过 `go run ./cmd/hippora/<sub>` 分发）。`hippora serve` = 原 hippora-core（内嵌默认启动的 background worker）。验收：`hippora` 列子命令、`hippora help serve` 显示 flags、go test ./... 全绿。架构图 K1 更新。
+
 **评测命令收敛（2026-12-21）：** 13 个 `cmd/eval-*` 物理移到 `cmd/eval/<name>/` 子目录；`cmd/eval/main.go` 改为独立评测主命令（`eval <subcommand> [args]`，13 个子命令通过 `go run ./cmd/eval/<name>` 分发，主命令不用 hippora 前缀）。验收：`eval` 列子命令、`eval help locomo` 显示 flags、`eval locomo` 实跑通过；go test ./... 全绿。架构图 K3 同步更新。
 
 **causal / narrative 建边（2026-12-21）：** 补齐两个 Mnemon 维度类型的建边逻辑。**causal**：因果关键词（because/therefore/due to/…/因为/所以/导致）+ token 重叠 ≥15% 选候选，方向由带 cue 的一侧（effect）决定；可选 `CausalJudge`（`llmcore.CausalJudge`，LLM 二元裁决）→ bootstrap 已接线；无 judge 用启发式权重 0.5，有 judge 用其权重（默认 0.75）。**narrative**：同 `metadata.source_session_id`、按 `metadata.source_occurred_at` 的**上一事件** → 有向叙事边（权重 0.5）。RelationBuilderConfig 增 `CausalMinOverlap/CausalMax/NarrativeMax/NarrativeWindow`。core-graph-rebuild 增 `-llm-*` 可选 causal judge。真实库副本实测：causal 1441 / narrative 93 条（heuristic-only）。

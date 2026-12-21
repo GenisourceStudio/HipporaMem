@@ -87,7 +87,7 @@ flowchart TB
 
     subgraph L11["⑪ Entry points · cmd/ (42)"]
         direction LR
-        K1["services: hippora · hippora-core · hippora-core-mcp · hippora-mcp<br/>hippora-bootstrap · hippora-review<br/>hippora-admin · hippora-credentials · hippora-inspector · hippora-pi-audit"]
+        K1["服务: hippora (主命令) → 10 子命令: serve · sync · mcp · review · inspect<br/>credentials · admin · pi-audit · legacy · legacy-mcp"]
         K2["ops: core-backup · core-export · core-fts-repair · core-vector-rebuild<br/>core-vector-migrate · core-integrity-audit · core-diagnostics · core-upgrade<br/>core-stress · core-runtime-audit · core-inspector · core-explorer<br/>core-release · core-memory-quality · core-retrieval-debug<br/>core-graph-rebuild · core-raw-backfill"]
         K3["eval: eval · eval-locomo · eval-locomo-core · eval-locomo-summary<br/>eval-consolidation · eval-context-quality · eval-extraction-quality<br/>eval-hybrid-recall · eval-reranker-recall · eval-retrieval<br/>eval-rrf-fusion · eval-vector-ann · eval-registry · eval-suite"]
     end

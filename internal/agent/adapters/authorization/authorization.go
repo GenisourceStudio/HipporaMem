@@ -12,8 +12,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-
-	"hippora/internal/domain"
 )
 
 // ErrDenied is the sentinel wrapped by every denial.
@@ -45,6 +43,25 @@ const (
 	OpDelete Operation = "delete"
 )
 
+// ScopeType is the local authorization scope type (string-compatible with
+// Core scopes; kept independent of the retired legacy domain package).
+type ScopeType string
+
+const (
+	ScopePersonal     ScopeType = "personal"
+	ScopeProject      ScopeType = "project"
+	ScopeAgentPrivate ScopeType = "agent_private"
+)
+
+// Valid reports whether the scope type is one of the known values.
+func (t ScopeType) Valid() bool {
+	switch t {
+	case ScopePersonal, ScopeProject, ScopeAgentPrivate:
+		return true
+	}
+	return false
+}
+
 // EntryPoint identifies the logical caller path. Every entry point must use
 // the same Guard so authorization cannot drift between transports.
 type EntryPoint string
@@ -57,7 +74,7 @@ const (
 
 // Scope describes the active caller context or the visibility of a target.
 type Scope struct {
-	Type      domain.ScopeType
+	Type      ScopeType
 	AgentID   string
 	ProjectID string
 }
@@ -124,20 +141,20 @@ func (a *Authorizer) Authorize(_ context.Context, op Operation, caller, target S
 	}
 
 	switch target.Type {
-	case domain.ScopePersonal:
+	case ScopePersonal:
 		// Personal/global memories are readable by any known agent, but only
 		// the recording agent may modify or delete them.
 		if op != OpRead && caller.AgentID != target.AgentID {
 			return deny("personal scope write requires the recording agent")
 		}
-	case domain.ScopeProject:
+	case ScopeProject:
 		if caller.ProjectID == "" || target.ProjectID == "" || caller.ProjectID != target.ProjectID {
 			return deny("project scope requires an exact project_id match")
 		}
-		if caller.Type != "" && caller.Type != domain.ScopeProject {
+		if caller.Type != "" && caller.Type != ScopeProject {
 			return deny("caller scope type does not permit project access")
 		}
-	case domain.ScopeAgentPrivate:
+	case ScopeAgentPrivate:
 		if caller.AgentID != target.AgentID {
 			return deny("agent_private scope requires an exact agent_id match")
 		}
@@ -147,7 +164,7 @@ func (a *Authorizer) Authorize(_ context.Context, op Operation, caller, target S
 	return nil
 }
 
-func (a *Authorizer) resolveCallerType(caller Scope) (domain.ScopeType, error) {
+func (a *Authorizer) resolveCallerType(caller Scope) (ScopeType, error) {
 	if caller.Type != "" {
 		if !caller.Type.Valid() {
 			return "", deny(fmt.Sprintf("invalid caller scope type %q", caller.Type))
@@ -156,27 +173,27 @@ func (a *Authorizer) resolveCallerType(caller Scope) (domain.ScopeType, error) {
 	}
 	if a.LegacyInference {
 		if caller.ProjectID != "" {
-			return domain.ScopeProject, nil
+			return ScopeProject, nil
 		}
-		return domain.ScopePersonal, nil
+		return ScopePersonal, nil
 	}
 	return "", deny("caller scope type is required")
 }
 
-func validateScopeFields(label string, scopeType domain.ScopeType, scope Scope) error {
+func validateScopeFields(label string, scopeType ScopeType, scope Scope) error {
 	switch scopeType {
-	case domain.ScopeProject:
+	case ScopeProject:
 		if scope.ProjectID == "" {
 			return deny(label + " project scope requires project_id")
 		}
-	case domain.ScopeAgentPrivate:
+	case ScopeAgentPrivate:
 		if scope.AgentID == "" {
 			return deny(label + " agent_private scope requires agent_id")
 		}
 		if scope.ProjectID != "" {
 			return deny(label + " agent_private scope must not include project_id")
 		}
-	case domain.ScopePersonal:
+	case ScopePersonal:
 		if scope.ProjectID != "" {
 			return deny(label + " personal scope must not include project_id")
 		}

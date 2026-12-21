@@ -8,7 +8,6 @@ import (
 
 	authz "hippora/internal/agent/adapters/authorization"
 	coredomain "hippora/internal/core/domain"
-	legacydomain "hippora/internal/domain"
 	"hippora/internal/httpapi"
 )
 
@@ -22,11 +21,11 @@ type Guard interface {
 // scopes (personal by default, project when any project grant is present).
 func PrincipalToCaller(p httpapi.Principal) authz.Scope {
 	caller := authz.Scope{AgentID: p.Subject}
-	caller.Type = legacydomain.ScopeType(coredomain.ScopePersonal)
+	caller.Type = authz.ScopeType(coredomain.ScopePersonal)
 	projectID := ""
 	for _, s := range append(append([]coredomain.Scope(nil), p.ReadableScopes...), p.WritableScopes...) {
 		if s.Type == coredomain.ScopeProject && s.ID != "" {
-			caller.Type = legacydomain.ScopeType(coredomain.ScopeProject)
+			caller.Type = authz.ScopeType(coredomain.ScopeProject)
 			projectID = s.ID
 			break
 		}
@@ -40,7 +39,7 @@ func PrincipalToCaller(p httpapi.Principal) authz.Scope {
 // Core does not pin an owner, so the caller subject is used to satisfy the
 // Guard's target-identity requirement without changing project ID matching.
 func CoreScopeToTarget(s coredomain.Scope, agentID string) authz.Scope {
-	target := authz.Scope{Type: legacydomain.ScopeType(s.Type), AgentID: agentID}
+	target := authz.Scope{Type: authz.ScopeType(s.Type), AgentID: agentID}
 	switch s.Type {
 	case coredomain.ScopeProject:
 		target.ProjectID = s.ID

@@ -17,12 +17,10 @@ import (
 	"io"
 	"math"
 	"net/http"
-	"sort"
 	"strings"
 	"sync"
 	"time"
 
-	"hippora/internal/domain"
 	"hippora/internal/storage"
 )
 
@@ -209,12 +207,12 @@ type embedRequest struct {
 }
 
 type embedResponse struct {
-	Model string `json:"model"`
-	Embeddings [][]float64 `json:"embeddings"`
-	TotalDuration int64 `json:"total_duration"`
-	LoadDuration int64 `json:"load_duration"`
-	PromptEvalCount int64 `json:"prompt_eval_count"`
-	Error *struct {
+	Model           string      `json:"model"`
+	Embeddings      [][]float64 `json:"embeddings"`
+	TotalDuration   int64       `json:"total_duration"`
+	LoadDuration    int64       `json:"load_duration"`
+	PromptEvalCount int64       `json:"prompt_eval_count"`
+	Error           *struct {
 		Message string `json:"message"`
 	} `json:"error"`
 }
@@ -283,7 +281,6 @@ func (e *Embedder) Embed(ctx context.Context, text string) (storage.Vector, erro
 // denseVector is a dense float64 embedding.
 type denseVector []float64
 
-
 func (e *Embedder) MarshalVector(vector storage.Vector) ([]byte, error) {
 	value, ok := vector.(denseVector)
 	if !ok {
@@ -308,8 +305,10 @@ func (v denseVector) Dimension() int { return len(v) }
 
 // Float32Values exposes a lower-precision view for optional ANN indexes.
 func (v denseVector) Float32Values() []float32 {
-	values:=make([]float32,len(v))
-	for i,value:=range v { values[i]=float32(value) }
+	values := make([]float32, len(v))
+	for i, value := range v {
+		values[i] = float32(value)
+	}
 	return values
 }
 
@@ -331,77 +330,6 @@ func (v denseVector) Similarity(other storage.Vector) float64 {
 	}
 	return dot / (math.Sqrt(na) * math.Sqrt(nb))
 }
-
-// Index is an in-memory exact nearest-neighbor index over dense vectors. For
-// the LoCoMo workload (a few thousand memories) a linear scan is fast enough
-// and keeps Stage 0 dependency-free.
-type Index struct {
-	mu      sync.RWMutex
-	vectors map[domain.ID]denseVector
-}
-
-// NewIndex builds an empty dense index.
-func NewIndex() *Index {
-	return &Index{vectors: make(map[domain.ID]denseVector)}
-}
-
-// Put indexes a memory's vector.
-func (ix *Index) Put(_ context.Context, memoryID domain.ID, vec storage.Vector) error {
-	v, ok := vec.(denseVector)
-	if !ok {
-		return fmt.Errorf("Ollama index cannot store vector type %T", vec)
-	}
-	ix.mu.Lock()
-	ix.vectors[memoryID] = v
-	ix.mu.Unlock()
-	return nil
-}
-
-// Delete removes a memory's vector.
-func (ix *Index) Delete(_ context.Context, memoryID domain.ID) error {
-	ix.mu.Lock()
-	delete(ix.vectors, memoryID)
-	ix.mu.Unlock()
-	return nil
-}
-
-// Search returns memory IDs ranked by cosine similarity, highest first,
-// filtering out results below minSimilarity.
-func (ix *Index) Search(_ context.Context, query storage.Vector, limit int, minSimilarity float64) ([]storage.VectorHit, error) {
-	q, ok := query.(denseVector)
-	if !ok {
-		return nil, fmt.Errorf("Ollama index cannot search with vector type %T", query)
-	}
-
-	type scored struct {
-		id    domain.ID
-		score float64
-	}
-	ix.mu.RLock()
-	results := make([]scored, 0, len(ix.vectors))
-	for id, v := range ix.vectors {
-		s := q.Similarity(v)
-		if s < minSimilarity {
-			continue
-		}
-		results = append(results, scored{id: id, score: s})
-	}
-	ix.mu.RUnlock()
-
-	sort.Slice(results, func(i, j int) bool { return results[i].score > results[j].score })
-	if limit > 0 && len(results) > limit {
-		results = results[:limit]
-	}
-
-	out := make([]storage.VectorHit, len(results))
-	for i, r := range results {
-		out[i] = storage.VectorHit{MemoryID: r.id, Similarity: r.score}
-	}
-	return out, nil
-}
-
-// Close releases resources (no-op for the in-memory index).
-func (ix *Index) Close() error { return nil }
 
 func truncate(s string, n int) string {
 	if len(s) <= n {

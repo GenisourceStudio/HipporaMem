@@ -33,14 +33,10 @@ func read(t *testing.T, rel string) string {
 }
 
 func TestHTTPInventoryMatchesRegisteredRoutes(t *testing.T) {
-	legacy := read(t, "internal/httpapi/server.go")
 	core := read(t, "internal/httpapi/core_server.go")
+	// The legacy HTTP server was retired (legacy engine removed), so only the
+	// Core route inventory is checked here.
 	for _, r := range HTTPRoutes {
-		path := strings.Fields(r.Legacy)[1]
-		path = strings.TrimSuffix(path, "{id}")
-		if !strings.Contains(legacy, `"`+path+`"`) && !strings.Contains(legacy, `"`+path) {
-			t.Errorf("legacy route %q missing from server.go", path)
-		}
 		if r.Core != "-" {
 			cp := strings.Fields(r.Core)[1]
 			cp = strings.TrimSuffix(cp, "{id}")

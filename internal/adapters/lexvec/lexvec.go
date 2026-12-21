@@ -12,10 +12,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"sort"
-	"sync"
 
-	"hippora/internal/domain"
 	"hippora/internal/storage"
 )
 
@@ -58,7 +55,6 @@ func embed(text string) lexVector {
 	return v
 }
 
-
 func (e *Embedder) MarshalVector(vector storage.Vector) ([]byte, error) {
 	value, ok := vector.(lexVector)
 	if !ok {
@@ -80,8 +76,12 @@ func (v lexVector) Dimension() int { return dim }
 
 // Float32Values materializes this sparse vector for optional ANN indexes.
 func (v lexVector) Float32Values() []float32 {
-	values:=make([]float32,dim)
-	for bucket,weight:=range v { if int(bucket)<dim { values[bucket]=float32(weight) } }
+	values := make([]float32, dim)
+	for bucket, weight := range v {
+		if int(bucket) < dim {
+			values[bucket] = float32(weight)
+		}
+	}
 	return values
 }
 
@@ -118,77 +118,6 @@ func normalize(v lexVector) {
 
 // Index is an in-memory vector index. It is a baseline implementation; a
 // persistent/ANN index can replace it behind the same interface.
-type Index struct {
-	mu      sync.RWMutex
-	vectors map[domain.ID]lexVector
-}
-
-// NewIndex builds an in-memory lexical index.
-func NewIndex() *Index {
-	return &Index{vectors: make(map[domain.ID]lexVector)}
-}
-
-// Put indexes a memory's vector.
-func (ix *Index) Put(_ context.Context, memoryID domain.ID, vec storage.Vector) error {
-	v, ok := vec.(lexVector)
-	if !ok {
-		return fmt.Errorf("lexvec index cannot store vector type %T", vec)
-	}
-	ix.mu.Lock()
-	ix.vectors[memoryID] = v
-	ix.mu.Unlock()
-	return nil
-}
-
-// Delete removes a memory's vector.
-func (ix *Index) Delete(_ context.Context, memoryID domain.ID) error {
-	ix.mu.Lock()
-	delete(ix.vectors, memoryID)
-	ix.mu.Unlock()
-	return nil
-}
-
-// Search returns memory IDs ranked by similarity, highest first, filtering out
-// results below minSimilarity.
-func (ix *Index) Search(_ context.Context, query storage.Vector, limit int, minSimilarity float64) ([]storage.VectorHit, error) {
-	q, ok := query.(lexVector)
-	if !ok {
-		return nil, fmt.Errorf("lexvec index cannot search with vector type %T", query)
-	}
-
-	ix.mu.RLock()
-	type scored struct {
-		id    domain.ID
-		score float64
-	}
-	results := make([]scored, 0, len(ix.vectors))
-	for id, v := range ix.vectors {
-		s := q.Similarity(v)
-		if s < minSimilarity {
-			continue
-		}
-		results = append(results, scored{id: id, score: s})
-	}
-	ix.mu.RUnlock()
-
-	sort.Slice(results, func(i, j int) bool {
-		return results[i].score > results[j].score
-	})
-	if limit > 0 && len(results) > limit {
-		results = results[:limit]
-	}
-
-	out := make([]storage.VectorHit, len(results))
-	for i, r := range results {
-		out[i] = storage.VectorHit{MemoryID: r.id, Similarity: r.score}
-	}
-	return out, nil
-}
-
-// Close is a no-op for the in-memory index.
-func (ix *Index) Close() error { return nil }
-
-// splitTokens splits on whitespace (simple, deterministic).
 func splitTokens(s string) []string {
 	var out []string
 	cur := ""

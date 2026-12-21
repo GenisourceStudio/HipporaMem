@@ -1,0 +1,273 @@
+{
+  "schema_version": "release-decision-artifact-v1",
+  "decision_id": "728b9d8266d63b9b96b4b907616548467fafc754a82a6251c59e53d40cbf4530",
+  "decision": {
+    "status": "APPROVED",
+    "comparisons": 2,
+    "repeated_runs": 2
+  },
+  "baseline": {
+    "schema_version": "benchmark-baseline-v1",
+    "baseline_id": "ci-consolidation-baseline",
+    "domain": "consolidation",
+    "dataset_kind": "synthetic",
+    "dataset_version": "v1",
+    "dataset_fingerprint": "b5fe3dad24d7d959f0dbce12a86528524718b009c7ab1b57c50213229cf6f72a",
+    "run_id": "ci-fixture-a",
+    "report_sha256": "10e985a09e17cc0d1cea8371003a255301779c913ee11d19e529d16d59dea70b",
+    "promoted_at": "2026-12-18T20:00:25.78432Z"
+  },
+  "baseline_report_path": "/tmp/consolidation-benchmark/ci-fixture-a.json",
+  "runs": [
+    {
+      "run_id": "ci-fixture-b",
+      "report_path": "/tmp/consolidation-benchmark/ci-fixture-b.json",
+      "report_sha256": "93c97a0541aa12e8db85c151970e29490f333c6f30f119fa5f610356d92d1267"
+    },
+    {
+      "run_id": "ci-fixture-c",
+      "report_path": "/tmp/consolidation-benchmark/ci-fixture-c.json",
+      "report_sha256": "866f31d543b56db77774ac901872db9b0bca7982e5681fb575dce77e0faa8526"
+    }
+  ],
+  "profile_path": "/tmp/consolidation-evaluation-profile.json",
+  "profile_sha256": "068573b38f8689673c238f7c4201ceb6f162cc766d1ca4a442d6c5d119efbbd0",
+  "comparisons": [
+    {
+      "domain": "consolidation",
+      "baseline_run_id": "ci-fixture-a",
+      "candidate_run_id": "ci-fixture-b",
+      "dataset_kind": "synthetic",
+      "dataset_version": "v1",
+      "dataset_fingerprint": "b5fe3dad24d7d959f0dbce12a86528524718b009c7ab1b57c50213229cf6f72a",
+      "metrics": {
+        "action_accuracy": {
+          "baseline": 1,
+          "candidate": 1,
+          "absolute_delta": 0,
+          "relative_delta": 0,
+          "direction": "higher_is_better",
+          "regression": false,
+          "samples": 12
+        },
+        "confidence_brier_score": {
+          "baseline": 0.024491666666666665,
+          "candidate": 0.024491666666666665,
+          "absolute_delta": 0,
+          "relative_delta": 0,
+          "direction": "lower_is_better",
+          "regression": false,
+          "samples": 12
+        },
+        "confidence_ece": {
+          "baseline": 0.14583333333333331,
+          "candidate": 0.14583333333333331,
+          "absolute_delta": 0,
+          "relative_delta": 0,
+          "direction": "lower_is_better",
+          "regression": false,
+          "samples": 12
+        },
+        "mutation_false_negatives": {
+          "baseline": 0,
+          "candidate": 0,
+          "absolute_delta": 0,
+          "direction": "lower_is_better",
+          "regression": false,
+          "samples": 12
+        },
+        "mutation_false_positives": {
+          "baseline": 0,
+          "candidate": 0,
+          "absolute_delta": 0,
+          "direction": "lower_is_better",
+          "regression": false,
+          "samples": 12
+        },
+        "survivor_selection_accuracy": {
+          "baseline": 1,
+          "candidate": 1,
+          "absolute_delta": 0,
+          "relative_delta": 0,
+          "direction": "higher_is_better",
+          "regression": false,
+          "samples": 2
+        },
+        "target_selection_accuracy": {
+          "baseline": 1,
+          "candidate": 1,
+          "absolute_delta": 0,
+          "relative_delta": 0,
+          "direction": "higher_is_better",
+          "regression": false,
+          "samples": 12
+        }
+      }
+    },
+    {
+      "domain": "consolidation",
+      "baseline_run_id": "ci-fixture-a",
+      "candidate_run_id": "ci-fixture-c",
+      "dataset_kind": "synthetic",
+      "dataset_version": "v1",
+      "dataset_fingerprint": "b5fe3dad24d7d959f0dbce12a86528524718b009c7ab1b57c50213229cf6f72a",
+      "metrics": {
+        "action_accuracy": {
+          "baseline": 1,
+          "candidate": 1,
+          "absolute_delta": 0,
+          "relative_delta": 0,
+          "direction": "higher_is_better",
+          "regression": false,
+          "samples": 12
+        },
+        "confidence_brier_score": {
+          "baseline": 0.024491666666666665,
+          "candidate": 0.024491666666666665,
+          "absolute_delta": 0,
+          "relative_delta": 0,
+          "direction": "lower_is_better",
+          "regression": false,
+          "samples": 12
+        },
+        "confidence_ece": {
+          "baseline": 0.14583333333333331,
+          "candidate": 0.14583333333333331,
+          "absolute_delta": 0,
+          "relative_delta": 0,
+          "direction": "lower_is_better",
+          "regression": false,
+          "samples": 12
+        },
+        "mutation_false_negatives": {
+          "baseline": 0,
+          "candidate": 0,
+          "absolute_delta": 0,
+          "direction": "lower_is_better",
+          "regression": false,
+          "samples": 12
+        },
+        "mutation_false_positives": {
+          "baseline": 0,
+          "candidate": 0,
+          "absolute_delta": 0,
+          "direction": "lower_is_better",
+          "regression": false,
+          "samples": 12
+        },
+        "survivor_selection_accuracy": {
+          "baseline": 1,
+          "candidate": 1,
+          "absolute_delta": 0,
+          "relative_delta": 0,
+          "direction": "higher_is_better",
+          "regression": false,
+          "samples": 2
+        },
+        "target_selection_accuracy": {
+          "baseline": 1,
+          "candidate": 1,
+          "absolute_delta": 0,
+          "relative_delta": 0,
+          "direction": "higher_is_better",
+          "regression": false,
+          "samples": 12
+        }
+      }
+    }
+  ],
+  "repeated_summary": {
+    "domain": "consolidation",
+    "run_ids": [
+      "ci-fixture-b",
+      "ci-fixture-c"
+    ],
+    "dataset_kind": "synthetic",
+    "dataset_version": "v1",
+    "dataset_fingerprint": "b5fe3dad24d7d959f0dbce12a86528524718b009c7ab1b57c50213229cf6f72a",
+    "metrics": {
+      "action_accuracy": {
+        "runs": 2,
+        "mean": 1,
+        "std_dev": 0,
+        "min": 1,
+        "max": 1,
+        "ci95_lower": 1,
+        "ci95_upper": 1,
+        "coefficient_of_variation": 0,
+        "direction": "higher_is_better",
+        "samples_per_run": 12
+      },
+      "confidence_brier_score": {
+        "runs": 2,
+        "mean": 0.024491666666666665,
+        "std_dev": 0,
+        "min": 0.024491666666666665,
+        "max": 0.024491666666666665,
+        "ci95_lower": 0.024491666666666665,
+        "ci95_upper": 0.024491666666666665,
+        "coefficient_of_variation": 0,
+        "direction": "lower_is_better",
+        "samples_per_run": 12
+      },
+      "confidence_ece": {
+        "runs": 2,
+        "mean": 0.14583333333333331,
+        "std_dev": 0,
+        "min": 0.14583333333333331,
+        "max": 0.14583333333333331,
+        "ci95_lower": 0.14583333333333331,
+        "ci95_upper": 0.14583333333333331,
+        "coefficient_of_variation": 0,
+        "direction": "lower_is_better",
+        "samples_per_run": 12
+      },
+      "mutation_false_negatives": {
+        "runs": 2,
+        "mean": 0,
+        "std_dev": 0,
+        "min": 0,
+        "max": 0,
+        "ci95_lower": 0,
+        "ci95_upper": 0,
+        "direction": "lower_is_better",
+        "samples_per_run": 12
+      },
+      "mutation_false_positives": {
+        "runs": 2,
+        "mean": 0,
+        "std_dev": 0,
+        "min": 0,
+        "max": 0,
+        "ci95_lower": 0,
+        "ci95_upper": 0,
+        "direction": "lower_is_better",
+        "samples_per_run": 12
+      },
+      "survivor_selection_accuracy": {
+        "runs": 2,
+        "mean": 1,
+        "std_dev": 0,
+        "min": 1,
+        "max": 1,
+        "ci95_lower": 1,
+        "ci95_upper": 1,
+        "coefficient_of_variation": 0,
+        "direction": "higher_is_better",
+        "samples_per_run": 2
+      },
+      "target_selection_accuracy": {
+        "runs": 2,
+        "mean": 1,
+        "std_dev": 0,
+        "min": 1,
+        "max": 1,
+        "ci95_lower": 1,
+        "ci95_upper": 1,
+        "coefficient_of_variation": 0,
+        "direction": "higher_is_better",
+        "samples_per_run": 12
+      }
+    }
+  }
+}

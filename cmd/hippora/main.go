@@ -30,12 +30,8 @@ var subcommands = map[string]struct {
 	"sync":        {"bootstrap", "Pi session sync / audit / status"},
 	"mcp":         {"core-mcp", "Canonical Core API over MCP stdio"},
 	"review":      {"review", "Approval CLI for Background Worker proposals and plans"},
-	"inspect":     {"inspector", "Memory browser (browse / view / ...)"},
 	"credentials": {"credentials", "Provision and rotate local Agent credentials"},
-	"admin":       {"admin", "Offline data management"},
 	"pi-audit":    {"pi-audit", "Validate a local Pi Session directory (read-only)"},
-	"legacy":      {"legacy", "Legacy Hippora HTTP service (pre-Core runtime)"},
-	"legacy-mcp":  {"mcp", "Legacy Hippora MCP server (stdio)"},
 }
 
 func main() {

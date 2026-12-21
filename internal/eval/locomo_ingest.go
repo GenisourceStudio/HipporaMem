@@ -2,8 +2,6 @@ package eval
 
 import (
 	"fmt"
-
-	"hippora/internal/domain"
 )
 
 // LoCoMo ingestion mapping (docs 18 §5.2).
@@ -39,7 +37,7 @@ func LoCoMoIngestSeeds(c LoCoMoConversation) []SeedMemory {
 	for _, sess := range c.Sessions {
 		for _, turn := range sess.Turns {
 			seeds = append(seeds, SeedMemory{
-				ID:              domain.ID(LoCoMoMemoryID(c.SampleID, turn.DiaID)),
+				ID:              LoCoMoMemoryID(c.SampleID, turn.DiaID),
 				Content:         turnContent(turn),
 				CognitiveType:   "episodic",
 				ContentCategory: "conversation_turn",

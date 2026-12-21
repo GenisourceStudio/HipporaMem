@@ -1,6 +1,6 @@
 // Command eval is the standalone evaluation entry point for HipporaMem.
 // It groups all benchmark / quality tooling under one command; each tool is a
-// subcommand implemented in cmd/eval/<name>/ (package main).
+// subcommand implemented in cmd/hippora/eval/<name>/ (package main).
 //
 // Usage:
 //
@@ -12,7 +12,7 @@
 //
 //	eval locomo-core -dataset data/locomo/locomo10.json -sample conv-26 -top-k 10 -vector ollama -qa -qa-rerank
 //	eval hybrid-recall -db <core.db> -dataset <labeled.jsonl>
-//	eval suite -suite cmd/eval/suite/suite.example.json
+//	eval suite -suite cmd/hippora/eval/suite/suite.example.json
 package main
 
 import (
@@ -27,7 +27,6 @@ var subcommands = map[string]string{
 	"context-quality":    "Core ContextBundle contract quality metrics",
 	"extraction-quality": "Extraction precision/recall/F1 vs labeled dataset",
 	"hybrid-recall":      "RET-005 hybrid retrieval Recall@10 admission",
-	"locomo":             "Parse and inspect the LoCoMo dataset",
 	"locomo-core":        "LoCoMo evidence recall / QA accuracy against Core retrieval",
 	"locomo-summary":     "Summarize per-conversation LoCoMo JSON reports",
 	"registry":           "Query / verify / compare memory evaluation runs",
@@ -58,7 +57,7 @@ func main() {
 }
 
 func runSub(name string, args []string) {
-	cmd := exec.Command("go", append([]string{"run", "./cmd/eval/" + name}, args...)...)
+	cmd := exec.Command("go", append([]string{"run", "./cmd/hippora/eval/" + name}, args...)...)
 	cmd.Stdin = os.Stdin
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = os.Stderr
@@ -72,7 +71,7 @@ func runSub(name string, args []string) {
 }
 
 func printHelp() {
-	fmt.Println("Usage: eval <subcommand> [args]")
+	fmt.Println("Usage: hippora eval <subcommand> [args]")
 	fmt.Println()
 	fmt.Println("Subcommands:")
 	names := make([]string, 0, len(subcommands))
@@ -85,6 +84,6 @@ func printHelp() {
 	}
 	fmt.Println()
 	fmt.Println("Notes:")
-	fmt.Println("  - args are passed through to the subcommand (use 'eval help <subcommand>' for its flags)")
-	fmt.Println("  - requires the Go toolchain (subcommands run via 'go run ./cmd/eval/<name>')")
+	fmt.Println("  - args are passed through (use 'hippora eval help <subcommand>' for its flags)")
+	fmt.Println("  - requires the Go toolchain (subcommands run via 'go run ./cmd/hippora/eval/<name>')")
 }

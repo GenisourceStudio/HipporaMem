@@ -32,6 +32,7 @@ var subcommands = map[string]struct {
 	"review":      {"review", "Approval CLI for Background Worker proposals and plans"},
 	"credentials": {"credentials", "Provision and rotate local Agent credentials"},
 	"audit":       {"audit", "Read-only audit of Agent session sources (pi/claude_code/codex/cursor/all)"},
+	"eval":        {"eval", "Evaluation harness (13 subcommands: locomo, locomo-core, ...)"},
 	// Core maintenance / operations (previously standalone core-* binaries).
 	"backup":            {"backup", "Consistent SQLite backup (VACUUM INTO)"},
 	"export":            {"export", "Portable JSONL export of Core canonical data"},

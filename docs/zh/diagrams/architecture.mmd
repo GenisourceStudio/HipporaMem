@@ -82,9 +82,9 @@ flowchart TB
 
     subgraph L11["⑪ 入口 · cmd/ (42)"]
         direction LR
-        K1["服务: hippora (主命令) → 24 子命令: serve · sync · mcp · review<br/>credentials · audit · backup · export · inspector · explorer · ..."]
+        K1["服务: hippora (主命令) → 25 子命令: serve · sync · mcp · review<br/>credentials · audit · backup · export · inspector · explorer · ..."]
         K2["运维(均为 hipora 子命令): backup · export · fts-repair · graph-rebuild<br/>integrity-audit · vector-migrate · vector-rebuild · diagnostics · ..."]
-        K3["评测: eval · eval-locomo · eval-locomo-core · eval-locomo-summary<br/>eval-consolidation · eval-context-quality · eval-extraction-quality<br/>eval-hybrid-recall · eval-reranker-recall · eval-retrieval<br/>eval-rrf-fusion · eval-vector-ann · eval-registry · eval-suite"]
+        K3["评测: hippora eval (主命令子命令) → 12 子命令: locomo-core · consolidation<br/>retrieval · rrf-fusion · registry · suite · ..."]
     end
 
     L1 --> L2 --> L3 --> L4 --> L5 --> L6

@@ -209,5 +209,11 @@ func (s *Store) FindOperationByIdempotencyKey(ctx context.Context, key string) (
 	return s.Operations().FindOperationByIdempotencyKey(ctx, key)
 }
 
+func (s *Store) UpdateRelation(ctx context.Context, r domain.MemoryRelation) error { return s.Relations().(*relationRepository).UpdateRelation(ctx, r) }
+func (s *Store) DeleteRelation(ctx context.Context, id domain.RelationID) error { return s.Relations().(*relationRepository).DeleteRelation(ctx, id) }
+func (s *Store) ListRelationsByType(ctx context.Context, kind domain.RelationType, after domain.RelationID, limit int) ([]domain.MemoryRelation, error) {
+	return s.Relations().(*relationRepository).ListRelationsByType(ctx, kind, after, limit)
+}
+
 var _ ports.CoreStorage = (*Store)(nil)
 var _ ports.Transaction = (*transaction)(nil)

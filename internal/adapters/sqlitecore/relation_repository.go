@@ -90,3 +90,45 @@ func (r *relationRepository) list(ctx context.Context, column string, id domain.
 }
 
 var _ ports.RelationRepository = (*relationRepository)(nil)
+
+// UpdateRelation updates an existing relation's weight and metadata by id.
+func (r *relationRepository) UpdateRelation(ctx context.Context, relation domain.MemoryRelation) error {
+	if relation.ID == "" { return fmt.Errorf("relation id is required") }
+	if err := relation.Validate(); err != nil { return fmt.Errorf("validate relation: %w", err) }
+	metadata, err := marshalStringMap(relation.Metadata)
+	if err != nil { return fmt.Errorf("encode relation metadata: %w", err) }
+	res, err := r.q.ExecContext(ctx, `UPDATE memory_relations SET weight=?, metadata_json=? WHERE id=?`,
+		relation.Weight, string(metadata), string(relation.ID))
+	if err != nil { return fmt.Errorf("update memory relation: %w", err) }
+	if n, _ := res.RowsAffected(); n == 0 { return notFound("memory relation") }
+	return nil
+}
+
+// DeleteRelation deletes one relation by id.
+func (r *relationRepository) DeleteRelation(ctx context.Context, id domain.RelationID) error {
+	res, err := r.q.ExecContext(ctx, `DELETE FROM memory_relations WHERE id=?`, string(id))
+	if err != nil { return fmt.Errorf("delete memory relation: %w", err) }
+	if n, _ := res.RowsAffected(); n == 0 { return notFound("memory relation") }
+	return nil
+}
+
+// ListRelationsByType lists relations of one type (bounded), ordered by id.
+func (r *relationRepository) ListRelationsByType(ctx context.Context, kind domain.RelationType, after domain.RelationID, limit int) ([]domain.MemoryRelation, error) {
+	if limit <= 0 { limit = 200 }
+	rows, err := r.q.QueryContext(ctx, `SELECT id, source_memory_id, target_memory_id, relation_type, weight, metadata_json, created_at
+		FROM memory_relations WHERE relation_type=? AND id>? ORDER BY id LIMIT ?`, string(kind), string(after), limit)
+	if err != nil { return nil, fmt.Errorf("list relations by type: %w", err) }
+	defer rows.Close()
+	out := make([]domain.MemoryRelation, 0)
+	for rows.Next() {
+		var rel domain.MemoryRelation
+		var id, from, to, rtype, created string
+		var metadataJSON []byte
+		if err := rows.Scan(&id, &from, &to, &rtype, &rel.Weight, &metadataJSON, &created); err != nil { return nil, err }
+		rel.ID = domain.RelationID(id); rel.From = domain.MemoryID(from); rel.To = domain.MemoryID(to); rel.Type = domain.RelationType(rtype)
+		if rel.Metadata, err = decodeStringMap(metadataJSON); err != nil { return nil, err }
+		rel.CreatedAt, _ = time.Parse(timestampLayout, created)
+		out = append(out, rel)
+	}
+	return out, rows.Err()
+}

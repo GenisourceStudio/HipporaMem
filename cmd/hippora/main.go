@@ -31,7 +31,7 @@ var subcommands = map[string]struct {
 	"mcp":         {"core-mcp", "Canonical Core API over MCP stdio"},
 	"review":      {"review", "Approval CLI for Background Worker proposals and plans"},
 	"credentials": {"credentials", "Provision and rotate local Agent credentials"},
-	"pi-audit":    {"pi-audit", "Validate a local Pi Session directory (read-only)"},
+	"audit":       {"audit", "Read-only audit of Agent session sources (pi/claude_code/codex/cursor/all)"},
 }
 
 func main() {

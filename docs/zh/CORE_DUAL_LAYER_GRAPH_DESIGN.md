@@ -33,7 +33,7 @@ Layer 2: Structured Fact（现有 memories，扩展 source_record_id）
 Layer 3: Relation Graph（新增自动构建）
   memory_relations(id, from, to, type, weight, metadata, created_at)
   — 语义类型（Consolidation）：supports/contradicts/supersedes/refines/duplicates/derived_from/related_to
-  — Mnemon 风格维度类型（RelationBuilder 自动建）：temporal/entity/semantic/causal/narrative（causal/narrative 预留）
+  — Mnemon 风格维度类型（RelationBuilder 自动建）：temporal/entity/semantic/causal/narrative
   — 写入时自动建边 + 回填存量
 
 Layer 4: Derived（现有）
@@ -57,7 +57,8 @@ Layer 4: Derived（现有）
 | `temporal` | 时间相邻 | 无 | **自动**：时间相邻（24h 窗口） |
 | `entity` | 实体共现 | 无 | **自动**：共享实体 |
 | `semantic` | 语义相似 | 无 | **自动**：cosine ≥ 0.75 |
-| `causal` / `narrative` | 因果 / 叙事 | 无 | 预留（需 LLM 抽取，暂未启用） |
+| `causal` | 因果（cause→effect） | 无 | **自动**：因果关键词 + token 重叠≥15% 候选（可选 LLM 裁决） |
+| `narrative` | 叙事顺序（同 session 事件流） | 无 | **自动**：同 source_session_id 的上一事件（source_occurred_at 序） |
 | `supports` | 支持 | Consolidation | 保留 + 可扩展 |
 | `contradicts` | 矛盾 | Consolidation | 保留 + 可扩展 |
 | `supersedes` | 取代 | Consolidation | 保留 |

@@ -177,6 +177,11 @@ func Open(ctx context.Context,config Config)(*Orchestrator,error) {
 			return embedder.Embed(ctx,text)
 		})
 	}
+	// Causal candidates are LLM-adjudicated (Mnemon-style: cheap keyword+overlap
+	// discovery, LLM decides the edge).
+	if judge, jerr := llmcore.NewCausalJudge(client, 256); jerr == nil {
+		relationBuilder.WithCausalJudge(judge)
+	}
 	memories.WithRelationBuilder(relationBuilder)
 	processor,err:=agentapp.NewRoutedMemoryEventProcessor(memories,extractor,router)
 	if err!=nil { return nil,fmt.Errorf("create routed Memory Event Processor: %w",err) }

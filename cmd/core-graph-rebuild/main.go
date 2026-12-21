@@ -14,6 +14,8 @@ import (
 	"strings"
 
 	"hippora/internal/adapters/lexvec"
+	"hippora/internal/adapters/llm"
+	"hippora/internal/adapters/llmcore"
 	"hippora/internal/adapters/ollama"
 	"hippora/internal/adapters/sqlitecore"
 	"hippora/internal/adapters/vectorbridge"
@@ -24,10 +26,13 @@ import (
 
 func main() {
 	db := flag.String("db", "", "Core database path")
-	rules := flag.String("rules", "derived,entity,temporal", "comma list: derived,entity,semantic,temporal")
+	rules := flag.String("rules", "derived,entity,temporal", "comma list: derived,entity,semantic,temporal,causal,narrative (semantic needs -embedder; causal uses -llm-* judge when set)")
 	embedderName := flag.String("embedder", "", "optional embedder for semantic: lexvec | ollama")
 	model := flag.String("model", "bge-m3", "Ollama embedding model tag (for -embedder ollama)")
 	batch := flag.Int("batch-size", 200, "page size")
+	llmBaseURL := flag.String("llm-base-url", "", "optional LLM gateway base URL for the causal judge")
+	llmModel := flag.String("llm-model", "", "optional LLM model for the causal judge")
+	llmTokenEnv := flag.String("llm-token-env", "HIPPORA_GATEWAY_TOKEN", "env var holding the LLM gateway token")
 	flag.Parse()
 	if *db == "" {
 		fmt.Fprintln(os.Stderr, "core-graph-rebuild: -db is required")
@@ -78,6 +83,14 @@ func main() {
 			os.Exit(2)
 		}
 		builder.WithEmbedder(func(ctx context.Context, text string) (ports.Vector, error) { return emb.Embed(ctx, text) })
+	}
+
+	if strings.TrimSpace(*llmBaseURL) != "" && strings.TrimSpace(*llmModel) != "" {
+		client := llm.New(llm.Options{BaseURL: *llmBaseURL, Token: os.Getenv(*llmTokenEnv), Model: *llmModel, Timeout: 60e9, MaxRetries: 1})
+		if judge, err := llmcore.NewCausalJudge(client, 256); err == nil {
+			builder.WithCausalJudge(judge)
+			fmt.Println("causal judge enabled:", *llmModel)
+		}
 	}
 
 	var after domain.MemoryID

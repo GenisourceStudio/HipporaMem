@@ -28,12 +28,21 @@ type RelationBuilderConfig struct {
 	TemporalMax int
 	// TotalMax caps all auto edges per new Memory.
 	TotalMax int
+	// CausalMinOverlap is the token-overlap floor for causal candidates (0.15 = Mnemon).
+	CausalMinOverlap float64
+	// CausalMax caps causal edges per new Memory.
+	CausalMax int
+	// NarrativeMax caps narrative (same-session sequence) edges per new Memory.
+	NarrativeMax int
+	// NarrativeWindow is the max distance (in source_occurred_at) for a narrative edge.
+	NarrativeWindow time.Duration
 }
 
 func DefaultRelationBuilderConfig() RelationBuilderConfig {
 	return RelationBuilderConfig{
 		Enabled: true, EntityMaxPerEntity: 5, SemanticMax: 3, SemanticThreshold: 0.75,
 		TemporalWindow: 24 * time.Hour, TemporalMax: 10, TotalMax: 20,
+		CausalMinOverlap: 0.15, CausalMax: 3, NarrativeMax: 3, NarrativeWindow: 24 * time.Hour,
 	}
 }
 
@@ -57,6 +66,18 @@ func (c RelationBuilderConfig) normalized() RelationBuilderConfig {
 	if c.TotalMax <= 0 {
 		c.TotalMax = d.TotalMax
 	}
+	if c.CausalMinOverlap <= 0 {
+		c.CausalMinOverlap = d.CausalMinOverlap
+	}
+	if c.CausalMax <= 0 {
+		c.CausalMax = d.CausalMax
+	}
+	if c.NarrativeMax <= 0 {
+		c.NarrativeMax = d.NarrativeMax
+	}
+	if c.NarrativeWindow <= 0 {
+		c.NarrativeWindow = d.NarrativeWindow
+	}
 	return c
 }
 
@@ -77,6 +98,22 @@ type RelationBuilder struct {
 	sourceLookup SourceRecordMemoryLookup
 	// facets is the optional facet-search capability (entity/tag/recency).
 	facets ports.MemoryFacetSearch
+	// causalJudge is an optional LLM adjudicator for causal candidates.
+	// nil = keyword+overlap heuristic only (candidate is accepted as-is).
+	causalJudge CausalJudge
+}
+
+// CausalJudge adjudicates a candidate causal edge (cause -> effect).
+// Implementations return true to accept the edge and an optional weight
+// (<=0 = use the builder default).
+type CausalJudge interface {
+	JudgeCausal(ctx context.Context, cause, effect domain.Memory) (bool, float64, error)
+}
+
+// WithCausalJudge sets the optional LLM adjudicator for causal candidates.
+func (b *RelationBuilder) WithCausalJudge(j CausalJudge) *RelationBuilder {
+	b.causalJudge = j
+	return b
 }
 
 // SourceRecordMemoryLookup is an optional capability to list Memories by
@@ -165,7 +202,9 @@ func (b *RelationBuilder) BuildFor(ctx context.Context, memory domain.Memory) ([
 		entitySet := stringSet(memory.Entities)
 		perEntity := map[domain.MemoryID]int{}
 		for _, entity := range memory.Entities {
-			if b.facets == nil { break }
+			if b.facets == nil {
+				break
+			}
 			relevant, err := b.facets.SearchMemoriesByEntity(ctx, domain.MemorySearchRequest{
 				Query: entity, VisibleScopes: []domain.Scope{memory.Scope}, Limit: 20,
 			})
@@ -273,6 +312,118 @@ func (b *RelationBuilder) BuildFor(ctx context.Context, memory domain.Memory) ([
 		}
 	}
 
+	// Rule 5: causal (Mnemon-style candidate discovery: causal keyword +
+	// token overlap >= 15%; the side carrying the cue is the effect).
+	if b.facets != nil && memory.Content != "" {
+		recent, err := b.facets.SearchRecentMemories(ctx, domain.MemorySearchRequest{VisibleScopes: []domain.Scope{memory.Scope}, Limit: 100})
+		if err == nil {
+			type causalHit struct {
+				cause  domain.MemoryID
+				effect domain.MemoryID
+				weight float64
+			}
+			hits := make([]causalHit, 0)
+			for _, m := range recent {
+				if m.ID == memory.ID || m.Content == "" {
+					continue
+				}
+				newCue := hasCausalKeyword(memory.Content)
+				oldCue := hasCausalKeyword(m.Content)
+				if !newCue && !oldCue {
+					continue
+				}
+				ov := tokenOverlap(memory.Content, m.Content)
+				if ov < b.cfg.CausalMinOverlap {
+					continue
+				}
+				// The side that carries the causal cue is the effect.
+				causeID, effectID := m.ID, memory.ID
+				if oldCue && !newCue {
+					causeID, effectID = memory.ID, m.ID
+				}
+				// Default: LLM-adjudicated causal edge weight 0.75; heuristic-only
+				// (no judge configured) is a weaker 0.5 signal.
+				weight := 0.5
+				if b.causalJudge != nil {
+					causeMem, effectMem := memory, m
+					if causeID != memory.ID {
+						causeMem, effectMem = m, memory
+					}
+					ok, w, jerr := b.causalJudge.JudgeCausal(ctx, causeMem, effectMem)
+					if jerr != nil || !ok {
+						continue
+					}
+					if w > 0 {
+						weight = w
+					} else {
+						weight = 0.75
+					}
+				}
+				hits = append(hits, causalHit{cause: causeID, effect: effectID, weight: weight})
+			}
+			sort.SliceStable(hits, func(i, j int) bool { return hits[i].weight > hits[j].weight })
+			if len(hits) > b.cfg.CausalMax {
+				hits = hits[:b.cfg.CausalMax]
+			}
+			for _, h := range hits {
+				// causal is directed (cause -> effect): bypass add()'s from=memory.ID
+				// assumption and build the directed relation explicitly.
+				if h.cause == memory.ID || h.effect == memory.ID {
+					key := "causal|" + string(h.effect) + "|" + string(h.cause)
+					if seen[key] {
+						continue
+					}
+					seen[key] = true
+					if h.cause == h.effect {
+						continue
+					}
+					cands = append(cands, candidate{rel: domain.MemoryRelation{
+						From: h.cause, To: h.effect, Type: domain.RelationCausal, Weight: h.weight,
+						Metadata: map[string]string{"rule": "causal_keyword_overlap"}, CreatedAt: now,
+					}, weight: h.weight})
+				}
+			}
+		}
+	}
+
+	// Rule 6: narrative (same-session source sequence: the previous event in
+	// the same source session, ordered by metadata.source_occurred_at).
+	if b.facets != nil {
+		sess := sourceSessionID(memory)
+		at := sourceOccurredAt(memory)
+		if sess != "" && !at.IsZero() {
+			recent, err := b.facets.SearchRecentMemories(ctx, domain.MemorySearchRequest{VisibleScopes: []domain.Scope{memory.Scope}, Limit: 100})
+			if err == nil {
+				type prev struct {
+					id domain.MemoryID
+					at time.Time
+				}
+				best := prev{}
+				found := false
+				for _, m := range recent {
+					if m.ID == memory.ID || sourceSessionID(m) != sess {
+						continue
+					}
+					mat := sourceOccurredAt(m)
+					if mat.IsZero() || !mat.Before(at) || at.Sub(mat) > b.cfg.NarrativeWindow {
+						continue
+					}
+					if !found || mat.After(best.at) {
+						best = prev{id: m.ID, at: mat}
+						found = true
+					}
+				}
+				if found {
+					// narrative is directed (previous -> current)
+					cands = append(cands, candidate{rel: domain.MemoryRelation{
+						From: best.id, To: memory.ID, Type: domain.RelationNarrative, Weight: 0.5,
+						Metadata: map[string]string{"rule": "narrative_session_sequence"}, CreatedAt: now,
+					}, weight: 0.5})
+				}
+			}
+		}
+	}
+
 	// Enforce TotalMax by weight (descending), then persist.
 	sort.SliceStable(cands, func(i, j int) bool { return cands[i].weight > cands[j].weight })
 	if len(cands) > b.cfg.TotalMax {
@@ -311,7 +462,6 @@ func stringSet(values []string) map[string]bool {
 	}
 	return out
 }
-
 
 func isUniqueConstraintError(err error) bool {
 	if err == nil {

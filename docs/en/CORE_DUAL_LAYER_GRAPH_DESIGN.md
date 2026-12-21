@@ -31,7 +31,7 @@ Layer 2: Structured Fact (existing memories, extended with source_record_id)
 Layer 3: Relation Graph (new, automatic building)
   memory_relations(id, from, to, type, weight, metadata, created_at)
   — semantic types (Consolidation): supports/contradicts/supersedes/refines/duplicates/derived_from/related_to
-  — Mnemon-style dimension types (RelationBuilder auto): temporal/entity/semantic/causal/narrative (causal/narrative reserved)
+  — Mnemon-style dimension types (RelationBuilder auto): temporal/entity/semantic/causal/narrative
   — automatic edges at write time + backfill for existing data
 
 Layer 4: Derived (existing)
@@ -55,7 +55,8 @@ Layer 4: Derived (existing)
 | `temporal` | temporal adjacency | none | **auto**: temporal adjacency (24h window) |
 | `entity` | entity co-occurrence | none | **auto**: shared entities |
 | `semantic` | semantic similarity | none | **auto**: cosine >= 0.75 |
-| `causal` / `narrative` | causal / narrative | none | reserved (needs LLM extraction, not enabled yet) |
+| `causal` | causal (cause→effect) | none | **auto**: causal keyword + token overlap >= 15% candidate (optional LLM judge) |
+| `narrative` | narrative order (same-session event flow) | none | **auto**: previous event in same source_session_id (source_occurred_at order) |
 | `supports` | support | Consolidation | kept + extensible |
 | `contradicts` | contradiction | Consolidation | kept + extensible |
 | `supersedes` | supersession | Consolidation | kept |

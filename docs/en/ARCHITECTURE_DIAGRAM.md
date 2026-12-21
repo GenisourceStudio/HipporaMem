@@ -87,9 +87,9 @@ flowchart TB
 
     subgraph L11["⑪ Entry points · cmd/ (42)"]
         direction LR
-        K1["服务: hippora (主命令) → 25 子命令: serve · sync · mcp · review<br/>credentials · audit · backup · export · inspector · explorer · ..."]
-        K2["运维(均为 hipora 子命令): backup · export · fts-repair · graph-rebuild<br/>integrity-audit · vector-migrate · vector-rebuild · diagnostics · ..."]
-        K3["评测: hippora eval (主命令子命令) → 12 子命令: locomo-core · consolidation<br/>retrieval · rrf-fusion · registry · suite · ..."]
+        K1["服务: hippora (主命令) → 13 子命令: serve · sync · mcp · review<br/>credentials · audit · backup · export · inspect · reindex · doctor · upgrade · eval"]
+        K2["已合并: inspect(=inspector+explorer) · reindex(=fts+vector+models)<br/>doctor(=integrity+check)；删除8个一次性/开发命令"]
+        K3["评测: hipora eval → 12 子命令: locomo-core · consolidation · retrieval<br/>rrf-fusion · registry · suite · ..."]
     end
 
     L1 --> L2 --> L3 --> L4 --> L5 --> L6

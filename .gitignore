@@ -20,3 +20,11 @@
 # Editor / OS
 .DS_Store
 *.swp
+
+# Built binaries at repo root (go build ./cmd/... without -o)
+/audit
+/doctor
+/eval
+/hippora
+/inspect
+/reindex

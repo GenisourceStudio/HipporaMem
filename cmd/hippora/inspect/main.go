@@ -22,7 +22,7 @@ import (
 	"hippora/internal/ux/explorer"
 )
 
-const usageText = `core-inspector <list|show|search> [flags]
+const usageText = `hippora inspect <list|show|search> [flags]
   list   [-n N] [-offset N] [-type T] [-scope-type T] [-scope-id ID] [-status S]
          [-tag T] [-entity E] [-content-chars N] [-full] [-include-deleted] [-json] [-out F]
   show   <memory-id> [-content-chars N] [-full] [-json] [-out F]

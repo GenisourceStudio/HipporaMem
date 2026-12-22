@@ -32,7 +32,7 @@ var subcommands = map[string]struct {
 	"review":      {"review", "Approval CLI for Background Worker proposals and plans"},
 	"credentials": {"credentials", "Provision and rotate local Agent credentials"},
 	"audit":       {"audit", "Read-only audit of Agent session sources (pi/claude_code/codex/cursor/all)"},
-	"eval":        {"eval", "Evaluation harness (13 subcommands: locomo, locomo-core, ...)"},
+	"eval":        {"eval", "Evaluation harness (4 subcommands: consolidation, registry, locomo, extraction-quality)"},
 	"reindex":     {"reindex", "Derived-index maintenance (fts/vector/models)"},
 	"doctor":      {"doctor", "Health checks (integrity/check)"},
 	// Core maintenance / operations (previously standalone core-* binaries).

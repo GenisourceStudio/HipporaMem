@@ -3,6 +3,7 @@ package coreruntime
 import (
 	"context"
 	"fmt"
+	"io"
 	"log/slog"
 	"time"
 
@@ -31,6 +32,7 @@ func buildBackgroundWorker(ctx context.Context, dbPath string, store *sqlitecore
 	if batch <= 0 {
 		batch = 100
 	}
+	var closers []io.Closer
 	env := bworker.Env{
 		Store: store, Cursor: store, Memories: memories,
 		Dreaming:    sqlitedreaming.Open(store.SQLHandle()),
@@ -41,11 +43,12 @@ func buildBackgroundWorker(ctx context.Context, dbPath string, store *sqlitecore
 	// Optional ConsolidationTask: Prepare-only service (Matcher -> LLM
 	// Adjudicator -> immutable Plan). High-risk actions still require approval.
 	if o.Tasks.Consolidation && o.Consolidation != nil {
-		svc, err := openWorkerConsolidation(ctx, dbPath, store, retrieval, o.Consolidation)
+		svc, plans, err := openWorkerConsolidation(ctx, dbPath, store, retrieval, o.Consolidation)
 		if err != nil {
 			slog.Default().Error("consolidation task disabled", "err", err)
 		} else {
 			env.Consolidation = svc
+			closers = append(closers, plans)
 		}
 	}
 	tasks := make([]bworker.Task, 0)
@@ -71,7 +74,11 @@ func buildBackgroundWorker(ctx context.Context, dbPath string, store *sqlitecore
 	if o.Tasks.Decay && o.DecayHalfLifeDays > 0 {
 		globals = append(globals, &bworker.DecayTask{HalfLifeDays: o.DecayHalfLifeDays, MinImportance: o.DecayFloor, GraceDays: o.DecayGraceDays})
 	}
-	return bworker.New(bworker.Config{Interval: interval, BatchSize: batch}, env, tasks, globals)
+	w := bworker.New(bworker.Config{Interval: interval, BatchSize: batch}, env, tasks, globals)
+	if len(closers) > 0 {
+		w.WithClosers(closers...)
+	}
+	return w
 }
 
 // startBackgroundWorker runs the worker ticker in a goroutine bound to the
@@ -99,26 +106,26 @@ func (r *Runtime) Worker() *bworker.Worker {
 
 // openWorkerConsolidation builds the Prepare-only consolidation Service used
 // by the worker's ConsolidationTask. It never auto-executes a plan.
-func openWorkerConsolidation(ctx context.Context, dbPath string, store *sqlitecore.Store, retrieval *coreapp.RetrievalService, cfg *ConsolidationWorkerConfig) (*consolidationapp.Service, error) {
+func openWorkerConsolidation(ctx context.Context, dbPath string, store *sqlitecore.Store, retrieval *coreapp.RetrievalService, cfg *ConsolidationWorkerConfig) (*consolidationapp.Service, io.Closer, error) {
 	if cfg == nil || cfg.LLMBaseURL == "" || cfg.LLMModel == "" {
-		return nil, fmt.Errorf("consolidation requires llm base_url and model")
+		return nil, nil, fmt.Errorf("consolidation requires llm base_url and model")
 	}
 	client := llm.New(llm.Options{BaseURL: cfg.LLMBaseURL, Token: cfg.LLMToken, Model: cfg.LLMModel, Timeout: 60 * time.Second, MaxRetries: 1})
 	matcher, err := coreretrieval.NewMatcher(retrieval)
 	if err != nil {
-		return nil, fmt.Errorf("create consolidation matcher: %w", err)
+		return nil, nil, fmt.Errorf("create consolidation matcher: %w", err)
 	}
 	provider, err := llmadjudicator.NewLLMProvider(client)
 	if err != nil {
-		return nil, fmt.Errorf("create consolidation LLM provider: %w", err)
+		return nil, nil, fmt.Errorf("create consolidation LLM provider: %w", err)
 	}
 	adjudicator, err := llmadjudicator.New(provider, cfg.MaxTokens)
 	if err != nil {
-		return nil, fmt.Errorf("create consolidation adjudicator: %w", err)
+		return nil, nil, fmt.Errorf("create consolidation adjudicator: %w", err)
 	}
 	plans, err := sqliteplan.Open(ctx, dbPath)
 	if err != nil {
-		return nil, fmt.Errorf("open consolidation plan repository: %w", err)
+		return nil, nil, fmt.Errorf("open consolidation plan repository: %w", err)
 	}
 	executor := coreapp.NewConsolidationExecutor(store, nil, nil)
 	policy := consolidationports.ExecutionPolicy(consolidationports.AllowPreparedExecution{})
@@ -130,7 +137,7 @@ func openWorkerConsolidation(ctx context.Context, dbPath string, store *sqliteco
 		PlanRepository: plans, ExecutionPolicy: policy,
 	})
 	if err != nil {
-		return nil, fmt.Errorf("create consolidation service: %w", err)
+		return nil, nil, fmt.Errorf("create consolidation service: %w", err)
 	}
-	return svc, nil
+	return svc, plans, nil
 }

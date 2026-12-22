@@ -116,7 +116,7 @@
 
 **MEM-008 Decay/Expiration（2026-12-17）：** `RetrievalInput.RecencyHalfLifeDays`（float64，0=关闭默认）在 RRF 融合/Graph 扩展后对 Score 乘 `2^(-ageDays/halfLife)`；`AsOf` 提供时间参考点（无 AsOf 用当前时间）。**衰减只排序、不过期**：测试验证旧高重要度事实在无衰减时第一、强衰减后排后但仍在结果中；AsOf 指向旧时间时旧事实恢复第一。与 MEM-006 的 `ValidFrom/ValidUntil` + RET-008 AsOf 过滤（时效性）分离。
 
-**MEM-011 Memory Quality Scoring（2026-12-17）：** 新增 `internal/memoryquality`（确定性、可解释评分：source_attribution/content_specificity/temporal_clarity/provenance_density/confidence_calibration 五个 0..1 维度，权重 .25/.25/.15/.20/.15；`signals` 短标签解释评分）+ `cmd/core-memory-quality -db <path> [-top N] [-out]`（只读 Core，ExportMemories 分页）。**真实 4334 条**：mean 0.796 / min 0.597 / max 0.820 / low_quality(<0.4) 0；最低 10 条主要信号 `single_source_ref`/`thin_or_unstructured_content`/`weak_temporal_clarity`。报告 `~/.hippora/evaluation/memory-quality-report-20261217.json`。
+**MEM-011 Memory Quality Scoring（2026-12-17；能力已随 memoryquality 包删除，见 2026-12-22 收敛）：** 新增 `internal/memoryquality`（确定性、可解释评分：source_attribution/content_specificity/temporal_clarity/provenance_density/confidence_calibration 五个 0..1 维度，权重 .25/.25/.15/.20/.15；`signals` 短标签解释评分）+ `cmd/core-memory-quality -db <path> [-top N] [-out]`（只读 Core，ExportMemories 分页）。**真实 4334 条**：mean 0.796 / min 0.597 / max 0.820 / low_quality(<0.4) 0；最低 10 条主要信号 `single_source_ref`/`thin_or_unstructured_content`/`weak_temporal_clarity`。报告 `~/.hippora/evaluation/memory-quality-report-20261217.json`。
 
 **MEM-007 Confidence Update（2026-12-17）：** 新增 `internal/memoryconfidence`：确定性证据更新模型。每条证据必须有唯一 ID（同 ID 重复被忽略，不计入）；supporting 证据以 `c += (1-c)*0.15*strength` 饱和上升，contradicting 以 `c -= c*0.25*strength` 下降，结果 clamp [0,1]。`UpdateResult` 给出 confidence/delta/supporting/contradicting/ignored_duplicates。单测：相同 ID 重复不改变结果、不同证据单调提升但不过快饱和、反对证据降低且边界、参数校验。
 
@@ -280,6 +280,8 @@
 
 **写入时自动建边验证 + core-graph-rebuild 实跑（2026-12-21）：** ① MemoryService.Create（带 RelationBuilder）实测：新写 3 条 memory → 自动产生 temporal（0.2×时间衰减）、entity（0.15，共享 SQLite 实体）、derived_from（0.9，同 source_record_id）边；LLM CausalJudge 单次调用返回 true/0.9。② 真实库备份后跑 `core-graph-rebuild -db ~/.hippora/core.db`（启发式，无 LLM）：`processed 4334 created 1665` → 总边 73876→75541：temporal 27226（+127）、entity 23137（+4）、**causal 1441**（weight 0.5，rule=causal_keyword_overlap）、**narrative 93**（rule=narrative_session_sequence）；audit ok，4334/4334 memory 有边。备份 `~/.hippora/core.db.bak-pre-graph-rebuild-20261221`。
 
+**审计次要项状态同步（2026-12-22）：** ① MEM-011「Memory Quality Scoring」能力已随 `internal/memoryquality` 包删除（运维收敛时有意删的边缘能力），backlog 历史条目保留但标注 Superseded；② `eval-suite` 离线编排随评测收敛删除（一次性工具），历史记录标注 Superseded；③ `internal/retrieval/hybrid` 与 `internal/adapters/hnswvector` 成为孤儿包（无生产 importer），核心 RRF 由 `retrieval_service.go` 自实现、HNSW 从未切默认（ADR-005），保留包不影响功能；④ 修复 ConsolidationTask 的 plan repository 资源泄漏（Worker.WithClosers + Close，Runtime.Close 调用）。
+
 **功能遗漏审计与修复（2026-12-22）：** 独立审计发现并修复 2 处真遗漏：① Background Worker 的 `ConsolidationTask` 此前无运行时接线（配置开关 `tasks.consolidation` 是空开关）→ `BackgroundWorkerOptions` 新增 `Consolidation` 配置，`buildBackgroundWorker` 复用 Matcher→LLM Adjudicator→PlanRepository→Executor 装配（Prepare-only，受 approval 策略约束），`cmd/hippora/core` 从 gateway + consolidation 配置注入；新增 `Worker.HasTask()` 与 2 个测试（配置时注册/无 LLM 时跳过）。② HTTP `/api/v2/recall` 缺每请求 intent 覆盖 → `coreRecallRequest` 加 `intent` 字段并透传 `RetrievalInput.Intent`。另修正 backlog 三处陈旧「未实现」标签（意图加权/双层存储/Background Worker 均已实现）。
 
 **评测命令大幅收敛（2026-12-21）：** 12 个 `eval` 子命令 → 4 个。删除 7 个 RET-005 一次性准入测量（hybrid-recall / reranker-recall / vector-ann / rrf-fusion / context-quality / retrieval / suite；结论已固化进代码与文档，报告已归档；依赖的 hybrid/crossencoder/hnswvector 包仍被 core/bootstrap 运行时使用，保留）。合并 locomo-core + locomo-summary → `locomo` 嵌套组（run / summary）。保留 4 个：consolidation / registry（CI 在用）、locomo（主评测）、extraction-quality（抽取质量）。CI workflow 无需改动（只用 consolidation/registry）。验收：`hippora eval` 列 4 子命令、`hippora eval locomo` 列 run/summary、go test ./... 全绿。
@@ -307,7 +309,7 @@
 4. `73b6617` 统一 Background Worker（worker_cursor migration 8）+ 6 任务（Dedup/Conflict/Consolidation/Lifecycle/Index/Reinforce）+ cmd/hippora-background
 5. `7be8944` 审批 CLI（hippora-review）+ sqlite 持久化 dreaming proposals（migration 9）
 6. `41fc63c` 意图检测（WHY/WHEN/ENTITY/GENERAL）+ 意图加权 RRF（opt-in：config intent_weighting）
-7. `5889b07` cmd/eval-suite 离线评测编排
+7. `5889b07` cmd/eval-suite 离线评测编排（已随 2026-12-21 评测收敛删除，属一次性工具）
 迁移版本：6→7→8→9（schemaVersion 9）。go test ./... 全绿。
 
 ## 12. Backlog 治理

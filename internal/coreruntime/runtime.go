@@ -223,7 +223,10 @@ func (r *Runtime) Close() error {
 		r.workerCancel()
 		r.workerCancel = nil
 	}
-	r.worker = nil
+	if r.worker != nil {
+		_ = r.worker.Close()
+		r.worker = nil
+	}
 	store := r.store
 	r.store = nil
 	r.memories = nil

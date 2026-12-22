@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"sort"
 	"time"
 
@@ -36,12 +37,38 @@ type Worker struct {
 	tasks       []Task
 	globalTasks []GlobalTask
 	lowFreq     []GlobalTask
+	closers     []io.Closer
 	tick        int
 }
 
 // New creates a Worker. tasks and globalTasks are optional.
 func New(cfg Config, env Env, tasks []Task, globalTasks []GlobalTask) *Worker {
 	return &Worker{cfg: cfg.normalized(), env: env, tasks: tasks, globalTasks: globalTasks}
+}
+
+// WithClosers registers resources to release when the worker is closed.
+func (w *Worker) WithClosers(c ...io.Closer) *Worker {
+	w.closers = append(w.closers, c...)
+	return w
+}
+
+// Close releases resources held by the worker (e.g. the consolidation plan
+// repository). It is safe to call more than once.
+func (w *Worker) Close() error {
+	if w == nil {
+		return nil
+	}
+	var firstErr error
+	for _, c := range w.closers {
+		if c == nil {
+			continue
+		}
+		if err := c.Close(); err != nil && firstErr == nil {
+			firstErr = err
+		}
+	}
+	w.closers = nil
+	return firstErr
 }
 
 // HasTask reports whether a per-memory task with the given name is registered.

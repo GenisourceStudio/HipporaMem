@@ -23,6 +23,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sync"
 	"time"
 
 	"hippora/internal/adapters/lexvec"
@@ -53,14 +54,17 @@ func main() {
 	qaIntentWeighting := flag.Bool("qa-intent-weighting", false, "with -qa: enable intent-weighted RRF (WHY/WHEN/ENTITY/GENERAL)")
 	qa := flag.Bool("qa", false, "also run QA accuracy (answer+judge) using the Gateway LLM (needs -llm-*)")
 	llmURL := flag.String("llm-base-url", "http://127.0.0.1:3425", "Gateway LLM base URL for -qa")
-	llmModel := flag.String("llm-model", "auto/deepseek-v4.1-flash", "Gateway LLM model for -qa")
+	llmModel := flag.String("llm-model", "auto/hy4flash-free", "Gateway LLM model for -qa")
 	llmTokenEnv := flag.String("llm-token-env", "HIPPORA_GATEWAY_TOKEN", "env var holding the Gateway token for -qa")
 	explainQuestion := flag.String("explain-question", "", "explain one LoCoMo question: seed, retrieve, and print dia_id ranks + gold evidence hit")
 	explainTop := flag.Int("explain-top", 200, "with -explain-question: retrieval depth to search for the gold evidence")
 	explainJSON := flag.Bool("explain-json", false, "with -explain-question: print machine-readable JSON")
+	timeout := flag.Duration("timeout", 2*time.Hour, "overall evaluation timeout")
+	qaConcurrency := flag.Int("qa-concurrency", 1, "parallel conversations for QA (1 = serial)")
 	flag.Parse()
 	evidenceMultiQueryFlag = *evidenceMultiQuery
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
+	qaConcurrencyFlag = *qaConcurrency
+	ctx, cancel := context.WithTimeout(context.Background(), *timeout)
 	defer cancel()
 	if *explainQuestion != "" {
 		var qac locomocore.QACompleter
@@ -139,6 +143,7 @@ type report struct {
 }
 
 var evidenceMultiQueryFlag bool
+var qaConcurrencyFlag int
 var qaRelationBuilderFlag bool
 var qaIntentWeightingFlag bool
 
@@ -333,26 +338,69 @@ func runQA(ctx context.Context, dataset, sample string, topK int, vector, embedM
 	if err != nil {
 		return nil, err
 	}
-	if qaIntentWeightingFlag { retrieval.WithIntentWeighting(true) }
-	agg := &locomocore.QAReport{ByCategory: map[string]locomocore.QATally{}}
+	if qaIntentWeightingFlag {
+		retrieval.WithIntentWeighting(true)
+	}
+	// Select conversations first, then seed all scopes sequentially (writes to
+	// the shared store) before running QA in parallel across conversations.
+	selected := make([]eval.LoCoMoConversation, 0, len(convs))
 	for _, conv := range convs {
 		if sample != "" && conv.SampleID != sample {
 			continue
 		}
+		selected = append(selected, conv)
+	}
+	for _, conv := range selected {
 		if _, err := locomocore.Seed(ctx, svc, conv); err != nil {
 			return nil, err
 		}
-		if len(routes) > 0 {
-			if vr, ok := routes[0].(*vectorroute.Adapter); ok {
-				if _, err := vr.Rebuild(ctx, 200); err != nil {
-					return nil, err
-				}
+	}
+	if len(routes) > 0 {
+		if vr, ok := routes[0].(*vectorroute.Adapter); ok {
+			if _, err := vr.Rebuild(ctx, 200); err != nil {
+				return nil, err
 			}
 		}
-		r, err := locomocore.EvaluateQAWithOptions(ctx, retrieval, qa, conv, locomocore.ContextOptions{TopK: topK, MultiQuery: multiQuery})
-		if err != nil {
-			return nil, err
+	}
+	agg := &locomocore.QAReport{ByCategory: map[string]locomocore.QATally{}}
+	workers := qaConcurrencyFlag
+	if workers < 1 {
+		workers = 1
+	}
+	if workers > len(selected) {
+		workers = len(selected)
+	}
+	if workers < 1 {
+		workers = 1
+	}
+	type qaResult struct {
+		report locomocore.QAReport
+		err    error
+	}
+	jobs := make(chan eval.LoCoMoConversation)
+	results := make(chan qaResult, len(selected))
+	var wg sync.WaitGroup
+	for i := 0; i < workers; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for conv := range jobs {
+				r, err := locomocore.EvaluateQAWithOptions(ctx, retrieval, qa, conv, locomocore.ContextOptions{TopK: topK, MultiQuery: multiQuery})
+				results <- qaResult{report: r, err: err}
+			}
+		}()
+	}
+	for _, conv := range selected {
+		jobs <- conv
+	}
+	close(jobs)
+	wg.Wait()
+	close(results)
+	for res := range results {
+		if res.err != nil {
+			return nil, res.err
 		}
+		r := res.report
 		agg.Total += r.Total
 		agg.Correct += r.Correct
 		agg.Questions = append(agg.Questions, r.Questions...)

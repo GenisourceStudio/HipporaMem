@@ -45,6 +45,7 @@ type generateRequest struct {
 	Prompt  string `json:"prompt"`
 	System  string `json:"system"`
 	Stream  bool   `json:"stream"`
+	Think   bool   `json:"think"`
 	Format  string `json:"format"`
 	Options struct {
 		Temperature float64 `json:"temperature"`
@@ -59,7 +60,7 @@ type generateResponse struct {
 
 // Complete sends a system+user prompt and returns the generated text.
 func (j *JudgeClient) Complete(ctx context.Context, system, user string, maxTokens int) (string, error) {
-	req := generateRequest{Model: j.model, Prompt: user, System: system, Stream: false, Format: "json"}
+	req := generateRequest{Model: j.model, Prompt: user, System: system, Stream: false, Think: false, Format: "json"}
 	req.Options.Temperature = 0
 	req.Options.NumPredict = maxTokens
 	body, err := json.Marshal(req)

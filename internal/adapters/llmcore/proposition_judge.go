@@ -1,16 +1,15 @@
 // Package llmcore: PropositionJudge implements a Jev-style System 1 decision
-// model with an open-source LLM. It screens each candidate record against a
-// typed yes/no proposition and returns P(yes), then ranks by that probability.
+// model. It screens each candidate record against a typed yes/no proposition
+// and returns P(yes), then ranks by that probability.
 //
 // Design follows the Mnemon paper (arXiv 2609.36059):
-//   - Judgments are typed yes/no propositions with an explicit criterion,
-//     each about one record, independent of other judgments (a "wave").
-//   - Rules use judgments only through their order and the 1/2 decision,
-//     so calibration is not required (calibration invariance).
-//   - Counting/arithmetic/multi-hop stays with the answering model (System 2).
+//   - Typed yes/no propositions with explicit criteria, one record each.
+//   - Wave-parallel judgments (worker pool).
+//   - Calibration invariance: rules use only order and the 1/2 decision.
+//   - Counting/arithmetic/multi-hop stays with System 2 (answering model).
 //
-// It implements ports.MemoryReranker, so it can be installed anywhere a
-// reranker is accepted (Core HTTP, eval, etc.).
+// It implements ports.MemoryReranker, so it plugs into the existing
+// wide-recall -> rerank -> budget-truncation path.
 package llmcore
 
 import (
@@ -25,16 +24,31 @@ import (
 	"hippora/internal/core/domain"
 )
 
+// Completer is the narrow text-completion port the judge needs. Both the
+// gateway LLM client and a local Ollama judge client satisfy it.
+type Completer interface {
+	Complete(ctx context.Context, system, user string, maxTokens int) (string, error)
+}
+
+// GatewayCompleter adapts the gateway llm.Client to the Completer port.
+type GatewayCompleter struct{ Client *llm.Client }
+
+func (g GatewayCompleter) Complete(ctx context.Context, system, user string, maxTokens int) (string, error) {
+	res, err := g.Client.CompleteNoThinking(ctx, system, []llm.Message{{Role: "user", Content: user}}, maxTokens)
+	if err != nil {
+		return "", err
+	}
+	if res == nil {
+		return "", fmt.Errorf("empty completion")
+	}
+	return res.Text, nil
+}
+
 // PropositionJudgeConfig configures the Jev-style judge.
 type PropositionJudgeConfig struct {
-	// Criterion is the typed proposition put to the model. The default asks
-	// whether the record contains information needed to answer the question.
 	Criterion string
-	// Workers bounds concurrent judgments within one wave.
-	Workers int
-	// MaxTokens per judgment response (small: one JSON object).
+	Workers   int
 	MaxTokens int
-	// DropBelow: records with P(yes) < DropBelow are excluded (0 = keep all).
 	DropBelow float64
 }
 
@@ -46,13 +60,13 @@ func DefaultPropositionJudgeConfig() PropositionJudgeConfig {
 }
 
 type PropositionJudge struct {
-	client *llm.Client
-	cfg    PropositionJudgeConfig
+	completer Completer
+	cfg       PropositionJudgeConfig
 }
 
-func NewPropositionJudge(client *llm.Client, cfg PropositionJudgeConfig) (*PropositionJudge, error) {
-	if client == nil {
-		return nil, fmt.Errorf("proposition judge requires an LLM client")
+func NewPropositionJudge(completer Completer, cfg PropositionJudgeConfig) (*PropositionJudge, error) {
+	if completer == nil {
+		return nil, fmt.Errorf("proposition judge requires a completer")
 	}
 	if cfg.Workers <= 0 {
 		cfg.Workers = 8
@@ -63,7 +77,7 @@ func NewPropositionJudge(client *llm.Client, cfg PropositionJudgeConfig) (*Propo
 	if cfg.Criterion == "" {
 		cfg.Criterion = DefaultPropositionJudgeConfig().Criterion
 	}
-	return &PropositionJudge{client: client, cfg: cfg}, nil
+	return &PropositionJudge{completer: completer, cfg: cfg}, nil
 }
 
 const judgeSystem = `You are a fast evidence screener. For each record, answer ONE yes/no proposition with a probability.
@@ -72,10 +86,9 @@ p_yes close to 1 means the record clearly helps answer the question; close to 0 
 Judge relevance only. Do not count, do arithmetic, compare dates across records, or do multi-hop reasoning.`
 
 type judgment struct {
-	index int
-	id    domain.MemoryID
-	pYes  float64
-	err   error
+	id   domain.MemoryID
+	pYes float64
+	err  error
 }
 
 // Rerank screens each candidate with the proposition and returns IDs ordered
@@ -94,21 +107,18 @@ func (j *PropositionJudge) Rerank(ctx context.Context, query string, candidates 
 			defer wg.Done()
 			defer func() { <-sem }()
 			p, err := j.judgeOne(ctx, query, m.Content)
-			judgments[i] = judgment{index: i, id: m.ID, pYes: p, err: err}
+			judgments[i] = judgment{id: m.ID, pYes: p, err: err}
 		}(i, m)
 	}
 	wg.Wait()
 
-	// On judgment error, fall back to the original order for that item (p=0.5)
-	// so the judge degrades gracefully instead of dropping evidence.
+	// On judge error, fall back to neutral (p=0.5) so evidence is not dropped.
 	for i := range judgments {
 		if judgments[i].err != nil {
 			judgments[i].pYes = 0.5
 		}
 	}
-	sort.SliceStable(judgments, func(a, b int) bool {
-		return judgments[a].pYes > judgments[b].pYes
-	})
+	sort.SliceStable(judgments, func(a, b int) bool { return judgments[a].pYes > judgments[b].pYes })
 	out := make([]domain.MemoryID, 0, len(judgments))
 	for _, jd := range judgments {
 		if j.cfg.DropBelow > 0 && jd.pYes < j.cfg.DropBelow {
@@ -121,14 +131,11 @@ func (j *PropositionJudge) Rerank(ctx context.Context, query string, candidates 
 
 func (j *PropositionJudge) judgeOne(ctx context.Context, query, content string) (float64, error) {
 	prompt := fmt.Sprintf("Question:\n%s\n\nProposition: %s\n\nRecord:\n%s\n\nReturn {\"p_yes\": 0..1}.", query, j.cfg.Criterion, content)
-	res, err := j.client.CompleteNoThinking(ctx, judgeSystem, []llm.Message{{Role: "user", Content: prompt}}, j.cfg.MaxTokens)
+	text, err := j.completer.Complete(ctx, judgeSystem, prompt, j.cfg.MaxTokens)
 	if err != nil {
 		return 0, err
 	}
-	if res == nil {
-		return 0, fmt.Errorf("empty judge response")
-	}
-	text := strings.TrimSpace(res.Text)
+	text = strings.TrimSpace(text)
 	text = strings.TrimPrefix(text, "```json")
 	text = strings.TrimSuffix(text, "```")
 	text = strings.TrimSpace(text)

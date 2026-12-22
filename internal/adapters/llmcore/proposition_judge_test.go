@@ -32,7 +32,7 @@ func TestPropositionJudgeRanksByPYes(t *testing.T) {
 	defer srv.Close()
 
 	client := llm.New(llm.Options{BaseURL: srv.URL, Model: "mock", MaxRetries: 0})
-	j, err := NewPropositionJudge(client, DefaultPropositionJudgeConfig())
+	j, err := NewPropositionJudge(GatewayCompleter{Client: client}, DefaultPropositionJudgeConfig())
 	if err != nil {
 		t.Fatal(err)
 	}

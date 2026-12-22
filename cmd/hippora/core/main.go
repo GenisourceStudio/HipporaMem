@@ -10,12 +10,14 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
 	"hippora/internal/adapters/crossencoder"
 	"hippora/internal/adapters/llm"
 	"hippora/internal/adapters/llmcore"
+	"hippora/internal/adapters/ollama"
 	"hippora/internal/config"
 	bworker "hippora/internal/consolidation/worker"
 	"hippora/internal/core/ports"
@@ -48,21 +50,33 @@ func main() {
 	if cfg.CoreServer.Reranker.Enabled {
 		if cfg.CoreServer.Reranker.Jev {
 			// Jev-style System 1: LLM proposition judge (typed yes/no -> P(yes)).
-			client := llm.New(llm.Options{
-				BaseURL: cfg.Gateway.BaseURL, Token: cfg.Gateway.Token, Model: cfg.Gateway.Model,
-				Timeout: cfg.LLM.Timeout, MaxRetries: cfg.LLM.MaxRetries,
-			})
 			jc := llmcore.DefaultPropositionJudgeConfig()
 			if cfg.CoreServer.Reranker.JevWorkers > 0 {
 				jc.Workers = cfg.CoreServer.Reranker.JevWorkers
 			}
-			judge, err := llmcore.NewPropositionJudge(client, jc)
+			var completer llmcore.Completer
+			if strings.EqualFold(strings.TrimSpace(cfg.CoreServer.Reranker.JevProvider), "ollama") {
+				oc, err := ollama.NewJudgeClient(cfg.CoreServer.Reranker.JevOllamaURL, cfg.CoreServer.Reranker.JevOllamaModel, cfg.LLM.Timeout)
+				if err != nil {
+					logger.Error("invalid Ollama judge config", "err", err)
+					os.Exit(1)
+				}
+				completer = oc
+				logger.Info("Jev proposition judge enabled", "provider", "ollama", "model", cfg.CoreServer.Reranker.JevOllamaModel, "workers", jc.Workers)
+			} else {
+				client := llm.New(llm.Options{
+					BaseURL: cfg.Gateway.BaseURL, Token: cfg.Gateway.Token, Model: cfg.Gateway.Model,
+					Timeout: cfg.LLM.Timeout, MaxRetries: cfg.LLM.MaxRetries,
+				})
+				completer = llmcore.GatewayCompleter{Client: client}
+				logger.Info("Jev proposition judge enabled", "provider", "gateway", "model", cfg.Gateway.Model, "workers", jc.Workers)
+			}
+			judge, err := llmcore.NewPropositionJudge(completer, jc)
 			if err != nil {
 				logger.Error("invalid Jev proposition judge config", "err", err)
 				os.Exit(1)
 			}
 			runtimeOptions.Reranker = ports.MemoryReranker(judge)
-			logger.Info("Jev proposition judge enabled", "model", cfg.Gateway.Model, "workers", jc.Workers)
 		} else {
 			reranker, err := crossencoder.New(crossencoder.Options{
 				BaseURL: cfg.CoreServer.Reranker.BaseURL,

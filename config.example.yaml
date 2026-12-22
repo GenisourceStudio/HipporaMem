@@ -47,6 +47,13 @@ core_server:
     enabled: true
     base_url: "http://127.0.0.1:8765"
     timeout_seconds: 60
+    # Jev-style System 1 proposition judge (typed yes/no -> P(yes)), opt-in.
+    # Replaces the cross-encoder when enabled. Uses wide recall + judge ranking.
+    jev: false
+    jev_workers: 8
+    jev_provider: "gateway"   # gateway | ollama
+    jev_ollama_url: "http://127.0.0.1:11434"
+    jev_ollama_model: ""      # required when jev_provider: ollama (e.g. qwen3:0.6b)
 
 # Unified Background Worker (background plane: lifecycle / expire / decay / index
 # maintenance, opt-in dedup / conflict / consolidation proposals).

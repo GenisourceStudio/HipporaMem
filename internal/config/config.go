@@ -91,6 +91,11 @@ type RerankerConfig struct {
 	Jev bool `yaml:"jev"`
 	// JevWorkers bounds concurrent judgments within one wave.
 	JevWorkers int `yaml:"jev_workers"`
+	// JevProvider selects the judge backend: "gateway" (default) or "ollama".
+	JevProvider string `yaml:"jev_provider"`
+	// JevOllamaURL / JevOllamaModel configure the local Ollama judge.
+	JevOllamaURL   string `yaml:"jev_ollama_url"`
+	JevOllamaModel string `yaml:"jev_ollama_model"`
 }
 
 // SummaryConfig configures when pending turns are distilled into summaries.

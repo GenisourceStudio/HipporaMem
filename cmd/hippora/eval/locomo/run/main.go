@@ -23,6 +23,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
@@ -64,6 +65,9 @@ func main() {
 	qaConcurrency := flag.Int("qa-concurrency", 1, "parallel conversations for QA (1 = serial)")
 	qaJev := flag.Bool("qa-jev", false, "use Jev-style LLM proposition judge instead of cosine reranker")
 	qaJevWorkers := flag.Int("qa-jev-workers", 8, "concurrent judgments per wave for -qa-jev")
+	qaJevProvider := flag.String("qa-jev-provider", "gateway", "Jev judge backend: gateway | ollama")
+	qaJevOllamaURL := flag.String("qa-jev-ollama-url", "http://127.0.0.1:11434", "Ollama base URL for -qa-jev-provider ollama")
+	qaJevOllamaModel := flag.String("qa-jev-ollama-model", "", "Ollama model for -qa-jev-provider ollama (required)")
 	flag.Parse()
 	evidenceMultiQueryFlag = *evidenceMultiQuery
 	qaConcurrencyFlag = *qaConcurrency
@@ -110,6 +114,9 @@ func main() {
 		qaIntentWeightingFlag = *qaIntentWeighting
 		qaJevFlag = *qaJev
 		qaJevWorkersFlag = *qaJevWorkers
+		qaJevProviderFlag = *qaJevProvider
+		qaJevOllamaURLFlag = *qaJevOllamaURL
+		qaJevOllamaModelFlag = *qaJevOllamaModel
 		if *qaJev {
 			qaJudgeClient = client
 		}
@@ -155,6 +162,9 @@ var qaConcurrencyFlag int
 var qaRelationBuilderFlag bool
 var qaJevFlag bool
 var qaJevWorkersFlag int
+var qaJevProviderFlag string
+var qaJevOllamaURLFlag string
+var qaJevOllamaModelFlag string
 var qaJudgeClient *llm.Client
 var qaIntentWeightingFlag bool
 
@@ -335,7 +345,23 @@ func runQA(ctx context.Context, dataset, sample string, topK int, vector, embedM
 		if qaJevWorkersFlag > 0 {
 			jc.Workers = qaJevWorkersFlag
 		}
-		judge, e := llmcore.NewPropositionJudge(qaJudgeClient, jc)
+		var comp llmcore.Completer
+		if strings.EqualFold(strings.TrimSpace(qaJevProviderFlag), "ollama") {
+			if qaJevOllamaModelFlag == "" {
+				return nil, fmt.Errorf("-qa-jev-ollama-model is required for ollama provider")
+			}
+			oc, e := ollama.NewJudgeClient(qaJevOllamaURLFlag, qaJevOllamaModelFlag, 60*time.Second)
+			if e != nil {
+				return nil, e
+			}
+			comp = oc
+		} else {
+			if qaJudgeClient == nil {
+				return nil, fmt.Errorf("Jev gateway provider requires an LLM client")
+			}
+			comp = llmcore.GatewayCompleter{Client: qaJudgeClient}
+		}
+		judge, e := llmcore.NewPropositionJudge(comp, jc)
 		if e != nil {
 			return nil, e
 		}

@@ -50,6 +50,9 @@ type PropositionJudgeConfig struct {
 	Workers   int
 	MaxTokens int
 	DropBelow float64
+	// BoolMode uses a plain YES/NO prompt instead of JSON p_yes. Small local
+	// models are far more reliable with one token than with JSON probabilities.
+	BoolMode bool
 }
 
 func DefaultPropositionJudgeConfig() PropositionJudgeConfig {
@@ -130,6 +133,21 @@ func (j *PropositionJudge) Rerank(ctx context.Context, query string, candidates 
 }
 
 func (j *PropositionJudge) judgeOne(ctx context.Context, query, content string) (float64, error) {
+	if j.cfg.BoolMode {
+		prompt := fmt.Sprintf("Question: %s\nRecord: %s\nDoes the record contain the answer to the question? Answer YES or NO, one word only.", query, content)
+		text, err := j.completer.Complete(ctx, "Answer YES if the record contains the answer to the question, NO otherwise. Reply with one word only.", prompt, 4)
+		if err != nil {
+			return 0, err
+		}
+		upper := strings.ToUpper(strings.TrimSpace(text))
+		if strings.HasPrefix(upper, "YES") {
+			return 1, nil
+		}
+		if strings.HasPrefix(upper, "NO") {
+			return 0, nil
+		}
+		return 0.5, nil
+	}
 	prompt := fmt.Sprintf("Question:\n%s\n\nProposition: %s\n\nRecord:\n%s\n\nReturn {\"p_yes\": 0..1}.", query, j.cfg.Criterion, content)
 	text, err := j.completer.Complete(ctx, judgeSystem, prompt, j.cfg.MaxTokens)
 	if err != nil {

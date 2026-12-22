@@ -61,6 +61,8 @@ func main() {
 					logger.Error("invalid Ollama judge config", "err", err)
 					os.Exit(1)
 				}
+				oc.BoolMode = true
+				jc.BoolMode = true
 				completer = oc
 				logger.Info("Jev proposition judge enabled", "provider", "ollama", "model", cfg.CoreServer.Reranker.JevOllamaModel, "workers", jc.Workers)
 			} else {

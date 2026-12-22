@@ -18,6 +18,9 @@ type JudgeClient struct {
 	baseURL string
 	model   string
 	client  *http.Client
+	// BoolMode asks for plain YES/NO instead of JSON p_yes. Small local models
+	// handle a single token far better than JSON probabilities.
+	BoolMode bool
 }
 
 // NewJudgeClient builds a local Ollama judge client.
@@ -60,7 +63,11 @@ type generateResponse struct {
 
 // Complete sends a system+user prompt and returns the generated text.
 func (j *JudgeClient) Complete(ctx context.Context, system, user string, maxTokens int) (string, error) {
-	req := generateRequest{Model: j.model, Prompt: user, System: system, Stream: false, Think: false, Format: "json"}
+	format := "json"
+	if j.BoolMode {
+		format = ""
+	}
+	req := generateRequest{Model: j.model, Prompt: user, System: system, Stream: false, Think: false, Format: format}
 	req.Options.Temperature = 0
 	req.Options.NumPredict = maxTokens
 	body, err := json.Marshal(req)
@@ -84,5 +91,15 @@ func (j *JudgeClient) Complete(ctx context.Context, system, user string, maxToke
 	if parsed.Error != "" {
 		return "", fmt.Errorf("ollama judge: %s", parsed.Error)
 	}
-	return strings.TrimSpace(parsed.Response), nil
+	text := strings.TrimSpace(parsed.Response)
+	if j.BoolMode {
+		upper := strings.ToUpper(text)
+		if strings.HasPrefix(upper, "YES") {
+			return "1", nil
+		}
+		if strings.HasPrefix(upper, "NO") {
+			return "0", nil
+		}
+	}
+	return text, nil
 }

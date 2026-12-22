@@ -354,6 +354,8 @@ func runQA(ctx context.Context, dataset, sample string, topK int, vector, embedM
 			if e != nil {
 				return nil, e
 			}
+			oc.BoolMode = true
+			jc.BoolMode = true
 			comp = oc
 		} else {
 			if qaJudgeClient == nil {

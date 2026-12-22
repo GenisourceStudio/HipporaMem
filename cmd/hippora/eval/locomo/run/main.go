@@ -28,6 +28,7 @@ import (
 
 	"hippora/internal/adapters/lexvec"
 	"hippora/internal/adapters/llm"
+	"hippora/internal/adapters/llmcore"
 	"hippora/internal/adapters/ollama"
 	"hippora/internal/adapters/sqlitecore"
 	"hippora/internal/adapters/sqlitevector"
@@ -61,6 +62,8 @@ func main() {
 	explainJSON := flag.Bool("explain-json", false, "with -explain-question: print machine-readable JSON")
 	timeout := flag.Duration("timeout", 2*time.Hour, "overall evaluation timeout")
 	qaConcurrency := flag.Int("qa-concurrency", 1, "parallel conversations for QA (1 = serial)")
+	qaJev := flag.Bool("qa-jev", false, "use Jev-style LLM proposition judge instead of cosine reranker")
+	qaJevWorkers := flag.Int("qa-jev-workers", 8, "concurrent judgments per wave for -qa-jev")
 	flag.Parse()
 	evidenceMultiQueryFlag = *evidenceMultiQuery
 	qaConcurrencyFlag = *qaConcurrency
@@ -105,6 +108,11 @@ func main() {
 		}}
 		qaRelationBuilderFlag = *qaRelationBuilder
 		qaIntentWeightingFlag = *qaIntentWeighting
+		qaJevFlag = *qaJev
+		qaJevWorkersFlag = *qaJevWorkers
+		if *qaJev {
+			qaJudgeClient = client
+		}
 		report.QA, err = runQA(ctx, *dataset, *sample, *topK, *vector, *embedModel, *embedURL, *qaMultiQuery, *qaRerank, qac)
 	}
 	if err != nil {
@@ -145,6 +153,9 @@ type report struct {
 var evidenceMultiQueryFlag bool
 var qaConcurrencyFlag int
 var qaRelationBuilderFlag bool
+var qaJevFlag bool
+var qaJevWorkersFlag int
+var qaJudgeClient *llm.Client
 var qaIntentWeightingFlag bool
 
 func run(ctx context.Context, dataset, sample string, topK int, vector, embedModel, embedURL string) (report, error) {
@@ -319,7 +330,17 @@ func runQA(ctx context.Context, dataset, sample string, topK int, vector, embedM
 		svc.WithRelationBuilder(rb)
 	}
 	var reranker ports.MemoryReranker
-	if rerank {
+	if qaJevFlag {
+		jc := llmcore.DefaultPropositionJudgeConfig()
+		if qaJevWorkersFlag > 0 {
+			jc.Workers = qaJevWorkersFlag
+		}
+		judge, e := llmcore.NewPropositionJudge(qaJudgeClient, jc)
+		if e != nil {
+			return nil, e
+		}
+		reranker = ports.MemoryReranker(judge)
+	} else if rerank {
 		if len(routes) == 0 {
 			return nil, fmt.Errorf("-qa-rerank requires -vector (the cosine reranker needs an embedder)")
 		}

@@ -23,49 +23,49 @@ type Config struct {
 	// Embedding selects the vector-embedding provider (docs 07 §6.3).
 	Embedding EmbeddingConfig `yaml:"embedding"`
 	// Summary controls background distillation triggers (SoMem dual-threshold).
-	Summary SummaryConfig `yaml:"summary"`
-	CoreServer CoreServerConfig `yaml:"core_server"`
+	Summary          SummaryConfig          `yaml:"summary"`
+	CoreServer       CoreServerConfig       `yaml:"core_server"`
 	BackgroundWorker BackgroundWorkerConfig `yaml:"background_worker"`
 }
 
 // BackgroundWorkerConfig opts into the unified Background Worker (background
 // plane: dedup / conflict / consolidation / lifecycle / index maintenance).
 type BackgroundWorkerConfig struct {
-	Enabled bool `yaml:"enabled"`
-	Interval time.Duration `yaml:"interval"`
-	BatchSize int `yaml:"batch_size"`
-	Tasks WorkerTasksConfig `yaml:"tasks"`
-	Decay WorkerDecayConfig `yaml:"decay"`
+	Enabled       bool                      `yaml:"enabled"`
+	Interval      time.Duration             `yaml:"interval"`
+	BatchSize     int                       `yaml:"batch_size"`
+	Tasks         WorkerTasksConfig         `yaml:"tasks"`
+	Decay         WorkerDecayConfig         `yaml:"decay"`
 	Consolidation WorkerConsolidationConfig `yaml:"consolidation"`
 }
 
 type WorkerTasksConfig struct {
-	Dedup bool `yaml:"dedup"`
-	Conflict bool `yaml:"conflict"`
+	Dedup         bool `yaml:"dedup"`
+	Conflict      bool `yaml:"conflict"`
 	Consolidation bool `yaml:"consolidation"`
-	Lifecycle bool `yaml:"lifecycle"`
-	Index bool `yaml:"index"`
-	Expire bool `yaml:"expire"`
-	Decay bool `yaml:"decay"`
+	Lifecycle     bool `yaml:"lifecycle"`
+	Index         bool `yaml:"index"`
+	Expire        bool `yaml:"expire"`
+	Decay         bool `yaml:"decay"`
 }
 
 type WorkerDecayConfig struct {
 	HalfLifeDays float64 `yaml:"half_life_days"`
-	Floor float64 `yaml:"floor"`
-	GraceDays float64 `yaml:"grace_days"`
+	Floor        float64 `yaml:"floor"`
+	GraceDays    float64 `yaml:"grace_days"`
 }
 
 type WorkerConsolidationConfig struct {
-	RequireApproval bool `yaml:"require_approval"`
-	MinConfidence float64 `yaml:"min_confidence"`
-	MatchLimit int `yaml:"match_limit"`
+	RequireApproval bool    `yaml:"require_approval"`
+	MinConfidence   float64 `yaml:"min_confidence"`
+	MatchLimit      int     `yaml:"match_limit"`
 }
 
 // CoreServerConfig controls the explicitly opt-in, standalone Core HTTP and MCP runtimes.
 type CoreServerConfig struct {
-	Enabled bool `yaml:"enabled"`
-	Addr string `yaml:"addr"`
-	DBPath string `yaml:"db_path"`
+	Enabled                bool   `yaml:"enabled"`
+	Addr                   string `yaml:"addr"`
+	DBPath                 string `yaml:"db_path"`
 	CredentialRegistryPath string `yaml:"credential_registry"`
 	// Reranker optionally enables a cross-encoder reranker after RRF fusion
 	// (RET-005). Disabled by default: the Core retrieval order is unchanged.
@@ -82,9 +82,15 @@ type CoreServerConfig struct {
 // RerankerConfig points at a local cross-encoder HTTP service
 // (scripts/reranker_service.py: POST /rerank).
 type RerankerConfig struct {
-	Enabled bool `yaml:"enabled"`
-	BaseURL string `yaml:"base_url"`
-	TimeoutSeconds int `yaml:"timeout_seconds"`
+	Enabled        bool   `yaml:"enabled"`
+	BaseURL        string `yaml:"base_url"`
+	TimeoutSeconds int    `yaml:"timeout_seconds"`
+	// Jev enables an LLM-backed Jev-style proposition judge (System 1) instead
+	// of a cross-encoder. It screens each candidate with a typed yes/no
+	// proposition and ranks by P(yes). Uses the configured Gateway model.
+	Jev bool `yaml:"jev"`
+	// JevWorkers bounds concurrent judgments within one wave.
+	JevWorkers int `yaml:"jev_workers"`
 }
 
 // SummaryConfig configures when pending turns are distilled into summaries.
@@ -113,9 +119,9 @@ type ServerConfig struct {
 
 // GatewayConfig points at the Flowrig gateway used as the LLM/embedding upstream.
 type GatewayConfig struct {
-	BaseURL  string `yaml:"base_url"`
-	Token    string `yaml:"token"`
-	Model    string `yaml:"model"`
+	BaseURL string `yaml:"base_url"`
+	Token   string `yaml:"token"`
+	Model   string `yaml:"model"`
 }
 
 // StorageConfig controls where the SQLite database lives.
@@ -132,7 +138,9 @@ type LLMConfig struct {
 // defaultDBPath keeps every local Agent on the same database regardless of
 // the process working directory.
 func userHomeDir() string {
-	if home, err := os.UserHomeDir(); err == nil && home != "" { return home }
+	if home, err := os.UserHomeDir(); err == nil && home != "" {
+		return home
+	}
 	return "."
 }
 
@@ -147,12 +155,12 @@ func defaultDBPath() string {
 // when no config file (or a partial one) is supplied.
 func Default() Config {
 	return Config{
-		Server: ServerConfig{Addr: "127.0.0.1:8787"},
+		Server:     ServerConfig{Addr: "127.0.0.1:8787"},
 		CoreServer: CoreServerConfig{Enabled: false, Addr: "127.0.0.1:8788", DBPath: filepath.Join(userHomeDir(), ".hippora", "core.db")},
 		Gateway: GatewayConfig{
-			BaseURL:  "http://127.0.0.1:3425",
-			Token:    "",
-			Model:    "auto/hy4flash-free",
+			BaseURL: "http://127.0.0.1:3425",
+			Token:   "",
+			Model:   "auto/hy4flash-free",
 		},
 		Storage: StorageConfig{DBPath: defaultDBPath()},
 		LLM: LLMConfig{
@@ -172,8 +180,8 @@ func Default() Config {
 		},
 		BackgroundWorker: BackgroundWorkerConfig{
 			Enabled: true, Interval: time.Minute, BatchSize: 100,
-			Tasks: WorkerTasksConfig{Lifecycle: true, Index: true, Expire: true, Decay: true},
-			Decay: WorkerDecayConfig{HalfLifeDays: 30, Floor: 0.05, GraceDays: 7},
+			Tasks:         WorkerTasksConfig{Lifecycle: true, Index: true, Expire: true, Decay: true},
+			Decay:         WorkerDecayConfig{HalfLifeDays: 30, Floor: 0.05, GraceDays: 7},
 			Consolidation: WorkerConsolidationConfig{RequireApproval: true, MinConfidence: 0.7, MatchLimit: 10},
 		},
 	}
@@ -237,7 +245,9 @@ func Load(explicitPath string) (Config, string, error) {
 	if coreDBPath := strings.TrimSpace(cfg.CoreServer.DBPath); coreDBPath != "" {
 		if coreDBPath == "~" || strings.HasPrefix(coreDBPath, "~/") {
 			home, homeErr := os.UserHomeDir()
-			if homeErr != nil { return cfg, "", fmt.Errorf("resolve Core database home: %w", homeErr) }
+			if homeErr != nil {
+				return cfg, "", fmt.Errorf("resolve Core database home: %w", homeErr)
+			}
 			coreDBPath = filepath.Join(home, strings.TrimPrefix(coreDBPath, "~/"))
 		}
 		if !filepath.IsAbs(coreDBPath) && !strings.HasPrefix(coreDBPath, "file:") {
@@ -248,7 +258,9 @@ func Load(explicitPath string) (Config, string, error) {
 	if registryPath := strings.TrimSpace(cfg.CoreServer.CredentialRegistryPath); registryPath != "" {
 		if registryPath == "~" || strings.HasPrefix(registryPath, "~/") {
 			home, homeErr := os.UserHomeDir()
-			if homeErr != nil { return cfg, "", fmt.Errorf("resolve credential registry home: %w", homeErr) }
+			if homeErr != nil {
+				return cfg, "", fmt.Errorf("resolve credential registry home: %w", homeErr)
+			}
 			registryPath = filepath.Join(home, strings.TrimPrefix(registryPath, "~/"))
 		}
 		if !filepath.IsAbs(registryPath) {

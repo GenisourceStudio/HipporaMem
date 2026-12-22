@@ -14,6 +14,8 @@ import (
 	"time"
 
 	"hippora/internal/adapters/crossencoder"
+	"hippora/internal/adapters/llm"
+	"hippora/internal/adapters/llmcore"
 	"hippora/internal/config"
 	bworker "hippora/internal/consolidation/worker"
 	"hippora/internal/core/ports"
@@ -44,16 +46,35 @@ func main() {
 	// Optionally attach a cross-encoder reranker (RET-005, opt-in via config).
 	var runtimeOptions coreruntime.Options
 	if cfg.CoreServer.Reranker.Enabled {
-		reranker, err := crossencoder.New(crossencoder.Options{
-			BaseURL: cfg.CoreServer.Reranker.BaseURL,
-			Timeout: time.Duration(cfg.CoreServer.Reranker.TimeoutSeconds) * time.Second,
-		})
-		if err != nil {
-			logger.Error("invalid reranker config", "err", err)
-			os.Exit(1)
+		if cfg.CoreServer.Reranker.Jev {
+			// Jev-style System 1: LLM proposition judge (typed yes/no -> P(yes)).
+			client := llm.New(llm.Options{
+				BaseURL: cfg.Gateway.BaseURL, Token: cfg.Gateway.Token, Model: cfg.Gateway.Model,
+				Timeout: cfg.LLM.Timeout, MaxRetries: cfg.LLM.MaxRetries,
+			})
+			jc := llmcore.DefaultPropositionJudgeConfig()
+			if cfg.CoreServer.Reranker.JevWorkers > 0 {
+				jc.Workers = cfg.CoreServer.Reranker.JevWorkers
+			}
+			judge, err := llmcore.NewPropositionJudge(client, jc)
+			if err != nil {
+				logger.Error("invalid Jev proposition judge config", "err", err)
+				os.Exit(1)
+			}
+			runtimeOptions.Reranker = ports.MemoryReranker(judge)
+			logger.Info("Jev proposition judge enabled", "model", cfg.Gateway.Model, "workers", jc.Workers)
+		} else {
+			reranker, err := crossencoder.New(crossencoder.Options{
+				BaseURL: cfg.CoreServer.Reranker.BaseURL,
+				Timeout: time.Duration(cfg.CoreServer.Reranker.TimeoutSeconds) * time.Second,
+			})
+			if err != nil {
+				logger.Error("invalid reranker config", "err", err)
+				os.Exit(1)
+			}
+			runtimeOptions.Reranker = ports.MemoryReranker(reranker)
+			logger.Info("cross-encoder reranker enabled", "base_url", cfg.CoreServer.Reranker.BaseURL)
 		}
-		runtimeOptions.Reranker = ports.MemoryReranker(reranker)
-		logger.Info("cross-encoder reranker enabled", "base_url", cfg.CoreServer.Reranker.BaseURL)
 	}
 	if cfg.CoreServer.VectorEnabled {
 		runtimeOptions.Vector = coreruntime.VectorOptions{

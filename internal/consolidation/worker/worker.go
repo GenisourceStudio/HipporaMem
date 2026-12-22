@@ -44,6 +44,19 @@ func New(cfg Config, env Env, tasks []Task, globalTasks []GlobalTask) *Worker {
 	return &Worker{cfg: cfg.normalized(), env: env, tasks: tasks, globalTasks: globalTasks}
 }
 
+// HasTask reports whether a per-memory task with the given name is registered.
+func (w *Worker) HasTask(name string) bool {
+	if w == nil {
+		return false
+	}
+	for _, t := range w.tasks {
+		if t.Name() == name {
+			return true
+		}
+	}
+	return false
+}
+
 // WithLowFrequencyTasks registers tasks that run every N ticks (e.g. reinforcement).
 func (w *Worker) WithLowFrequencyTasks(tasks ...GlobalTask) *Worker {
 	w.lowFreq = append(w.lowFreq, tasks...)

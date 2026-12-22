@@ -14,10 +14,10 @@ import (
 	"time"
 
 	"hippora/internal/adapters/crossencoder"
-	bworker "hippora/internal/consolidation/worker"
 	"hippora/internal/config"
-	"hippora/internal/coreruntime"
+	bworker "hippora/internal/consolidation/worker"
 	"hippora/internal/core/ports"
+	"hippora/internal/coreruntime"
 )
 
 func main() {
@@ -28,7 +28,10 @@ func main() {
 	slog.SetDefault(logger)
 
 	cfg, usedPath, err := config.Load(*configPath)
-	if err != nil { logger.Error("load config", "err", err); os.Exit(1) }
+	if err != nil {
+		logger.Error("load config", "err", err)
+		os.Exit(1)
+	}
 	if err := coreruntime.ValidateHTTPConfig(cfg.CoreServer.Enabled, cfg.CoreServer.Addr, cfg.CoreServer.DBPath, cfg.CoreServer.CredentialRegistryPath); err != nil {
 		logger.Error("invalid Core HTTP configuration", "err", err)
 		os.Exit(1)
@@ -45,7 +48,10 @@ func main() {
 			BaseURL: cfg.CoreServer.Reranker.BaseURL,
 			Timeout: time.Duration(cfg.CoreServer.Reranker.TimeoutSeconds) * time.Second,
 		})
-		if err != nil { logger.Error("invalid reranker config", "err", err); os.Exit(1) }
+		if err != nil {
+			logger.Error("invalid reranker config", "err", err)
+			os.Exit(1)
+		}
 		runtimeOptions.Reranker = ports.MemoryReranker(reranker)
 		logger.Info("cross-encoder reranker enabled", "base_url", cfg.CoreServer.Reranker.BaseURL)
 	}
@@ -58,7 +64,10 @@ func main() {
 		}
 		logger.Info("vector retrieval route enabled", "provider", cfg.Embedding.Provider, "model", cfg.Embedding.Model)
 	}
-	if cfg.CoreServer.IntentWeighting { runtimeOptions.IntentWeighting = true; logger.Info("intent-weighted RRF enabled") }
+	if cfg.CoreServer.IntentWeighting {
+		runtimeOptions.IntentWeighting = true
+		logger.Info("intent-weighted RRF enabled")
+	}
 	if cfg.BackgroundWorker.Enabled {
 		bw := cfg.BackgroundWorker
 		runtimeOptions.BackgroundWorker = coreruntime.BackgroundWorkerOptions{
@@ -69,6 +78,14 @@ func main() {
 			},
 			DecayHalfLifeDays: bw.Decay.HalfLifeDays, DecayFloor: bw.Decay.Floor, DecayGraceDays: bw.Decay.GraceDays,
 		}
+		if bw.Tasks.Consolidation {
+			runtimeOptions.BackgroundWorker.Consolidation = &coreruntime.ConsolidationWorkerConfig{
+				LLMBaseURL: cfg.Gateway.BaseURL, LLMModel: cfg.Gateway.Model, LLMToken: cfg.Gateway.Token,
+				MaxTokens: 512, MatchLimit: bw.Consolidation.MatchLimit,
+				MinConfidence: bw.Consolidation.MinConfidence, RequireApproval: bw.Consolidation.RequireApproval,
+			}
+			logger.Info("consolidation task enabled", "model", cfg.Gateway.Model)
+		}
 		logger.Info("background worker enabled", "interval", bw.Interval.String())
 	}
 	// OpenHTTP validates credentials before opening storage or binding a socket.
@@ -77,10 +94,14 @@ func main() {
 		logger.Error("open authenticated Core HTTP runtime", "err", err)
 		os.Exit(1)
 	}
-	defer func() { if err := closeRuntime(); err != nil { logger.Error("close Core runtime", "err", err) } }()
+	defer func() {
+		if err := closeRuntime(); err != nil {
+			logger.Error("close Core runtime", "err", err)
+		}
+	}()
 	server := &http.Server{
-		Addr: cfg.CoreServer.Addr,
-		Handler: handler,
+		Addr:              cfg.CoreServer.Addr,
+		Handler:           handler,
 		ReadHeaderTimeout: 5 * time.Second,
 	}
 	errCh := make(chan error, 1)

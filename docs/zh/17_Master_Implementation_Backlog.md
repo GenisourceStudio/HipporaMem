@@ -260,13 +260,13 @@
 
 **最终验收报告（2026-12-18）：** 见 `docs/zh/FINAL_ACCEPTANCE_REPORT.md`（中英同步）；82 项状态无 pending，测试/构建/race/vet 全通过。
 
-**技术方案（未实现）：** `docs/zh/INTENT_RECALL_DESIGN.md` — 轻量意图检测 + 意图加权重排（借鉴 Mnemon Smart Recall，仅方案，按评测驱动小步验证）。
+**技术方案（已实现，opt-in）：** `docs/zh/INTENT_RECALL_DESIGN.md` — 轻量意图检测 + 意图加权重排（借鉴 Mnemon Smart Recall，仅方案，按评测驱动小步验证）。
 
-**Core 重构方案（未实现，用户决策变更）：** `docs/zh/CORE_DUAL_LAYER_GRAPH_DESIGN.md`（当前有效版，先不做租户）— 双层存储（Raw Record + Structured Fact）+ 自动边构建（derived_from/related_to 四类规则 + 存量回填）；SaaS 多租户方案 `docs/zh/CORE_DUAL_LAYER_SAAS_DESIGN.md` 留待后续阶段。
+**Core 重构方案（已实现，用户决策变更）：** `docs/zh/CORE_DUAL_LAYER_GRAPH_DESIGN.md`（当前有效版，先不做租户）— 双层存储（Raw Record + Structured Fact）+ 自动边构建（derived_from/related_to 四类规则 + 存量回填）；SaaS 多租户方案 `docs/zh/CORE_DUAL_LAYER_SAAS_DESIGN.md` 留待后续阶段。
 
 **遗漏功能审计（2026-12-20）：** `docs/zh/IMPLEMENTATION_GAPS_AUDIT.md` — 对照早期设计发现 6 类「有意图但未接线」能力（去重/冲突、生命周期状态、衰减过期、记忆强化、索引维护、离线编排），建议统一实现 Background Worker 补齐后台平面。
 
-**统一 Background Worker 设计（未实现）：** `docs/zh/BACKGROUND_WORKER_DESIGN.md` — 一个进程 + 一个游标 + 6 个可插拔任务（去重/冲突/巩固/生命周期/索引维护/强化），高风险走 Proposal 审批、低风险自动幂等执行，补齐早期架构的后台平面。
+**统一 Background Worker 设计（已实现，内嵌 hippora serve）：** `docs/zh/BACKGROUND_WORKER_DESIGN.md` — 一个进程 + 一个游标 + 6 个可插拔任务（去重/冲突/巩固/生命周期/索引维护/强化），高风险走 Proposal 审批、低风险自动幂等执行，补齐早期架构的后台平面。
 
 **真实链路端到端验证（2026-12-20）：** 在真实库副本 + 临时 Pi session 上跑 `hippora-bootstrap -action sync`：2 records → 2 raw_records 入库 → LLM 抽取 2 memories（带 source_record_id）→ 自动建 1 条 entity_cooccurrence 边 → 2 vectors + 2 FTS → audit ok。过程中修复两个真实缺陷：① `MemoryService.Create` 从未真正调用 RelationBuilder（写入时无自动边，`f9d89cf`）；② worker 游标是字典序 last-id，新随机 hex id 可能小于游标被漏扫 → 改为 (updated_at,id) keyset 游标（`1cd12ec`）。
 
@@ -279,6 +279,8 @@
 **LLM causal 裁决回填（2026-12-21，进行中）：** 新增 `cmd/core-causal-adjudicate`（并发 LLM judge，把启发式 causal 边重新裁决：通过的保留并写 judge 权重 + `metadata.adjudicated=llm`，不通过的删除）。sqlitecore 增 `UpdateRelation` / `DeleteRelation` / `ListRelationsByType`。真实库备份后跑 `-workers 8`：`1441` 候选 → keep 185 / drop 869 / errors 387（gateway 429 额度耗尽），causal 1441→572（其中 185 条已 LLM 裁决，权重 0.2–0.9，均值 0.52）。换 `auto/hy4flash-free`（该模型不受 deepseek 额度限制）继续：CLI 加 `-recheck-adjudicated`（换 judge 模型时重判已裁决边）。hy4 对剩余 382 条判 keep=0/drop=382，对之前 deepseek 判 keep 的 185 条重判也全部 false（抽样核对：这些边如「test suite green → acceptance checks passed」确非因果，hy4 判断更准）。**最终：causal 边 1441 → 0（启发式候选全部被 LLM 判非因果）**；真实库总边 74100（temporal 27226 / derived_from 23644 / entity 23137 / narrative 93），audit ok。验证 hy4 对明确因果句（「team lacks Redis experience → chose SQLite because…」）5/5 判 true（0.95–0.99），确认 judge 工作正常、全 drop 是去噪结果。备份 `~/.hippora/core.db.bak-pre-causal-adjudicate-20261221`。
 
 **写入时自动建边验证 + core-graph-rebuild 实跑（2026-12-21）：** ① MemoryService.Create（带 RelationBuilder）实测：新写 3 条 memory → 自动产生 temporal（0.2×时间衰减）、entity（0.15，共享 SQLite 实体）、derived_from（0.9，同 source_record_id）边；LLM CausalJudge 单次调用返回 true/0.9。② 真实库备份后跑 `core-graph-rebuild -db ~/.hippora/core.db`（启发式，无 LLM）：`processed 4334 created 1665` → 总边 73876→75541：temporal 27226（+127）、entity 23137（+4）、**causal 1441**（weight 0.5，rule=causal_keyword_overlap）、**narrative 93**（rule=narrative_session_sequence）；audit ok，4334/4334 memory 有边。备份 `~/.hippora/core.db.bak-pre-graph-rebuild-20261221`。
+
+**功能遗漏审计与修复（2026-12-22）：** 独立审计发现并修复 2 处真遗漏：① Background Worker 的 `ConsolidationTask` 此前无运行时接线（配置开关 `tasks.consolidation` 是空开关）→ `BackgroundWorkerOptions` 新增 `Consolidation` 配置，`buildBackgroundWorker` 复用 Matcher→LLM Adjudicator→PlanRepository→Executor 装配（Prepare-only，受 approval 策略约束），`cmd/hippora/core` 从 gateway + consolidation 配置注入；新增 `Worker.HasTask()` 与 2 个测试（配置时注册/无 LLM 时跳过）。② HTTP `/api/v2/recall` 缺每请求 intent 覆盖 → `coreRecallRequest` 加 `intent` 字段并透传 `RetrievalInput.Intent`。另修正 backlog 三处陈旧「未实现」标签（意图加权/双层存储/Background Worker 均已实现）。
 
 **评测命令大幅收敛（2026-12-21）：** 12 个 `eval` 子命令 → 4 个。删除 7 个 RET-005 一次性准入测量（hybrid-recall / reranker-recall / vector-ann / rrf-fusion / context-quality / retrieval / suite；结论已固化进代码与文档，报告已归档；依赖的 hybrid/crossencoder/hnswvector 包仍被 core/bootstrap 运行时使用，保留）。合并 locomo-core + locomo-summary → `locomo` 嵌套组（run / summary）。保留 4 个：consolidation / registry（CI 在用）、locomo（主评测）、extraction-quality（抽取质量）。CI workflow 无需改动（只用 consolidation/registry）。验收：`hippora eval` 列 4 子命令、`hippora eval locomo` 列 run/summary、go test ./... 全绿。
 

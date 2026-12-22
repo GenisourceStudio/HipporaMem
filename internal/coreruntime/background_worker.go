@@ -2,11 +2,18 @@ package coreruntime
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"time"
 
+	"hippora/internal/adapters/llm"
 	"hippora/internal/adapters/sqlitecore"
 	"hippora/internal/adapters/sqlitedreaming"
+	"hippora/internal/consolidation/adapters/coreretrieval"
+	"hippora/internal/consolidation/adapters/llmadjudicator"
+	"hippora/internal/consolidation/adapters/sqliteplan"
+	consolidationapp "hippora/internal/consolidation/application"
+	consolidationports "hippora/internal/consolidation/ports"
 	bworker "hippora/internal/consolidation/worker"
 	coreapp "hippora/internal/core/application"
 )
@@ -15,7 +22,7 @@ import (
 // standalone Core HTTP runtime (opt-in). Mirrors cmd/hippora-background's
 // default wiring: lifecycle + index + expire + decay tasks and the persistent
 // dreaming proposal store. It does NOT start the ticker (see StartWorker).
-func buildBackgroundWorker(store *sqlitecore.Store, memories *coreapp.MemoryService, o BackgroundWorkerOptions) *bworker.Worker {
+func buildBackgroundWorker(ctx context.Context, dbPath string, store *sqlitecore.Store, memories *coreapp.MemoryService, retrieval *coreapp.RetrievalService, o BackgroundWorkerOptions) *bworker.Worker {
 	interval := o.Interval
 	if interval <= 0 {
 		interval = time.Minute
@@ -31,12 +38,25 @@ func buildBackgroundWorker(store *sqlitecore.Store, memories *coreapp.MemoryServ
 		Evidence:    bworker.SourceRefEvidence{},
 		Logger:      slog.Default(),
 	}
+	// Optional ConsolidationTask: Prepare-only service (Matcher -> LLM
+	// Adjudicator -> immutable Plan). High-risk actions still require approval.
+	if o.Tasks.Consolidation && o.Consolidation != nil {
+		svc, err := openWorkerConsolidation(ctx, dbPath, store, retrieval, o.Consolidation)
+		if err != nil {
+			slog.Default().Error("consolidation task disabled", "err", err)
+		} else {
+			env.Consolidation = svc
+		}
+	}
 	tasks := make([]bworker.Task, 0)
 	if o.Tasks.Dedup {
 		tasks = append(tasks, &bworker.DedupTask{})
 	}
 	if o.Tasks.Conflict {
 		tasks = append(tasks, &bworker.ConflictTask{})
+	}
+	if o.Tasks.Consolidation && env.Consolidation != nil {
+		tasks = append(tasks, &bworker.ConsolidationTask{})
 	}
 	if o.Tasks.Lifecycle {
 		tasks = append(tasks, &bworker.LifecycleTask{})
@@ -75,4 +95,42 @@ func (r *Runtime) Worker() *bworker.Worker {
 		return nil
 	}
 	return r.worker
+}
+
+// openWorkerConsolidation builds the Prepare-only consolidation Service used
+// by the worker's ConsolidationTask. It never auto-executes a plan.
+func openWorkerConsolidation(ctx context.Context, dbPath string, store *sqlitecore.Store, retrieval *coreapp.RetrievalService, cfg *ConsolidationWorkerConfig) (*consolidationapp.Service, error) {
+	if cfg == nil || cfg.LLMBaseURL == "" || cfg.LLMModel == "" {
+		return nil, fmt.Errorf("consolidation requires llm base_url and model")
+	}
+	client := llm.New(llm.Options{BaseURL: cfg.LLMBaseURL, Token: cfg.LLMToken, Model: cfg.LLMModel, Timeout: 60 * time.Second, MaxRetries: 1})
+	matcher, err := coreretrieval.NewMatcher(retrieval)
+	if err != nil {
+		return nil, fmt.Errorf("create consolidation matcher: %w", err)
+	}
+	provider, err := llmadjudicator.NewLLMProvider(client)
+	if err != nil {
+		return nil, fmt.Errorf("create consolidation LLM provider: %w", err)
+	}
+	adjudicator, err := llmadjudicator.New(provider, cfg.MaxTokens)
+	if err != nil {
+		return nil, fmt.Errorf("create consolidation adjudicator: %w", err)
+	}
+	plans, err := sqliteplan.Open(ctx, dbPath)
+	if err != nil {
+		return nil, fmt.Errorf("open consolidation plan repository: %w", err)
+	}
+	executor := coreapp.NewConsolidationExecutor(store, nil, nil)
+	policy := consolidationports.ExecutionPolicy(consolidationports.AllowPreparedExecution{})
+	if cfg.RequireApproval {
+		policy = consolidationports.RequireHumanApproval{}
+	}
+	svc, err := consolidationapp.NewService(matcher, adjudicator, executor, consolidationapp.Options{
+		MatchLimit: cfg.MatchLimit, MinConfidence: cfg.MinConfidence,
+		PlanRepository: plans, ExecutionPolicy: policy,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("create consolidation service: %w", err)
+	}
+	return svc, nil
 }

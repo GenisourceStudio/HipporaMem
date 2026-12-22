@@ -132,6 +132,7 @@ type coreIngestRequest struct {
 
 type coreRecallRequest struct {
 	Query                 string `json:"query"`
+	Intent                string `json:"intent"`
 	IncludeArchived       bool   `json:"include_archived"`
 	DisableGraphExpansion bool   `json:"disable_graph_expansion"`
 	TopK                  int    `json:"top_k"`
@@ -223,7 +224,7 @@ func (s *CoreServer) handleCoreRecall(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	result, err := s.api.Recall(r.Context(), coreapp.RetrievalInput{
-		Query: req.Query, VisibleScopes: append([]domain.Scope(nil), principal.ReadableScopes...),
+		Query: req.Query, Intent: req.Intent, VisibleScopes: append([]domain.Scope(nil), principal.ReadableScopes...),
 		IncludeArchived: req.IncludeArchived, DisableGraphExpansion: req.DisableGraphExpansion,
 		TopK: req.TopK, CandidateLimit: req.CandidateLimit, TokenBudget: req.TokenBudget,
 		MaxGraphDepth: req.MaxGraphDepth, MaxNeighborsPerNode: req.MaxNeighborsPerNode,

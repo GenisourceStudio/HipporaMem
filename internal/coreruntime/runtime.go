@@ -11,8 +11,8 @@ import (
 
 	"hippora/internal/adapters/sqlitecore"
 	"hippora/internal/adapters/sqlitevector"
-	"hippora/internal/application"
 	agentruntime "hippora/internal/agent/runtime"
+	"hippora/internal/application"
 	"hippora/internal/consolidation/worker"
 	coreapp "hippora/internal/core/application"
 	"hippora/internal/core/domain"
@@ -22,11 +22,11 @@ import (
 // Runtime owns the Core SQLite connection and implements the transport-neutral
 // application API consumed by HTTP and other trusted local transports.
 type Runtime struct {
-	store *sqlitecore.Store
-	memories *coreapp.MemoryService
-	retrieval *coreapp.RetrievalService
-	vectorIndex *sqlitevector.Index
-	worker *worker.Worker
+	store        *sqlitecore.Store
+	memories     *coreapp.MemoryService
+	retrieval    *coreapp.RetrievalService
+	vectorIndex  *sqlitevector.Index
+	worker       *worker.Worker
 	workerCancel context.CancelFunc
 }
 
@@ -49,14 +49,29 @@ type Options struct {
 }
 
 // BackgroundWorkerOptions configures the in-process Background Worker.
+// ConsolidationWorkerConfig configures the optional ConsolidationTask in the
+// in-process worker. Prepare-only: high-risk actions still require approval.
+type ConsolidationWorkerConfig struct {
+	LLMBaseURL      string
+	LLMModel        string
+	LLMToken        string
+	MaxTokens       int
+	MatchLimit      int
+	MinConfidence   float64
+	RequireApproval bool
+}
+
 type BackgroundWorkerOptions struct {
-	Enabled bool
-	Interval time.Duration
-	BatchSize int
-	Tasks worker.TaskConfig
+	Enabled           bool
+	Interval          time.Duration
+	BatchSize         int
+	Tasks             worker.TaskConfig
 	DecayHalfLifeDays float64
-	DecayFloor float64
-	DecayGraceDays float64
+	DecayFloor        float64
+	DecayGraceDays    float64
+	// Consolidation configures the optional ConsolidationTask. Nil = disabled
+	// even if Tasks.Consolidation is true (no LLM wired).
+	Consolidation *ConsolidationWorkerConfig
 }
 
 // Open initializes the Core schema and builds the canonical FTS5-backed
@@ -76,7 +91,10 @@ func OpenWithOptions(ctx context.Context, databasePath string, options Options) 
 	var vectorRoute ports.MemorySearchRoute
 	if options.Vector.enabled() {
 		idx, adapter, err := openVectorRoute(ctx, databasePath, options.Vector, store)
-		if err != nil { _ = store.Close(); return nil, fmt.Errorf("initialize optional Vector Retrieval: %w", err) }
+		if err != nil {
+			_ = store.Close()
+			return nil, fmt.Errorf("initialize optional Vector Retrieval: %w", err)
+		}
 		vectorIndex = idx
 		vectorRoute = adapter
 	}
@@ -84,7 +102,11 @@ func OpenWithOptions(ctx context.Context, databasePath string, options Options) 
 	if vectorRoute != nil {
 		// Vector enabled: mirror bootstrap's route set (metadata routes + vector).
 		metadataRoutes, err := coreapp.NewMetadataSearchRoutes(store)
-		if err != nil { _ = vectorIndex.Close(); _ = store.Close(); return nil, err }
+		if err != nil {
+			_ = vectorIndex.Close()
+			_ = store.Close()
+			return nil, err
+		}
 		routes := make([]ports.MemorySearchRoute, 0, len(metadataRoutes)+1)
 		routes = append(routes, metadataRoutes...)
 		routes = append(routes, vectorRoute)
@@ -93,17 +115,28 @@ func OpenWithOptions(ctx context.Context, databasePath string, options Options) 
 		} else {
 			retrieval, err = coreapp.NewRetrievalServiceWithRoutes(store, routes)
 		}
-		if err != nil { _ = vectorIndex.Close(); _ = store.Close(); return nil, err }
+		if err != nil {
+			_ = vectorIndex.Close()
+			_ = store.Close()
+			return nil, err
+		}
 	} else if options.Reranker != nil {
 		retrieval, err = coreapp.NewRetrievalServiceWithRoutesAndReranker(store, nil, options.Reranker)
-		if err != nil { _ = store.Close(); return nil, err }
+		if err != nil {
+			_ = store.Close()
+			return nil, err
+		}
 	} else {
 		retrieval = coreapp.NewRetrievalService(store)
 	}
-	if options.IntentWeighting && retrieval != nil { retrieval.WithIntentWeighting(true) }
+	if options.IntentWeighting && retrieval != nil {
+		retrieval.WithIntentWeighting(true)
+	}
 	var memoryOptions []ports.MemoryVectorIndexer
 	if vectorRoute != nil {
-		if idx, ok := vectorRoute.(ports.MemoryVectorIndexer); ok { memoryOptions = append(memoryOptions, idx) }
+		if idx, ok := vectorRoute.(ports.MemoryVectorIndexer); ok {
+			memoryOptions = append(memoryOptions, idx)
+		}
 	}
 	memories := coreapp.NewMemoryService(store, nil, memoryOptions...)
 	// Background Worker design: automatic weak-edge builder at write time.
@@ -115,41 +148,57 @@ func OpenWithOptions(ctx context.Context, databasePath string, options Options) 
 	}
 	memories.WithRelationBuilder(rb)
 	rt := &Runtime{
-		store: store,
-		memories: memories,
-		retrieval: retrieval,
+		store:       store,
+		memories:    memories,
+		retrieval:   retrieval,
 		vectorIndex: vectorIndex,
 	}
-	if options.BackgroundWorker.Enabled { rt.worker = buildBackgroundWorker(store, memories, options.BackgroundWorker) }
+	if options.BackgroundWorker.Enabled {
+		rt.worker = buildBackgroundWorker(ctx, databasePath, store, memories, retrieval, options.BackgroundWorker)
+	}
 	return rt, nil
 }
 
 func (r *Runtime) CreateMemory(ctx context.Context, input coreapp.CreateMemoryInput) (coreapp.MemoryResult, error) {
-	if r == nil || r.memories == nil { return coreapp.MemoryResult{}, errors.New("Core runtime is closed") }
+	if r == nil || r.memories == nil {
+		return coreapp.MemoryResult{}, errors.New("Core runtime is closed")
+	}
 	return r.memories.Create(ctx, input)
 }
 func (r *Runtime) GetMemory(ctx context.Context, id domain.MemoryID) (domain.Memory, error) {
-	if r == nil || r.memories == nil { return domain.Memory{}, errors.New("Core runtime is closed") }
+	if r == nil || r.memories == nil {
+		return domain.Memory{}, errors.New("Core runtime is closed")
+	}
 	return r.memories.Get(ctx, id)
 }
 func (r *Runtime) UpdateMemory(ctx context.Context, id domain.MemoryID, input coreapp.UpdateMemoryInput) (coreapp.MemoryResult, error) {
-	if r == nil || r.memories == nil { return coreapp.MemoryResult{}, errors.New("Core runtime is closed") }
+	if r == nil || r.memories == nil {
+		return coreapp.MemoryResult{}, errors.New("Core runtime is closed")
+	}
 	return r.memories.Update(ctx, id, input)
 }
 func (r *Runtime) ArchiveMemory(ctx context.Context, id domain.MemoryID, key string) (coreapp.MemoryResult, error) {
-	if r == nil || r.memories == nil { return coreapp.MemoryResult{}, errors.New("Core runtime is closed") }
+	if r == nil || r.memories == nil {
+		return coreapp.MemoryResult{}, errors.New("Core runtime is closed")
+	}
 	return r.memories.Archive(ctx, id, key)
 }
 func (r *Runtime) RestoreMemory(ctx context.Context, id domain.MemoryID, key string) (coreapp.MemoryResult, error) {
-	if r == nil || r.memories == nil { return coreapp.MemoryResult{}, errors.New("Core runtime is closed") }
+	if r == nil || r.memories == nil {
+		return coreapp.MemoryResult{}, errors.New("Core runtime is closed")
+	}
 	return r.memories.Restore(ctx, id, key)
 }
 func (r *Runtime) DeleteMemory(ctx context.Context, id domain.MemoryID, key string) (coreapp.MemoryResult, error) {
-	if r == nil || r.memories == nil { return coreapp.MemoryResult{}, errors.New("Core runtime is closed") }
+	if r == nil || r.memories == nil {
+		return coreapp.MemoryResult{}, errors.New("Core runtime is closed")
+	}
 	return r.memories.Delete(ctx, id, key)
 }
 func (r *Runtime) Recall(ctx context.Context, input coreapp.RetrievalInput) (coreapp.RetrievalResult, error) {
-	if r == nil || r.retrieval == nil { return coreapp.RetrievalResult{}, errors.New("Core runtime is closed") }
+	if r == nil || r.retrieval == nil {
+		return coreapp.RetrievalResult{}, errors.New("Core runtime is closed")
+	}
 	return r.retrieval.Search(ctx, input)
 }
 
@@ -167,13 +216,21 @@ func (r *Runtime) IngestEvent(context.Context, application.IngestEventInput) (ap
 }
 
 func (r *Runtime) Close() error {
-	if r == nil || r.store == nil { return nil }
-	if r.workerCancel != nil { r.workerCancel(); r.workerCancel = nil }
+	if r == nil || r.store == nil {
+		return nil
+	}
+	if r.workerCancel != nil {
+		r.workerCancel()
+		r.workerCancel = nil
+	}
 	r.worker = nil
 	store := r.store
 	r.store = nil
 	r.memories = nil
 	r.retrieval = nil
-	if r.vectorIndex != nil { _ = r.vectorIndex.Close(); r.vectorIndex = nil }
+	if r.vectorIndex != nil {
+		_ = r.vectorIndex.Close()
+		r.vectorIndex = nil
+	}
 	return store.Close()
 }

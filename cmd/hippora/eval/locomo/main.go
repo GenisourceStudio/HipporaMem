@@ -15,7 +15,7 @@ var actions = map[string]string{
 
 func main() {
 	args := os.Args[1:]
-	if len(args) == 0 || args[0] == "help" || args[0] == "-h" {
+	if len(args) == 0 || args[0] == "help" || args[0] == "-h" || args[0] == "-help" {
 		fmt.Println("Usage: hippora eval locomo <action> [args]")
 		fmt.Println()
 		fmt.Println("Actions:")

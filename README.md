@@ -64,7 +64,8 @@ cp config.example.yaml ~/.hippora/config.yaml
 - `gateway.token`：该网关的访问令牌；也可通过 `HIPPORA_GATEWAY_TOKEN` 环境变量提供，环境变量优先级更高。
 - `gateway.model`：网关可用的模型 ID。
 - `storage.db_path`：默认 `./hippora.db`，相对于配置文件所在目录解析。使用同一配置文件的 HTTP / MCP 进程会打开同一份数据库。
-- `embedding.provider`：默认 `lexvec`；使用 Ollama 时改为 `ollama`，并配置 `base_url` 和 `model`。
+- `embedding.provider`：代码默认 `lexvec`；示例配置（config.example.yaml）已设为 `ollama` + `bge-m3`（RET-005 混合检索准入模型，配 cross-encoder reranker 达 0.9633 Recall@10）。
+- `core_server.vector_enabled` / `core_server.reranker.enabled`：示例配置已设为 `true`；启用前需先跑 `cmd/core-vector-rebuild -model bge-m3` 建向量，并启动 `python3 scripts/reranker_service.py --port 8765`。若不想用可改回 `false`。
 
 默认数据库位置为 `~/.hippora/hippora.db`。Hippora 会自动创建数据库目录和文件。若使用自定义配置文件中的相对数据库路径，该路径始终以配置文件目录为基准，而不是以进程当前工作目录为基准。
 
@@ -197,6 +198,21 @@ go vet ./...
 ```
 
 ## 文档
+
+## 重构架构（Breaking Refactor）
+
+本仓库正在进行 Breaking Refactor。新的目标架构和执行计划以以下文档为准：
+
+- [重构总体架构（中文）](docs/zh/15_Breaking_Refactor_Architecture.md)
+- [重构执行计划（中文）](docs/zh/16_Breaking_Refactor_Execution_Plan.md)
+- [Memory Consolidation Stage 5.1（中文）](docs/zh/16_Memory_Consolidation_Stage_5_1.md)
+- [仓库审计与模块处置（中文）](docs/zh/20_Repository_Audit_And_Module_Disposition.md)
+- [Refactor Architecture (English)](docs/en/15_Breaking_Refactor_Architecture.md)
+- [Refactor Execution Plan (English)](docs/en/16_Breaking_Refactor_Execution_Plan.md)
+- [Memory Consolidation Stage 5.1 (English)](docs/en/16_Memory_Consolidation_Stage_5_1.md)
+- [Repository Audit & Module Disposition (English)](docs/en/20_Repository_Audit_And_Module_Disposition.md)
+
+当前提交建立架构与执行基线，不代表生产代码重构已完成。
 
 - [产品基线（中文）](docs/zh/00_Product_Baseline.md)
 - [产品基线（English）](docs/en/00_Product_Baseline.md)

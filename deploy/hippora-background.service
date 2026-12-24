@@ -1,0 +1,12 @@
+[Unit]
+Description=HipporaMem Core HTTP + Background Worker
+After=network-online.target
+
+[Service]
+Type=simple
+ExecStart=hippora-core -config /etc/hippora/config.yaml
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

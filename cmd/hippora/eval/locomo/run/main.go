@@ -28,6 +28,7 @@ import (
 	"time"
 
 	"hippora/internal/adapters/kev"
+	"hippora/internal/adapters/laya"
 	"hippora/internal/adapters/lexvec"
 	"hippora/internal/adapters/llm"
 	"hippora/internal/adapters/llmcore"
@@ -71,6 +72,8 @@ func main() {
 	qaJevOllamaModel := flag.String("qa-jev-ollama-model", "", "Ollama model for -qa-jev-provider ollama (required)")
 	qaJevKevURL := flag.String("qa-jev-kev-url", "http://127.0.0.1:8009", "Kev server base URL for -qa-jev-provider kev")
 	qaJevKevModel := flag.String("qa-jev-kev-model", "kev-latest", "Kev model name for -qa-jev-provider kev")
+	qaJevLayaURL := flag.String("qa-jev-laya-url", "http://127.0.0.1:8010", "Laya server base URL for -qa-jev-provider laya")
+	qaJevLayaModel := flag.String("qa-jev-laya-model", "multilingual", "Laya model name for -qa-jev-provider laya")
 	flag.Parse()
 	evidenceMultiQueryFlag = *evidenceMultiQuery
 	qaConcurrencyFlag = *qaConcurrency
@@ -122,6 +125,8 @@ func main() {
 		qaJevOllamaModelFlag = *qaJevOllamaModel
 		qaJevKevURLFlag = *qaJevKevURL
 		qaJevKevModelFlag = *qaJevKevModel
+		qaJevLayaURLFlag = *qaJevLayaURL
+		qaJevLayaModelFlag = *qaJevLayaModel
 		if *qaJev {
 			qaJudgeClient = client
 		}
@@ -172,6 +177,8 @@ var qaJevOllamaURLFlag string
 var qaJevOllamaModelFlag string
 var qaJevKevURLFlag string
 var qaJevKevModelFlag string
+var qaJevLayaURLFlag string
+var qaJevLayaModelFlag string
 var qaJudgeClient *llm.Client
 var qaIntentWeightingFlag bool
 
@@ -353,6 +360,12 @@ func runQA(ctx context.Context, dataset, sample string, topK int, vector, embedM
 			return nil, e
 		}
 		reranker = ports.MemoryReranker(kj)
+	} else if qaJevFlag && strings.EqualFold(strings.TrimSpace(qaJevProviderFlag), "laya") {
+		lj, e := laya.New(laya.Options{BaseURL: qaJevLayaURLFlag, Model: qaJevLayaModelFlag, Workers: qaJevWorkersFlag})
+		if e != nil {
+			return nil, e
+		}
+		reranker = ports.MemoryReranker(lj)
 	} else if qaJevFlag {
 		jc := llmcore.DefaultPropositionJudgeConfig()
 		if qaJevWorkersFlag > 0 {

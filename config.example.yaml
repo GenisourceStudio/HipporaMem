@@ -51,9 +51,13 @@ core_server:
     # Replaces the cross-encoder when enabled. Uses wide recall + judge ranking.
     jev: false
     jev_workers: 8
-    jev_provider: "gateway"   # gateway | ollama
+    # Judge backend. "gateway" (validated: conv-26 QA 71.1% with deepseek)
+    # is the default. Local small-model backends were tested and are
+    # experimental only (ranking unstable at 50 candidates):
+    #   ollama  qwen3:1.7b  -> 22.4%   kev (0.8b) -> 32.9%   laya (322M) -> 40.1%
+    jev_provider: "gateway"   # gateway | ollama | kev | laya  (last two: eval CLI only)
     jev_ollama_url: "http://127.0.0.1:11434"
-    jev_ollama_model: ""      # required when jev_provider: ollama (e.g. qwen3:0.6b)
+    jev_ollama_model: ""      # required when jev_provider: ollama (e.g. qwen3:1.7b)
 
 # Unified Background Worker (background plane: lifecycle / expire / decay / index
 # maintenance, opt-in dedup / conflict / consolidation proposals).

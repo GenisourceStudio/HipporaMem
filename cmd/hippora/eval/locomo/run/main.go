@@ -67,7 +67,7 @@ func main() {
 	qaConcurrency := flag.Int("qa-concurrency", 1, "parallel conversations for QA (1 = serial)")
 	qaJev := flag.Bool("qa-jev", false, "use Jev-style LLM proposition judge instead of cosine reranker")
 	qaJevWorkers := flag.Int("qa-jev-workers", 8, "concurrent judgments per wave for -qa-jev")
-	qaJevProvider := flag.String("qa-jev-provider", "gateway", "Jev judge backend: gateway | ollama")
+	qaJevProvider := flag.String("qa-jev-provider", "gateway", "Jev judge backend: gateway (validated) | ollama | kev | laya (local small models are experimental)")
 	qaJevOllamaURL := flag.String("qa-jev-ollama-url", "http://127.0.0.1:11434", "Ollama base URL for -qa-jev-provider ollama")
 	qaJevOllamaModel := flag.String("qa-jev-ollama-model", "", "Ollama model for -qa-jev-provider ollama (required)")
 	qaJevKevURL := flag.String("qa-jev-kev-url", "http://127.0.0.1:8009", "Kev server base URL for -qa-jev-provider kev")

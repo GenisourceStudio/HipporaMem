@@ -53,6 +53,7 @@ func main() {
 	out := flag.String("out", "", "optional JSON report output path")
 	evidenceMultiQuery := flag.Bool("evidence-multi-query", false, "evidence-recall: also retrieve rule-based query variants")
 	qaMultiQuery := flag.Bool("qa-multi-query", false, "with -qa: also retrieve rule-based query variants (docs 18 §10.9)")
+	qaLLMPlan := flag.Bool("qa-llm-plan", false, "with -qa: LLM-planned extra search queries + HyDE hypothetical answer (Mnemon System 2)")
 	qaRerank := flag.Bool("qa-rerank", false, "with -qa: rerank the candidate set by cosine similarity (Core VectorCosineReranker)")
 	qaRelationBuilder := flag.Bool("qa-relation-builder", false, "with -qa: build automatic weak edges (RelationBuilder) when seeding")
 	qaIntentWeighting := flag.Bool("qa-intent-weighting", false, "with -qa: enable intent-weighted RRF (WHY/WHEN/ENTITY/GENERAL)")
@@ -127,6 +128,7 @@ func main() {
 		qaJevKevModelFlag = *qaJevKevModel
 		qaJevLayaURLFlag = *qaJevLayaURL
 		qaJevLayaModelFlag = *qaJevLayaModel
+		qaLLMPlanFlag = *qaLLMPlan
 		if *qaJev {
 			qaJudgeClient = client
 		}
@@ -179,6 +181,7 @@ var qaJevKevURLFlag string
 var qaJevKevModelFlag string
 var qaJevLayaURLFlag string
 var qaJevLayaModelFlag string
+var qaLLMPlanFlag bool
 var qaJudgeClient *llm.Client
 var qaIntentWeightingFlag bool
 
@@ -460,7 +463,11 @@ func runQA(ctx context.Context, dataset, sample string, topK int, vector, embedM
 		go func() {
 			defer wg.Done()
 			for conv := range jobs {
-				r, err := locomocore.EvaluateQAWithOptions(ctx, retrieval, qa, conv, locomocore.ContextOptions{TopK: topK, MultiQuery: multiQuery})
+				var planner func(context.Context, string) []string
+				if qaLLMPlanFlag {
+					planner = makeLLMQueryPlanner(qaJudgeClient)
+				}
+				r, err := locomocore.EvaluateQAWithOptions(ctx, retrieval, qa, conv, locomocore.ContextOptions{TopK: topK, MultiQuery: multiQuery, QueryPlanner: planner})
 				results <- qaResult{report: r, err: err}
 			}
 		}()
@@ -496,4 +503,47 @@ func runQA(ctx context.Context, dataset, sample string, topK int, vector, embedM
 		agg.ByCategory[n] = t
 	}
 	return agg, nil
+}
+
+// makeLLMQueryPlanner builds a System-2 query planner: it asks the LLM for
+// short paraphrase queries and a HyDE hypothetical answer paragraph, returning
+// them as extra search queries (merged with the original question).
+func makeLLMQueryPlanner(client *llm.Client) func(context.Context, string) []string {
+	if client == nil {
+		return nil
+	}
+	system := `You are a search planner for a long conversation memory system. Given a question, produce:
+1) three short search queries (paraphrases / sub-questions) that would find the evidence in stored dialogue records;
+2) one hypothetical answer sentence (HyDE) that a correct answer might look like.
+Return ONLY a JSON object: {"queries": ["...", "...", "..."], "hypothetical_answer": "..."}.`
+	return func(ctx context.Context, question string) []string {
+		res, err := client.CompleteNoThinking(ctx, system, []llm.Message{{Role: "user", Content: question}}, 256)
+		if err != nil || res == nil {
+			return nil
+		}
+		text := strings.TrimSpace(res.Text)
+		text = strings.TrimPrefix(text, "```json")
+		text = strings.TrimSuffix(text, "```")
+		text = strings.TrimSpace(text)
+		var parsed struct {
+			Queries            []string `json:"queries"`
+			HypotheticalAnswer string   `json:"hypothetical_answer"`
+		}
+		if err := json.Unmarshal([]byte(text), &parsed); err != nil {
+			return nil
+		}
+		out := make([]string, 0, len(parsed.Queries)+1)
+		for i, q := range parsed.Queries {
+			if i >= 3 {
+				break
+			}
+			if s := strings.TrimSpace(q); s != "" {
+				out = append(out, s)
+			}
+		}
+		if h := strings.TrimSpace(parsed.HypotheticalAnswer); h != "" {
+			out = append(out, h)
+		}
+		return out
+	}
 }

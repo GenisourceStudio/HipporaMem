@@ -130,6 +130,10 @@ type ContextOptions struct {
 	// variants and merges the candidate pool (docs 18 §10.9). It is a cheap,
 	// deterministic ablation that targets multi-hop aggregation questions.
 	MultiQuery bool
+	// QueryPlanner optionally returns extra search queries for a question
+	// (e.g. LLM-planned paraphrases plus a HyDE hypothetical answer). The
+	// returned queries are merged with the original question. nil = disabled.
+	QueryPlanner func(ctx context.Context, question string) []string
 }
 
 func EvaluateQA(ctx context.Context, retrieval retrievalSearch, qa QACompleter, conv eval.LoCoMoConversation, topK int) (QAReport, error) {
@@ -160,6 +164,13 @@ func EvaluateQAWithOptions(ctx context.Context, retrieval retrievalSearch, qa QA
 		queries := []string{q.Question}
 		if opts.MultiQuery {
 			queries = append(queries, eval.MultiHopQueryVariants(q.Question)...)
+		}
+		if opts.QueryPlanner != nil {
+			for _, extra := range opts.QueryPlanner(ctx, q.Question) {
+				if s := strings.TrimSpace(extra); s != "" {
+					queries = append(queries, s)
+				}
+			}
 		}
 		items := mergeRetrievalItems(ctx, retrieval, scope, queries, topK)
 		contexts := make([]string, 0, len(items))
@@ -230,11 +241,19 @@ func mergeRetrievalItems(ctx context.Context, retrieval retrievalSearch, scope d
 	primaryQuota := topK
 	variantQuota := 0
 	if len(queries) > 1 {
+		// Primary query keeps at least half the budget; the remaining slots are
+		// shared by all extra queries (rule variants / LLM-planned / HyDE).
 		variantQuota = topK / 4
-		if variantQuota < 2 {
-			variantQuota = 2
+		if len(queries) > 2 {
+			variantQuota = topK / 2 / (len(queries) - 1)
 		}
-		primaryQuota = topK - variantQuota
+		if variantQuota < 1 {
+			variantQuota = 1
+		}
+		primaryQuota = topK - variantQuota*(len(queries)-1)
+		if primaryQuota < topK/2 {
+			primaryQuota = topK / 2
+		}
 		if primaryQuota < 1 {
 			primaryQuota = 1
 		}
